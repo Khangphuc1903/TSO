@@ -354,7 +354,8 @@ export default function StudyGroups() {
               const slotsLeft = maxMembers - memberCount;
               const isFull = slotsLeft <= 0;
               const copy = splitStudyCopy(g.description);
-              const seekingTutor = g.hiringMode === "ReverseBid";
+              const hired = g.hasMentor || g.mentorStatus === "Accepted";
+              const seekingTutor = g.hiringMode === "ReverseBid" && !hired;
               const capacityLabel = isFull ? "Đã đầy" : slotsLeft <= 2 ? "Sắp đầy" : "Còn chỗ";
               const capacityClass = isFull
                 ? "border-rose-200 bg-rose-50 text-rose-700"
