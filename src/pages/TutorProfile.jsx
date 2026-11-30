@@ -469,7 +469,7 @@ export default function TutorProfile() {
                   <p className="text-sm text-slate-600 leading-relaxed">
                     {tutor.bio || "Gia sư chưa cập nhật phần giới thiệu."}
                   </p>
-                  {tutor.phoneNumber && (
+                  {isLoggedIn() && tutor.phoneNumber && (
                     <p className="flex items-center gap-2 text-sm text-slate-500 mt-4">
                       <Phone size={14} /> {tutor.phoneNumber}
                     </p>

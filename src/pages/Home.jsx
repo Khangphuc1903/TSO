@@ -38,9 +38,9 @@ export default function Home() {
   const [homeStats, setHomeStats] = useState(null);
   const [phrase, setPhrase] = useState(0);
   const phrases = [
-    "gia sư đã xác thực CCCD",
-    "nhóm học cùng cấp",
-    "cứu viện bài tập 15 phút",
+    "Gia sư đã xác thực CCCD",
+    "Nhóm học cùng cấp",
+    "Cứu viện bài tập 15 phút",
   ];
 
   useEffect(() => {
@@ -503,7 +503,7 @@ function TrustCard({ icon, iconBg, iconColor, title, desc }) {
 }
 
 function FeaturedTutorCard({ tutor }) {
-  const { id, name, subject, tags = [], rating = 0, price = 0, photoUrl, reviews = 0 } = tutor;
+  const { id, name, degree, university, tags = [], rating = 0, price = 0, photoUrl, reviews = 0 } = tutor;
 
   const card = (
     <div className="group bg-white rounded-3xl border border-slate-200/80 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all overflow-hidden">
@@ -533,7 +533,7 @@ function FeaturedTutorCard({ tutor }) {
       {/* Body */}
       <div className="p-5">
         <h3 className="font-extrabold text-slate-900 text-base group-hover:text-brand-700 transition truncate">{name}</h3>
-        <p className="text-xs text-slate-500 mt-0.5 truncate">{subject}</p>
+        <p className="text-xs text-slate-500 mt-0.5 truncate">{university || degree || "Gia sư xác thực"}</p>
 
         {/* Tags */}
         <div className="flex flex-wrap gap-1.5 mt-3">

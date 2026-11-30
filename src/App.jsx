@@ -143,16 +143,7 @@ function App() {
             <Route path="/sos" element={<SosRescue />} />
             <Route path="/ai-diagnosis" element={<AiDiagnosis />} />
             <Route path="/sos/session/:sessionId" element={<SosSession />} />
-
-            <Route path="/tutor-tests" element={<TutorTests />} />
-            <Route path="/tutor-identity" element={<TutorIdentity />} />
-            <Route path="/admin" element={<AdminDashboard />} />
-            <Route path="/about" element={<About />} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/faq" element={<Faq />} />
-            <Route path="/help" element={<Faq />} />
-            <Route path="/wishlist" element={<Wishlist />} />
-            <Route path="/payments" element={<PaymentHistory />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </AppShell>
             </TutorAreaGate>

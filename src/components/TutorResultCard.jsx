@@ -40,7 +40,7 @@ export default function TutorResultCard({ tutor, saved = false, onWishlistChange
               <span
                 className={`text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${TIER_STYLES[tier] || "bg-slate-100 text-slate-600"}`}
               >
-                {tier}
+                {tier === "Verified" ? "Đã xác thực" : tier}
               </span>
             )}
           </div>
@@ -54,7 +54,7 @@ export default function TutorResultCard({ tutor, saved = false, onWishlistChange
               {rating.toFixed(2)}
             </span>
             <span className="text-xs text-slate-400">
-              • {reviews} reviews
+              • {reviews} đánh giá
             </span>
           </div>
         </div>
@@ -85,9 +85,9 @@ export default function TutorResultCard({ tutor, saved = false, onWishlistChange
           <Link
             to={`/tutors/${tutor.id}`}
             state={{ tutor }}
-            className="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors"
+            className="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg px-4 py-2 transition-colors whitespace-nowrap"
           >
-            View Profile
+            Xem hồ sơ
           </Link>
         </div>
       </div>

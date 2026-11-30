@@ -187,7 +187,7 @@ export default function Navbar() {
             ...(loggedIn ? [{ label: "Nhóm của tôi", to: "/study-groups/mine" }] : []),
             { label: "SOS", to: "/sos" },
             { label: "Hỏi đáp", to: "/faq" },
-            { label: "Lịch học", to: "/bookings" },
+            ...(loggedIn ? [{ label: "Lịch học", to: "/bookings" }] : []),
           ];
 
   const handleLogout = async () => {

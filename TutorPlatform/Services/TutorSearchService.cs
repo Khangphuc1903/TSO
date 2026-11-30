@@ -241,31 +241,51 @@ namespace TutorPlatform.Services
                 .ThenByDescending(tp => tp.CreatedAt)
                 .ToListAsync(cancellationToken);
 
-            return tutors.Select(tp => new TutorSearchResultItem
+            var tutorIds = tutors.Select(tp => tp.TutorId).ToList();
+            var reviewStats = tutorIds.Count == 0
+                ? new Dictionary<int, (decimal Avg, int Count)>()
+                : (await _db.Reviews
+                    .AsNoTracking()
+                    .Where(r => !r.IsHidden && tutorIds.Contains(r.TutorId))
+                    .GroupBy(r => r.TutorId)
+                    .Select(g => new
+                    {
+                        TutorId = g.Key,
+                        Avg = g.Average(r => (decimal)r.Rating),
+                        Count = g.Count()
+                    })
+                    .ToListAsync(cancellationToken))
+                    .ToDictionary(x => x.TutorId, x => (Avg: Math.Round(x.Avg, 2), Count: x.Count));
+
+            return tutors.Select(tp =>
             {
-                TutorId = tp.TutorId,
-                FullName = tp.Tutor?.FullName,
-                Email = tp.Tutor?.Email,
-                PhoneNumber = tp.Tutor?.PhoneNumber,
-                City = tp.Tutor?.City,
-                District = tp.Tutor?.District,
-                AvatarUrl = tp.Tutor?.AvatarUrl,
-                Bio = tp.Bio,
-                University = tp.University,
-                Major = tp.Major,
-                YearsOfExperience = tp.YearsOfExperience,
-                HourlyRateMin = tp.HourlyRateMin,
-                HourlyRateMax = tp.HourlyRateMax,
-                TeachingMode = tp.TeachingMode,
-                AverageRating = tp.AverageRating,
-                TotalReviews = tp.TotalReviews,
-                VerificationStatus = tp.VerificationStatus,
-                IsPublished = tp.IsPublished,
-                Subjects = tp.TutorSubjects
-                    .Where(ts => ts.Subject != null)
-                    .Select(ts => ts.Subject.SubjectName)
-                    .Distinct()
-                    .ToList()
+                var hasStats = reviewStats.TryGetValue(tp.TutorId, out var rs);
+                return new TutorSearchResultItem
+                {
+                    TutorId = tp.TutorId,
+                    FullName = tp.Tutor?.FullName,
+                    Email = tp.Tutor?.Email,
+                    PhoneNumber = tp.Tutor?.PhoneNumber,
+                    City = tp.Tutor?.City,
+                    District = tp.Tutor?.District,
+                    AvatarUrl = tp.Tutor?.AvatarUrl,
+                    Bio = tp.Bio,
+                    University = tp.University,
+                    Major = tp.Major,
+                    YearsOfExperience = tp.YearsOfExperience,
+                    HourlyRateMin = tp.HourlyRateMin,
+                    HourlyRateMax = tp.HourlyRateMax,
+                    TeachingMode = tp.TeachingMode,
+                    AverageRating = hasStats ? rs.Avg : 0,
+                    TotalReviews = hasStats ? rs.Count : 0,
+                    VerificationStatus = tp.VerificationStatus,
+                    IsPublished = tp.IsPublished,
+                    Subjects = tp.TutorSubjects
+                        .Where(ts => ts.Subject != null)
+                        .Select(ts => ts.Subject.SubjectName)
+                        .Distinct()
+                        .ToList()
+                };
             }).ToList();
         }
 
@@ -280,6 +300,18 @@ namespace TutorPlatform.Services
                 .FirstOrDefaultAsync(x => x.TutorId == tutorId, cancellationToken);
 
             if (tp == null) return null;
+
+            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+            var reviewSummary = await _db.Reviews
+                .AsNoTracking()
+                .Where(r => r.TutorId == tutorId && !r.IsHidden)
+                .GroupBy(r => r.TutorId)
+                .Select(g => new
+                {
+                    Avg = g.Average(r => (decimal)r.Rating),
+                    Count = g.Count()
+                })
+                .FirstOrDefaultAsync(cancellationToken);
 
             return new TutorDetailDto
             {
@@ -298,8 +330,8 @@ namespace TutorPlatform.Services
                 HourlyRateMin = tp.HourlyRateMin,
                 HourlyRateMax = tp.HourlyRateMax,
                 TeachingMode = tp.TeachingMode,
-                AverageRating = tp.AverageRating,
-                TotalReviews = tp.TotalReviews,
+                AverageRating = reviewSummary != null ? Math.Round(reviewSummary.Avg, 2) : 0,
+                TotalReviews = reviewSummary?.Count ?? 0,
                 VerificationStatus = tp.VerificationStatus,
                 IsPublished = tp.IsPublished,
                 Subjects = tp.TutorSubjects
@@ -328,7 +360,7 @@ namespace TutorPlatform.Services
                     })
                     .ToList(),
                 AvailableSlots = tp.AvailabilitySlots
-                    .Where(s => s.IsRecurring || !s.IsBooked)
+                    .Where(s => s.IsRecurring || (!s.IsBooked && s.SpecificDate != null && s.SpecificDate >= today))
                     .OrderBy(s => s.DayOfWeek)
                     .ThenBy(s => s.SpecificDate)
                     .ThenBy(s => s.StartTime)

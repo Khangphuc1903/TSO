@@ -198,15 +198,15 @@ export default function StudyGroups() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-center">
             {/* Từ khóa */}
             <div className="relative lg:col-span-2">
-              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 value={filters.keyword}
                 onChange={(e) => setFilters((p) => ({ ...p, keyword: e.target.value }))}
                 placeholder="Tìm theo tên nhóm, mục tiêu..."
-                className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition placeholder:text-slate-400"
+                className="h-11 w-full pl-10 pr-3 rounded-xl border border-slate-200 text-sm font-medium focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition placeholder:text-slate-400"
               />
             </div>
 
@@ -214,7 +214,7 @@ export default function StudyGroups() {
             <select
               value={filters.subjectId}
               onChange={(e) => setFilters((p) => ({ ...p, subjectId: e.target.value }))}
-              className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition text-slate-700"
+              className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition text-slate-700"
             >
               <option value="">Tất cả môn học</option>
               {subjects.map((s) => (
