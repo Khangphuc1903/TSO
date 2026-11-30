@@ -19,11 +19,12 @@ import {
   getUser,
   isLoggedIn,
   logout,
+  updateStoredUser,
 } from "../auth";
 import axiosClient, { API_ORIGIN } from "../api/axiosClient";
 import { fileHref } from "../utils/format";
 import { useCart } from "../context/CartContext";
-import { getInboxBadges } from "../api/study";
+import { getInboxBadges, getMyProfile } from "../api/study";
 import { getOpenSosRequests } from "../api/sos";
 import { createAppHub } from "../api/hub";
 import { invalidateTutorGate, loadTutorGate } from "../tutorGate";
@@ -48,6 +49,32 @@ export default function Navbar() {
   const [tutorReady, setTutorReady] = useState(false);
   const [tutorGateLoaded, setTutorGateLoaded] = useState(false);
   const [sosAlerts, setSosAlerts] = useState([]);
+  const [profileInfo, setProfileInfo] = useState({
+    fullName: user?.fullName || "",
+    avatarUrl: user?.avatarUrl || "",
+  });
+
+  useEffect(() => {
+    if (!loggedIn) {
+      setProfileInfo({ fullName: "", avatarUrl: "" });
+      return;
+    }
+    if (user?.fullName && user?.avatarUrl) {
+      setProfileInfo({ fullName: user.fullName, avatarUrl: user.avatarUrl });
+      return;
+    }
+    let cancelled = false;
+    getMyProfile()
+      .then((p) => {
+        if (cancelled || !p) return;
+        updateStoredUser({ fullName: p.fullName || "", avatarUrl: p.avatarUrl || "" });
+        setProfileInfo({ fullName: p.fullName || "", avatarUrl: p.avatarUrl || "" });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [loggedIn, user?.userId]);
 
   useEffect(() => {
     if (!loggedIn || !isTutor) {
@@ -306,12 +333,12 @@ export default function Navbar() {
                 aria-label="Menu tài khoản"
                 aria-expanded={menuOpen}
               >
-                <img src={fileHref(user?.avatarUrl, API_ORIGIN) || avatarUrl(user?.email)} alt="Avatar" className="h-full w-full object-cover" />
+                <img src={fileHref(profileInfo.avatarUrl || user?.avatarUrl, API_ORIGIN) || avatarUrl(profileInfo.fullName || user?.fullName || user?.email)} alt="Avatar" className="h-full w-full object-cover" />
               </button>
 
               {menuOpen && (
                 <div className="absolute right-0 mt-2 w-52 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1 shadow-pop animate-scale-in">
-                  <p className="px-3 py-2 text-xs text-slate-500 truncate">{user?.email}</p>
+                  <p className="px-3 py-2 text-xs font-semibold text-slate-700 truncate">{profileInfo.fullName || user?.fullName || user?.email}</p>
                   <Link
                     to="/profile"
                     onClick={() => setMenuOpen(false)}

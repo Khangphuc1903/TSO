@@ -489,6 +489,24 @@ public class AdminController : ControllerBase
             });
         }
 
+        var topBookedTutors = await _db.Bookings
+            .AsNoTracking()
+            .GroupBy(b => new { b.TutorId, b.Tutor.Tutor.FullName, b.Tutor.Tutor.Email })
+            .Select(g => new AdminTopTutorDto
+            {
+                TutorId = g.Key.TutorId,
+                FullName = g.Key.FullName ?? $"Gia sư #{g.Key.TutorId}",
+                Email = g.Key.Email,
+                BookingCount = g.Count(),
+                CompletedCount = g.Count(b => b.Status == "Completed"),
+                CancelledCount = g.Count(b => b.Status == "Cancelled" || b.Status == "Rejected"),
+                Revenue = g.Where(b => b.Status == "Confirmed" || b.Status == "Completed").Sum(b => b.Price)
+            })
+            .OrderByDescending(t => t.BookingCount)
+            .ThenByDescending(t => t.Revenue)
+            .Take(10)
+            .ToListAsync(cancellationToken);
+
         return Ok(new AdminMetricsDto
         {
             TotalUsers = totalUsers,
@@ -501,7 +519,8 @@ public class AdminController : ControllerBase
             Bookings = bookings,
             PaidPayments = paidPayments,
             TestsPassed = testsPassed,
-            MonthlyGrowth = monthlyGrowth
+            MonthlyGrowth = monthlyGrowth,
+            TopBookedTutors = topBookedTutors
         });
     }
 

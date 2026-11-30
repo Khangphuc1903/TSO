@@ -392,7 +392,7 @@ export default function TutorProfile() {
                     {tutor.tier && (
                       <span className="inline-flex items-center gap-1 text-xs font-medium bg-verified-50 text-verified-600 px-2 py-1 rounded-full">
                         <BadgeCheck size={12} />
-                        {tutor.tier}
+                        {tutor.tier === "Verified" ? "Đã xác thực" : tutor.tier}
                       </span>
                     )}
                   </div>
@@ -457,7 +457,7 @@ export default function TutorProfile() {
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-6">
                 <InfoChip icon={<Award size={16} />} label="Kinh nghiệm" value={`${tutor.yearsOfExperience || 0} năm`} />
                 <InfoChip icon={<Wallet size={16} />} label="Học phí" value={`${priceText} / giờ`} />
-                <InfoChip icon={<GraduationCap size={16} />} label="Hình thức" value={tutor.teachingMode || "—"} />
+                <InfoChip icon={<GraduationCap size={16} />} label="Hình thức" value={tutor.teachingMode === "Both" ? "Online & Offline" : tutor.teachingMode || "—"} />
                 <InfoChip icon={<MapPin size={16} />} label="Khu vực" value={locationText || "—"} />
               </div>
             </div>
@@ -524,24 +524,25 @@ export default function TutorProfile() {
                               <span className="text-xs text-slate-400">
                                 {item.createdAt ? new Date(item.createdAt).toLocaleDateString("vi-VN") : ""}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (!isLoggedIn()) return navigate("/login");
-                                  setReportModal({
-                                    open: true,
-                                    type: "Review",
-                                    id: item.reviewId,
-                                    name: `Đánh giá của ${item.reviewerName}`,
-                                    subInfo: item.comment || `Đánh giá ${item.rating} sao`,
-                                  });
-                                }}
-                                className="text-[11px] text-slate-400 hover:text-red-600 font-semibold flex items-center gap-1 transition-colors hover:underline"
-                                title="Báo cáo đánh giá này sai sự thật cho Admin"
-                              >
-                                <Flag size={11} />
-                                Báo cáo sai sự thật
-                              </button>
+                              {isOwnProfile && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReportModal({
+                                      open: true,
+                                      type: "Review",
+                                      id: item.reviewId,
+                                      name: `Đánh giá của ${item.reviewerName}`,
+                                      subInfo: item.comment || `Đánh giá ${item.rating} sao`,
+                                    });
+                                  }}
+                                  className="text-[11px] text-slate-400 hover:text-red-600 font-semibold flex items-center gap-1 transition-colors hover:underline"
+                                  title="Báo cáo đánh giá này sai sự thật cho Admin"
+                                >
+                                  <Flag size={11} />
+                                  Báo cáo sai sự thật
+                                </button>
+                              )}
                             </div>
                           </div>
                           <div className="mt-1">

@@ -397,7 +397,7 @@ export default function StudyGroups() {
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1">
-                          <UserCheck size={12} /> Peer study
+                          <UserCheck size={12} /> Nhóm tự học
                         </span>
                       )}
                     </span>

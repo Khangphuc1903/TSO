@@ -58,6 +58,15 @@ const REPORT_REASONS = {
   Other: "Khác",
 };
 
+const SETTING_LABELS = {
+  SUBJECT_TEST_PASS_SCORE: "Điểm tối thiểu đạt bài test chuyên môn (%)",
+  SAFETY_TEST_PASS_SCORE: "Điểm tối thiểu đạt bài test sư phạm / an toàn (%)",
+  FACE_MATCH_MIN_CONFIDENCE: "Ngưỡng tin cậy khuôn mặt AI tự duyệt CCCD (%)",
+  TEST_RETRY_WAIT_DAYS: "Số ngày chờ thi lại sau khi trượt bài test",
+  SosFeeAmount: "Phí SOS cứu viện 15 phút (VNĐ)",
+  SosDurationMinutes: "Thời lượng phiên SOS (phút)",
+};
+
 function vnd(value) {
   return `${Number(value || 0).toLocaleString("vi-VN")} ₫`;
 }
@@ -992,21 +1001,21 @@ export default function AdminDashboard() {
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-left text-[11px] text-slate-500 uppercase tracking-wider font-bold">
                   <tr>
-                    <th className="p-3">ID</th>
-                    <th className="p-3">Gia sư</th>
-                    <th className="p-3">Học viên</th>
-                    <th className="p-3">Số sao</th>
-                    <th className="p-3">Nội dung đánh giá</th>
-                    <th className="p-3">Khiếu nại</th>
-                    <th className="p-3">Trạng thái</th>
-                    <th className="p-3 text-right">Thao tác</th>
+                    <th className="p-2.5">ID</th>
+                    <th className="p-2.5">Gia sư</th>
+                    <th className="p-2.5">Học viên</th>
+                    <th className="p-2.5">Số sao</th>
+                    <th className="p-2.5">Nội dung đánh giá</th>
+                    <th className="p-2.5">Khiếu nại</th>
+                    <th className="p-2.5">Trạng thái</th>
+                    <th className="p-2.5 text-right whitespace-nowrap">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {displayedReviews.map((rev) => (
                     <tr key={rev.reviewId} className="hover:bg-slate-50/50 transition">
-                      <td className="p-3 font-mono font-bold text-slate-400">#{rev.reviewId}</td>
-                      <td className="p-3">
+                      <td className="p-2.5 font-mono font-bold text-slate-400">#{rev.reviewId}</td>
+                      <td className="p-2.5">
                         <button
                           type="button"
                           onClick={() => setReviewTutor(String(rev.tutorId))}
@@ -1019,20 +1028,20 @@ export default function AdminDashboard() {
                               <span className="text-[10px] text-brand-600 font-normal">(đang lọc)</span>
                             )}
                           </p>
-                          <p className="text-[11px] text-slate-400">{rev.tutorEmail}</p>
+                          <p className="text-[11px] text-slate-400 max-w-[160px] truncate">{rev.tutorEmail}</p>
                         </button>
                       </td>
-                      <td className="p-3">
+                      <td className="p-2.5">
                         <p className="font-bold text-slate-900">{rev.studentName}</p>
-                        <p className="text-[11px] text-slate-400">{rev.studentEmail}</p>
+                        <p className="text-[11px] text-slate-400 max-w-[160px] truncate">{rev.studentEmail}</p>
                       </td>
-                      <td className="p-3">
+                      <td className="p-2.5 whitespace-nowrap">
                         <span className="font-black text-amber-500 text-sm">
                           {"★".repeat(rev.rating)}
                         </span>
                         <span className="text-slate-300">{"☆".repeat(Math.max(0, 5 - rev.rating))}</span>
                       </td>
-                      <td className="p-3 max-w-xs">
+                      <td className="p-2.5 max-w-[220px]">
                         <p className="text-slate-800 line-clamp-2">{rev.comment || "Không có nhận xét văn bản"}</p>
                         {rev.tutorReply && (
                           <p className="text-[11px] text-brand-700 bg-brand-50/60 rounded-md p-1 mt-1 line-clamp-1">
@@ -1262,9 +1271,10 @@ export default function AdminDashboard() {
               <button disabled={busy} className="h-10 px-4 rounded-lg bg-brand-600 text-white text-sm">{busy ? <Loader2 className="animate-spin" size={16} /> : "Lưu"}</button>
             </form>
             <div className="space-y-2">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => setQType("")} className={`h-8 px-3 text-xs rounded-lg ${!qType ? "bg-brand-600 text-white" : "border bg-white"}`}>Tất cả</button>
                 <button type="button" onClick={() => setQType("Professional")} className={`h-8 px-3 text-xs rounded-lg ${qType === "Professional" ? "bg-brand-600 text-white" : "border bg-white"}`}>Chuyên môn</button>
+                <button type="button" onClick={() => setQType("IELTS")} className={`h-8 px-3 text-xs rounded-lg ${qType === "IELTS" ? "bg-brand-600 text-white" : "border bg-white"}`}>IELTS</button>
                 <button type="button" onClick={() => setQType("Safety")} className={`h-8 px-3 text-xs rounded-lg ${qType === "Safety" ? "bg-brand-600 text-white" : "border bg-white"}`}>An toàn</button>
               </div>
               {questions.map((q) => (
@@ -1322,10 +1332,10 @@ export default function AdminDashboard() {
                         <p className="font-medium">{row.tutorName}</p>
                         <p className="text-xs text-slate-500">{row.bookings} buổi</p>
                       </td>
-                      <td className="p-3">{vnd(row.gross)}</td>
-                      <td className="p-3">{vnd(row.refunded)}</td>
-                      <td className="p-3">{vnd(row.platformFee)}</td>
-                      <td className="p-3 font-bold text-brand-700">{vnd(row.tutorShare)}</td>
+                      <td className="p-3 whitespace-nowrap">{vnd(row.gross)}</td>
+                      <td className="p-3 whitespace-nowrap">{vnd(row.refunded)}</td>
+                      <td className="p-3 whitespace-nowrap">{vnd(row.platformFee)}</td>
+                      <td className="p-3 whitespace-nowrap font-bold text-brand-700">{vnd(row.tutorShare)}</td>
                       <td className="p-3 text-xs text-slate-600">
                         {row.bankName && row.accountNumber
                           ? `${row.bankName} · ${row.accountNumber} · ${row.accountName}`
@@ -1357,10 +1367,10 @@ export default function AdminDashboard() {
                       <tr key={row.label} className="border-t">
                         <td className="p-3">{row.label}</td>
                         <td className="p-3">{row.bookings}</td>
-                        <td className="p-3">{vnd(row.gross)}</td>
-                        <td className="p-3">{vnd(row.net)}</td>
-                        <td className="p-3">{vnd(row.platformFee)}</td>
-                        <td className="p-3 font-medium">{vnd(row.tutorShare)}</td>
+                        <td className="p-3 whitespace-nowrap">{vnd(row.gross)}</td>
+                        <td className="p-3 whitespace-nowrap">{vnd(row.net)}</td>
+                        <td className="p-3 whitespace-nowrap">{vnd(row.platformFee)}</td>
+                        <td className="p-3 whitespace-nowrap font-medium">{vnd(row.tutorShare)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1451,7 +1461,7 @@ export default function AdminDashboard() {
           >
             {settings.map((s, i) => (
               <label key={s.key} className="block text-sm">
-                <span className="font-medium">{s.description || s.key}</span>
+                <span className="font-medium">{SETTING_LABELS[s.key] || s.description || s.key}</span>
                 <input
                   className="mt-1 w-full h-10 border rounded-lg px-3"
                   value={s.value}

@@ -36,27 +36,10 @@ export default function MonthlyBookingsCalendar({
   isTutor = false,
   userId = null,
 }) {
-  // Tìm tháng mặc định: ưu tiên tháng có buổi học gần nhất hoặc tháng hiện tại
-  const initialDate = useMemo(() => {
-    if (items.length > 0) {
-      // Tìm booking đầu tiên có scheduledDate hợp lệ
-      const sorted = [...items]
-        .filter((b) => b.scheduledDate)
-        .sort((a, b) => (a.scheduledDate > b.scheduledDate ? 1 : -1));
-      if (sorted.length > 0) {
-        const parts = sorted[0].scheduledDate.split("-");
-        if (parts.length === 3) {
-          const y = parseInt(parts[0], 10);
-          const m = parseInt(parts[1], 10) - 1;
-          // Nếu tháng trong quá khứ hoặc tương lai gần
-          return new Date(y, m, 1);
-        }
-      }
-    }
-    return new Date();
-  }, [items]);
-
-  const [viewDate, setViewDate] = useState(initialDate);
+  const [viewDate, setViewDate] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth(); // 0-indexed

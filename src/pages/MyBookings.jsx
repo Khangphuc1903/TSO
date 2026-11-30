@@ -240,36 +240,6 @@ export default function MyBookings() {
           </div>
         </div>
 
-        {isTutor && (
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 mb-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Khung giờ đang mở</h2>
-                <p className="text-sm text-slate-500 mt-1">Học viên đặt vào các giờ này. Đơn mới nằm ở mục Tất cả và Chờ xác nhận.</p>
-              </div>
-              <Link to="/tutor" className="h-10 px-4 rounded-lg bg-brand-600 text-white text-sm font-medium inline-flex items-center">
-                Thêm lịch trống
-              </Link>
-            </div>
-            {slots.length === 0 ? (
-              <p className="text-sm text-slate-400 mt-4">Chưa có khung giờ. Thêm lịch trống thì học viên mới đặt được buổi học.</p>
-            ) : (
-              <ul className="mt-4 grid sm:grid-cols-2 gap-2">
-                {slots.map((slot) => (
-                  <li key={slot.slotId} className="rounded-xl border border-slate-100 px-3 py-2 text-sm text-slate-700">
-                    {slot.isRecurring
-                      ? DAYS[slot.dayOfWeek] || "Hàng tuần"
-                      : slot.specificDate || "Một ngày"}
-                    {" · "}
-                    {slot.startTime} – {slot.endTime}
-                    {slot.isBooked ? " · Đã có người đặt" : ""}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-
         {error && (
           <div className="mb-4 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
             {error}
@@ -305,8 +275,8 @@ export default function MyBookings() {
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <CalendarClock size={18} className="text-brand-600" />
                   {selectedDate
-                    ? `Chi tiết ca dạy ngày ${selectedDate} (${visible.length} ca)`
-                    : `Danh sách ca dạy (${visible.length} ca)`}
+                    ? `Chi tiết ${isTutor ? "ca dạy" : "buổi học"} ngày ${selectedDate} (${visible.length} buổi)`
+                    : `${isTutor ? "Danh sách ca dạy" : "Danh sách buổi học"} (${visible.length})`}
                 </h3>
                 {selectedDate && (
                   <button

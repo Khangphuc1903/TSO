@@ -39,7 +39,7 @@ import {
 import LocationFields from "../components/LocationFields";
 import BankAccountManager from "../components/BankAccountManager";
 import { loadTutorGate } from "../tutorGate";
-import { phoneError, regionError } from "../data/locations";
+import { normalizeLocation, phoneError, regionError } from "../data/locations";
 
 const TABS = [
   { id: "info", label: "Thông tin", icon: UserRound },
@@ -57,6 +57,7 @@ export default function Profile() {
   const navigate = useNavigate();
   const session = getUser();
   const isTutor = (session?.role || "").toLowerCase() === "tutor";
+  const isAdmin = (session?.role || "").toLowerCase() === "admin";
 
   const [tab, setTab] = useState("info");
   const [tutorReady, setTutorReady] = useState(false);
@@ -88,18 +89,19 @@ export default function Profile() {
       getNotifications().catch(() => ({ items: [] })),
     ]);
     setProfile(p);
+    const loc = normalizeLocation(p.city, p.district);
     setForm({
       fullName: p.fullName || "",
       phoneNumber: p.phoneNumber || "",
       gender: p.gender || "",
       dateOfBirth: p.dateOfBirth || "",
       address: p.address || "",
-      city: p.city || "",
-      district: p.district || "",
+      city: loc.city,
+      district: loc.district,
     });
     setBookings(Array.isArray(b) ? b : []);
     setReminders((n.items || []).filter((x) => x.type === "LessonReminder"));
-    if (p?.avatarUrl) updateStoredUser({ avatarUrl: p.avatarUrl });
+    updateStoredUser({ avatarUrl: p?.avatarUrl || "", fullName: p?.fullName || "" });
   };
 
   useEffect(() => {
@@ -121,8 +123,9 @@ export default function Profile() {
     [bookings]
   );
   const pending = useMemo(() => bookings.filter((b) => b.status === "Pending"), [bookings]);
-  const visibleTabs =
-    isTutor && !tutorReady
+  const visibleTabs = isAdmin
+    ? TABS.filter((t) => t.id === "info" || t.id === "password")
+    : isTutor && !tutorReady
       ? TABS.filter((t) => t.id === "info" || t.id === "bank" || t.id === "password")
       : TABS;
 
@@ -375,11 +378,13 @@ export default function Profile() {
             </div>
           </div>
 
+          {!isAdmin && (
           <div className="grid sm:grid-cols-3 gap-3 mt-6">
             <StatChip label="Buổi hôm nay" value={today.length} />
             <StatChip label="Chờ xác nhận" value={pending.length} />
-            <StatChip label="Tổng lịch học" value={bookings.length} />
+            <StatChip label={isTutor ? "Tổng ca dạy" : "Tổng lịch học"} value={bookings.length} />
           </div>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl shadow-lg border border-slate-100 overflow-hidden">

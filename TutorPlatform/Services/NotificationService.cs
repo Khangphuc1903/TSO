@@ -54,6 +54,9 @@ public class NotificationService
         }, cancellationToken);
     }
 
+    public Task<int> CountUnreadAsync(int userId, CancellationToken cancellationToken = default)
+        => _db.Notifications.AsNoTracking().CountAsync(n => n.UserId == userId && !n.IsRead, cancellationToken);
+
     public async Task<List<NotificationDto>> ListAsync(int userId, CancellationToken cancellationToken = default)
     {
         return await _db.Notifications

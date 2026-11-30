@@ -64,6 +64,13 @@ namespace TutorPlatform.API.Controllers
         }
 
         [AllowAnonymous]
+        [HttpPost("logout")]
+        public IActionResult Logout()
+        {
+            return Ok(new { message = "Đã đăng xuất." });
+        }
+
+        [AllowAnonymous]
         [HttpPost("forgot-password")]
         public async Task<IActionResult> ForgotPassword(ForgotPasswordDto dto)
         {

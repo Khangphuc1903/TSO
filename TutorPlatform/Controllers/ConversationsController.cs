@@ -16,6 +16,13 @@ public class ConversationsController : ControllerBase
 
     private int? UserId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 
+    [HttpGet("unread-count")]
+    public async Task<IActionResult> UnreadCount(CancellationToken cancellationToken)
+    {
+        if (UserId is not int id) return Unauthorized();
+        return Ok(new { count = await _chat.CountUnreadConversationsAsync(id, cancellationToken) });
+    }
+
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {

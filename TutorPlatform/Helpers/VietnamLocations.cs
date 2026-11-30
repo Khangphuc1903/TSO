@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace TutorPlatform.Helpers;
@@ -70,13 +72,29 @@ public static class VietnamLocations
     public static string NormalizePhone(string phone)
         => new string(phone.Where(char.IsDigit).ToArray());
 
+    private static string Fold(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        var norm = value.Trim().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(norm.Length);
+        foreach (var ch in norm)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+                sb.Append(ch == 'đ' ? 'd' : ch == 'Đ' ? 'D' : ch);
+        }
+        return Regex.Replace(sb.ToString(), @"\s+", " ").ToLowerInvariant();
+    }
+
     public static bool IsValidRegion(string? city, string? district)
     {
         if (string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(district))
             return false;
-        if (!Cities.TryGetValue(city.Trim(), out var districts))
+        var foldedCity = Fold(city);
+        var foldedDistrict = Fold(district);
+        var entry = Cities.FirstOrDefault(kv => Fold(kv.Key) == foldedCity);
+        if (entry.Value == null)
             return false;
-        return districts.Any(d => d.Equals(district.Trim(), StringComparison.OrdinalIgnoreCase));
+        return entry.Value.Any(d => Fold(d) == foldedDistrict);
     }
 
     public static string? ValidateProfileBasics(string? phone, string? city, string? district)

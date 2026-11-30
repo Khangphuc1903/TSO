@@ -79,12 +79,27 @@ function TutorAreaGate({ children }) {
 
   if (!isTutor) return children;
   if (!gate) {
+    if (loc.pathname === "/tutor-identity" || loc.pathname === "/tutor-tests") {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-surface text-sm text-slate-500">
+          Đang kiểm tra trạng thái gia sư...
+        </div>
+      );
+    }
     return children;
   }
   if (!tutorPathAllowed(loc.pathname, gate.ready)) {
     return <Navigate to="/tutor" replace />;
   }
   return children;
+}
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
 }
 
 function AppShell({ children }) {
@@ -102,6 +117,7 @@ function AppShell({ children }) {
 function App() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <CartProvider>
         <ToastProvider>
           <OnboardingGate>

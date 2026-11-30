@@ -61,6 +61,25 @@ export const VN_CITIES = [
   },
 ];
 
+function foldLocation(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+export function normalizeLocation(city, district) {
+  const cFold = foldLocation(city);
+  const foundCity = VN_CITIES.find((c) => foldLocation(c.name) === cFold);
+  if (!foundCity) return { city: city || "", district: district || "" };
+  const dFold = foldLocation(district);
+  const foundDistrict = foundCity.districts.find((d) => foldLocation(d) === dFold);
+  return { city: foundCity.name, district: foundDistrict || district || "" };
+}
+
 export function districtsOf(city) {
   return VN_CITIES.find((c) => c.name === city)?.districts || [];
 }

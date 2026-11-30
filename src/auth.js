@@ -62,6 +62,7 @@ export function getUser() {
   try {
     const extra = JSON.parse(authStore().getItem(USER) || "{}");
     if (extra.avatarUrl) parsed.avatarUrl = extra.avatarUrl;
+    if (extra.fullName) parsed.fullName = extra.fullName;
   } catch {
     /* ignore */
   }

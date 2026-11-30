@@ -236,7 +236,9 @@ export default function MyStudyGroups() {
               <img src={fileHref(me?.avatarUrl, API_ORIGIN) || avatarUrl(me?.fullName || me?.email)} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-slate-100" />
               <div className="min-w-0 flex-1 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-600">Đăng bài hỏi. Gia sư duyệt rồi bài mới hiện trên nhóm.</span>
+                  <span className="text-xs font-semibold text-slate-600">
+                    {tutor ? "Đăng thông báo hoặc bài mẫu cho nhóm của bạn." : "Đăng bài hỏi. Gia sư duyệt rồi bài mới hiện trên nhóm."}
+                  </span>
                   <select value={groupId} onChange={(e) => setGroupId(e.target.value)} className="rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-semibold text-brand-700 outline-none">
                     {groups.length === 0 && <option value="">Chưa có nhóm</option>}
                     {groups.map((group) => (
@@ -387,19 +389,21 @@ export default function MyStudyGroups() {
             <div className="space-y-2.5">
               {groups.length === 0 && <p className="text-sm text-slate-400">Bạn chưa ở nhóm nào.</p>}
               {groups.map((group) => (
-                <button
+                <div
                   key={group.groupId}
-                  type="button"
-                  onClick={() => {
-                    setGroupId(String(group.groupId));
-                    setFilter("group");
-                    setOpenApprove(group.isOwner ? String(group.groupId) : "");
-                  }}
-                  className={`flex w-full items-center justify-between rounded-xl border p-2.5 text-left ${
+                  className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${
                     filter === "group" && String(group.groupId) === groupId ? "border-brand-200 bg-brand-50" : "border-slate-100 hover:bg-slate-50"
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGroupId(String(group.groupId));
+                      setFilter("group");
+                      setOpenApprove(group.isOwner ? String(group.groupId) : "");
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0B2241] text-xs font-bold text-white">{mark(group.title)}</span>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-bold text-slate-900">{group.title}</span>
@@ -408,9 +412,14 @@ export default function MyStudyGroups() {
                         {group.educationLevel ? ` • ${levelLabel(group.educationLevel)}` : ""}
                       </span>
                     </span>
-                  </span>
-                  <span className="text-xs text-slate-400">→</span>
-                </button>
+                  </button>
+                  <Link
+                    to={`/study-groups/${group.groupId}`}
+                    className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-brand-700 hover:border-brand-400"
+                  >
+                    Vào nhóm →
+                  </Link>
+                </div>
               ))}
             </div>
             <Link to="/study-groups" className="mt-4 block w-full rounded-xl border border-dashed border-slate-300 py-2.5 text-center text-xs font-semibold text-slate-600 hover:border-brand-600 hover:text-brand-700">

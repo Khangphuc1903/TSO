@@ -56,6 +56,7 @@ public class GroupChatService
             .AsNoTracking()
             .Include(g => g.Subject)
             .Include(g => g.StudyGroupMembers)
+            .Include(g => g.StudyGroupMentor)
             .Where(g => ids.Contains(g.GroupId))
             .ToListAsync(cancellationToken);
 
@@ -70,12 +71,18 @@ public class GroupChatService
         return groups.Select(g =>
         {
             lastMap.TryGetValue(g.GroupId, out var last);
+            var memberCount = g.StudyGroupMembers.Count(m => m.Status == "Accepted");
+            if (g.StudyGroupMentor is { Status: "Accepted", TutorId: var mentorId }
+                && !g.StudyGroupMembers.Any(m => m.UserId == mentorId && m.Status == "Accepted"))
+            {
+                memberCount += 1;
+            }
             return new GroupChatListItemDto
             {
                 GroupId = g.GroupId,
                 Title = g.Title,
                 SubjectName = g.Subject.SubjectName,
-                MemberCount = g.StudyGroupMembers.Count(m => m.Status == "Accepted"),
+                MemberCount = memberCount,
                 LastMessage = ChatAttachmentStore.PreviewText(last?.Content, last?.AttachmentType),
                 LastMessageAt = last?.SentAt
             };

@@ -45,6 +45,15 @@ public class ChatService
         return conv;
     }
 
+    public async Task<int> CountUnreadConversationsAsync(int userId, CancellationToken cancellationToken)
+    {
+        return await _db.Conversations
+            .AsNoTracking()
+            .Where(c => (c.User1Id == userId || c.User2Id == userId)
+                && c.Messages.Any(m => m.SenderId != userId && !m.IsRead))
+            .CountAsync(cancellationToken);
+    }
+
     public async Task<List<ConversationDto>> ListAsync(int userId, CancellationToken cancellationToken)
     {
         var convs = await _db.Conversations

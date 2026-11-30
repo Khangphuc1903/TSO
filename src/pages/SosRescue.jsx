@@ -132,11 +132,11 @@ export default function SosRescue() {
         <div className="relative z-10 mx-auto max-w-5xl">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-white/10 px-3 py-1.5 rounded-full mb-4">
             <Siren size={14} />
-            Flash Micro-Tutoring
+            Hỗ trợ tức thì 15 phút
           </span>
           <h1 className="text-3xl sm:text-4xl font-bold">Cứu viện bài tập 15 phút</h1>
           <p className="text-white/75 mt-3 max-w-2xl text-sm leading-relaxed">
-            11 giờ đêm kẹt một câu? Chụp ảnh bài, bấm SOS. Chỉ gia sư đang dạy đúng môn đó nhận thanh báo.
+            11 giờ đêm kẹt một câu? Chụp ảnh bài, bấm SOS. Chỉ gia sư đang dạy đúng môn đó nhận thông báo.
             Hết 15 phút, học sinh đánh giá gia sư.
           </p>
           <div className="flex flex-wrap gap-4 mt-6 text-sm">
@@ -147,7 +147,7 @@ export default function SosRescue() {
               <Clock size={14} /> {config.durationMinutes} phút
             </span>
             <span className="inline-flex items-center gap-1.5 bg-white/10 rounded-full px-3 py-1.5">
-              <Radio size={14} /> Realtime AppHub
+              <Radio size={14} /> Kết nối trực tiếp
             </span>
           </div>
         </div>
@@ -212,7 +212,7 @@ export default function SosRescue() {
                   rows={3}
                   value={form.questionNote}
                   onChange={(e) => setForm((f) => ({ ...f, questionNote: e.target.value }))}
-                  placeholder="Mình kẹt bước này... Dùng $\\frac{x}{y}$ hoặc $$x^2-4=0$$"
+                  placeholder="Mình kẹt bước này... Mô tả thêm yêu cầu hoặc câu hỏi của bạn."
                   className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm"
                 />
                 {form.questionNote && (

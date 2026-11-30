@@ -39,7 +39,19 @@ public class AdminMetricGrowthDto
     public int Tutors { get; set; }
     public int Students { get; set; }
     public int Parents { get; set; }
+    public int Total => Tutors + Students + Parents;
     public int Bookings { get; set; }
+}
+
+public class AdminTopTutorDto
+{
+    public int TutorId { get; set; }
+    public string FullName { get; set; } = null!;
+    public string? Email { get; set; }
+    public int BookingCount { get; set; }
+    public int CompletedCount { get; set; }
+    public int CancelledCount { get; set; }
+    public decimal Revenue { get; set; }
 }
 
 public class AdminMetricsDto
@@ -55,6 +67,7 @@ public class AdminMetricsDto
     public int PaidPayments { get; set; }
     public int TestsPassed { get; set; }
     public List<AdminMetricGrowthDto> MonthlyGrowth { get; set; } = new();
+    public List<AdminTopTutorDto> TopBookedTutors { get; set; } = new();
 }
 
 public class AdminUserDto

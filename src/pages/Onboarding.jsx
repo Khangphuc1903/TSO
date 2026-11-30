@@ -4,7 +4,7 @@ import { GraduationCap, Phone, User, ArrowRight } from "lucide-react";
 import { getUser, homeForRole, isLoggedIn, saveSession } from "../auth";
 import { completeOnboarding, getMyProfile } from "../api/study";
 import LocationFields from "../components/LocationFields";
-import { phoneError, regionError } from "../data/locations";
+import { phoneError, regionError, normalizeLocation } from "../data/locations";
 
 export default function Onboarding() {
   const navigate = useNavigate();
@@ -35,13 +35,14 @@ export default function Onboarding() {
           navigate(homeForRole(p.role), { replace: true });
           return;
         }
+        const loc = normalizeLocation(p.city, p.district);
         setForm({
           fullName: p.fullName || "",
           role: (p.role || "").toLowerCase() === "pending" ? "Student" : p.role || "Student",
           phoneNumber: p.phoneNumber || "",
           gender: p.gender || "",
-          city: p.city || "",
-          district: p.district || "",
+          city: loc.city,
+          district: loc.district,
         });
       })
       .catch(() => setError("Không tải được hồ sơ. Hãy đăng nhập lại."))
@@ -84,7 +85,7 @@ export default function Onboarding() {
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
             <GraduationCap size={20} />
           </span>
-          <span className="text-lg font-semibold text-slate-900">EduConnect</span>
+          <span className="text-lg font-semibold text-slate-900">TSGTutor</span>
         </div>
         <h1 className="text-2xl font-bold text-slate-900 mb-1">Hoàn tất hồ sơ</h1>
         <p className="text-slate-500 text-sm mb-6">
