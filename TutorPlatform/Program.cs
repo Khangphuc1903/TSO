@@ -170,7 +170,7 @@ BEGIN
     CREATE INDEX IX_StudyGroupPosts_Group_Created ON dbo.StudyGroupPosts(GroupId, CreatedAt);
 END
 IF OBJECT_ID(N'dbo.StudyGroupPosts', N'U') IS NOT NULL AND COL_LENGTH('dbo.StudyGroupPosts','Status') IS NULL
-    ALTER TABLE dbo.StudyGroupPosts ADD Status NVARCHAR(20) NOT NULL CONSTRAINT DF_StudyGroupPosts_Status DEFAULT N'Pending';
+    EXEC(N'ALTER TABLE dbo.StudyGroupPosts ADD Status NVARCHAR(20) NOT NULL CONSTRAINT DF_StudyGroupPosts_Status2 DEFAULT N''Pending''');
 IF OBJECT_ID(N'dbo.StudyGroupComments', N'U') IS NULL AND OBJECT_ID(N'dbo.StudyGroupPosts', N'U') IS NOT NULL
 BEGIN
     CREATE TABLE dbo.StudyGroupComments (
@@ -324,13 +324,16 @@ BEGIN
         EXEC(N'ALTER TABLE dbo.Payments ADD CallbackReceivedAt DATETIME NULL');
     IF COL_LENGTH('dbo.Payments','GatewayResponseCode') IS NOT NULL
        AND (SELECT max_length FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.Payments') AND name = N'GatewayResponseCode') < 2000
-        ALTER TABLE dbo.Payments ALTER COLUMN GatewayResponseCode NVARCHAR(1000) NULL;
+        EXEC(N'ALTER TABLE dbo.Payments ALTER COLUMN GatewayResponseCode NVARCHAR(1000) NULL');
     IF COL_LENGTH('dbo.Payments','GatewayTransactionId') IS NOT NULL
        AND (SELECT max_length FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.Payments') AND name = N'GatewayTransactionId') < 400
-        ALTER TABLE dbo.Payments ALTER COLUMN GatewayTransactionId NVARCHAR(200) NULL;
+        EXEC(N'ALTER TABLE dbo.Payments ALTER COLUMN GatewayTransactionId NVARCHAR(200) NULL');
     IF COL_LENGTH('dbo.Payments','TutorPaidAt') IS NULL
         EXEC(N'ALTER TABLE dbo.Payments ADD TutorPaidAt DATETIME NULL');
 END
+
+IF OBJECT_ID(N'dbo.Reports', N'U') IS NOT NULL AND COL_LENGTH('dbo.Reports','Evidence') IS NULL
+    EXEC(N'ALTER TABLE dbo.Reports ADD Evidence NVARCHAR(1000) NULL');
 """);
     }
     catch (Exception ex)
@@ -563,20 +566,25 @@ BEGIN
       AND c.name = N'BookingId';
     IF @dropReview <> N'' EXEC sp_executesql @dropReview;
 
+    IF COL_LENGTH('dbo.Reviews','TutorReply') IS NULL
+        EXEC(N'ALTER TABLE dbo.Reviews ADD TutorReply NVARCHAR(1000) NULL');
+    IF COL_LENGTH('dbo.Reviews','RepliedAt') IS NULL
+        EXEC(N'ALTER TABLE dbo.Reviews ADD RepliedAt DATETIME NULL');
+    IF COL_LENGTH('dbo.Reviews','IsHidden') IS NULL
+        EXEC(N'ALTER TABLE dbo.Reviews ADD IsHidden BIT NOT NULL CONSTRAINT DF_Reviews_IsHidden DEFAULT (0)');
     IF COL_LENGTH('dbo.Reviews','SosSessionId') IS NULL
-        ALTER TABLE dbo.Reviews ADD SosSessionId INT NULL;
+        EXEC(N'ALTER TABLE dbo.Reviews ADD SosSessionId INT NULL');
     IF EXISTS (
         SELECT 1 FROM sys.columns
         WHERE object_id = OBJECT_ID(N'dbo.Reviews') AND name = N'BookingId' AND is_nullable = 0)
-        ALTER TABLE dbo.Reviews ALTER COLUMN BookingId INT NULL;
+        EXEC(N'ALTER TABLE dbo.Reviews ALTER COLUMN BookingId INT NULL');
     IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_Reviews_Booking' AND object_id = OBJECT_ID(N'dbo.Reviews'))
         EXEC(N'CREATE UNIQUE INDEX UQ_Reviews_Booking ON dbo.Reviews(BookingId) WHERE BookingId IS NOT NULL');
     IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_Reviews_SosSession' AND object_id = OBJECT_ID(N'dbo.Reviews'))
         EXEC(N'CREATE UNIQUE INDEX UQ_Reviews_SosSession ON dbo.Reviews(SosSessionId) WHERE SosSessionId IS NOT NULL');
     IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Review_SosSession')
-        ALTER TABLE dbo.Reviews ADD CONSTRAINT FK_Review_SosSession
-            FOREIGN KEY (SosSessionId) REFERENCES dbo.SosSessions(SessionId);
+        EXEC(N'ALTER TABLE dbo.Reviews ADD CONSTRAINT FK_Review_SosSession FOREIGN KEY (SosSessionId) REFERENCES dbo.SosSessions(SessionId)');
 END
 """);
     }
