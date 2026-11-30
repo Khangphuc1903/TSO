@@ -16,15 +16,18 @@ public class IdentityVerificationService
     private readonly TutorPlatformDbContext _db;
     private readonly IConfiguration _config;
     private readonly IWebHostEnvironment _env;
+    private readonly CloudinaryStorageService _storage;
 
     public IdentityVerificationService(
         TutorPlatformDbContext db,
         IConfiguration config,
-        IWebHostEnvironment env)
+        IWebHostEnvironment env,
+        CloudinaryStorageService storage)
     {
         _db = db;
         _config = config;
         _env = env;
+        _storage = storage;
     }
 
     public object GetEkycConfig()
@@ -95,13 +98,9 @@ public class IdentityVerificationService
         doc.ReviewedAt = null;
         doc.ReviewedBy = null;
         doc.RejectionReason = null;
-        doc.IdCardFrontUrl = "";
-        doc.IdCardBackUrl = "";
-        foreach (var oldFace in doc.FaceVerificationLogs)
-            oldFace.SelfieImageUrl = "";
+        await PurgeFilesAsync(doc);
         profile.VerificationStatus = "Pending";
         await _db.SaveChangesAsync(ct);
-        DeleteFolder(doc.DocumentId);
 
         if (!string.IsNullOrWhiteSpace(name) || idNumber.Length > 0)
         {
@@ -205,9 +204,9 @@ public class IdentityVerificationService
         doc.ReviewedAt = null;
         doc.ReviewedBy = null;
         doc.RejectionReason = null;
+        await PurgeFilesAsync(doc);
         profile.VerificationStatus = "Pending";
         await _db.SaveChangesAsync(ct);
-        DeleteFolder(doc.DocumentId);
 
         doc.IdCardFrontUrl = await SaveFileAsync(doc.DocumentId, "front", frontBytes, frontMime, ct);
         doc.IdCardBackUrl = "";
@@ -357,6 +356,8 @@ public class IdentityVerificationService
             "selfie" => doc.FaceVerificationLogs.OrderByDescending(f => f.CreatedAt).Select(f => f.SelfieImageUrl).FirstOrDefault(),
             _ => null
         };
+        if (IsPrivateCloudinaryRef(name))
+            return await _storage.OpenPrivateImageAsync(name!, ct);
         if (!IsSafeFileName(name)) return null;
         var path = FilePath(doc.DocumentId, name!);
         if (!File.Exists(path)) return null;
@@ -381,7 +382,7 @@ public class IdentityVerificationService
             doc.ReviewedBy = adminId > 0 ? adminId : null;
             doc.ReviewedAt = DateTime.UtcNow;
             if (doc.Tutor != null) doc.Tutor.VerificationStatus = "Rejected";
-            PurgeFiles(doc);
+            await PurgeFilesAsync(doc);
             await _db.SaveChangesAsync(ct);
         }
 
@@ -420,7 +421,7 @@ public class IdentityVerificationService
             doc.Status = "Expired";
             doc.RejectionReason = "Quá 24 giờ chưa được duyệt, ảnh CCCD đã bị xóa.";
             doc.ReviewedAt = DateTime.UtcNow;
-            PurgeFiles(doc);
+            await PurgeFilesAsync(doc);
         }
         await _db.SaveChangesAsync(ct);
     }
@@ -432,12 +433,17 @@ public class IdentityVerificationService
         doc.ReviewedBy = adminId;
         doc.ReviewedAt = DateTime.UtcNow;
         if (doc.Tutor != null) doc.Tutor.VerificationStatus = "Verified";
-        PurgeFiles(doc);
+        await PurgeFilesAsync(doc);
         await _db.SaveChangesAsync(ct);
     }
 
-    private void PurgeFiles(IdentityDocument doc)
+    private async Task PurgeFilesAsync(IdentityDocument doc)
     {
+        var refs = new List<string?> { doc.IdCardFrontUrl, doc.IdCardBackUrl };
+        refs.AddRange(doc.FaceVerificationLogs.Select(f => f.SelfieImageUrl));
+        foreach (var item in refs.Where(IsPrivateCloudinaryRef).Distinct())
+            await _storage.DeletePrivateImageAsync(item);
+
         DeleteFolder(doc.DocumentId);
         doc.IdCardFrontUrl = "";
         doc.IdCardBackUrl = "";
@@ -547,6 +553,9 @@ public class IdentityVerificationService
 
     private async Task<string> SaveFileAsync(int documentId, string stem, byte[] bytes, string mime, CancellationToken ct)
     {
+        if (_storage.IsConfigured)
+            return await _storage.UploadPrivateImageBytesAsync(bytes, documentId, stem, mime, ct);
+
         var ext = mime switch
         {
             "image/png" => ".png",
@@ -564,13 +573,16 @@ public class IdentityVerificationService
     {
         return doc.Status == "Pending"
             && doc.SubmittedAt.AddHours(HoldHours) > DateTime.UtcNow
-            && IsSafeFileName(doc.IdCardFrontUrl);
+            && (IsPrivateCloudinaryRef(doc.IdCardFrontUrl) || IsSafeFileName(doc.IdCardFrontUrl));
     }
 
     private bool FileExists(int documentId, string? name)
     {
-        return IsSafeFileName(name) && File.Exists(FilePath(documentId, name!));
+        return IsPrivateCloudinaryRef(name) || (IsSafeFileName(name) && File.Exists(FilePath(documentId, name!)));
     }
+
+    private static bool IsPrivateCloudinaryRef(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.StartsWith("cld-private:", StringComparison.Ordinal);
 
     private string Folder(int documentId) =>
         Path.Combine(_env.ContentRootPath, "App_Data", "identity-hold", documentId.ToString());

@@ -20,6 +20,7 @@ public class CloudinaryStorageService
 
     private readonly Cloudinary? _cloudinary;
     private readonly IWebHostEnvironment _env;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<CloudinaryStorageService> _logger;
 
     public bool IsConfigured => _cloudinary != null;
@@ -27,9 +28,11 @@ public class CloudinaryStorageService
     public CloudinaryStorageService(
         IConfiguration config,
         IWebHostEnvironment env,
+        IHttpClientFactory httpClientFactory,
         ILogger<CloudinaryStorageService> logger)
     {
         _env = env;
+        _httpClientFactory = httpClientFactory;
         _logger = logger;
 
         var cloudName = config["Cloudinary:CloudName"]?.Trim();
@@ -85,6 +88,95 @@ public class CloudinaryStorageService
             return await SaveLocalAsync(stream, folder, fileName, ct);
 
         return await UploadStreamAsync(stream, fileName, folder, ct);
+    }
+
+    public async Task<string> UploadPrivateImageBytesAsync(
+        byte[] bytes,
+        int documentId,
+        string stem,
+        string mime,
+        CancellationToken ct = default)
+    {
+        if (_cloudinary == null)
+            throw new InvalidOperationException("Cloudinary is not configured.");
+
+        var ext = mime switch
+        {
+            "image/png" => ".png",
+            "image/webp" => ".webp",
+            _ => ".jpg"
+        };
+        var publicId = $"tutorplatform/identity-hold/{documentId}/{stem}_{Guid.NewGuid():N}";
+        await using var stream = new MemoryStream(bytes);
+        var result = await _cloudinary.UploadAsync(new ImageUploadParams
+        {
+            File = new FileDescription($"{stem}{ext}", stream),
+            PublicId = publicId,
+            Type = "private",
+            Overwrite = true,
+            Invalidate = true
+        }, ct);
+
+        if (result.Error != null)
+            throw new InvalidOperationException($"Cloudinary private upload failed: {result.Error.Message}");
+
+        return $"cld-private:{result.PublicId ?? publicId}";
+    }
+
+    public async Task<(Stream Stream, string ContentType)?> OpenPrivateImageAsync(
+        string storedRef,
+        CancellationToken ct = default)
+    {
+        const string prefix = "cld-private:";
+        if (_cloudinary == null || string.IsNullOrWhiteSpace(storedRef) || !storedRef.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
+
+        var publicId = storedRef[prefix.Length..];
+        if (string.IsNullOrWhiteSpace(publicId))
+            return null;
+
+        var expiresAt = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds();
+        var signedUrl = _cloudinary.DownloadPrivate(publicId, attachment: false, format: "", type: "private", expiresAt: expiresAt);
+        if (string.IsNullOrWhiteSpace(signedUrl))
+            return null;
+
+        var client = _httpClientFactory.CreateClient();
+        using var response = await client.GetAsync(signedUrl, ct);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        var ms = new MemoryStream();
+        await response.Content.CopyToAsync(ms, ct);
+        ms.Position = 0;
+        var contentType = response.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+        return (ms, contentType);
+    }
+
+    public async Task DeletePrivateImageAsync(string? storedRef)
+    {
+        const string prefix = "cld-private:";
+        if (_cloudinary == null || string.IsNullOrWhiteSpace(storedRef) || !storedRef.StartsWith(prefix, StringComparison.Ordinal))
+            return;
+
+        var publicId = storedRef[prefix.Length..];
+        if (string.IsNullOrWhiteSpace(publicId))
+            return;
+
+        try
+        {
+            var result = await _cloudinary.DestroyAsync(new DeletionParams(publicId)
+            {
+                ResourceType = ResourceType.Image,
+                Type = "private",
+                Invalidate = true
+            });
+            if (result.Error != null)
+                _logger.LogWarning("Cloudinary private delete failed for {PublicId}: {Message}", publicId, result.Error.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not delete private Cloudinary asset {PublicId}", publicId);
+        }
     }
 
     public void TryDeleteLocalIfRelative(string? url)
