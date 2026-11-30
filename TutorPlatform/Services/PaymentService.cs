@@ -21,7 +21,7 @@ public class PaymentService
     private readonly NotificationService _notifications;
     private readonly IHubContext<AppHub> _hub;
     private readonly ILogger<PaymentService> _logger;
-    private readonly IWebHostEnvironment _env;
+    private readonly CloudinaryStorageService _storage;
 
     private static readonly HashSet<string> AllowedQrExt = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -35,7 +35,7 @@ public class PaymentService
         NotificationService notifications,
         IHubContext<AppHub> hub,
         ILogger<PaymentService> logger,
-        IWebHostEnvironment env)
+        CloudinaryStorageService storage)
     {
         _db = db;
         _payOS = payOS;
@@ -43,7 +43,7 @@ public class PaymentService
         _notifications = notifications;
         _hub = hub;
         _logger = logger;
-        _env = env;
+        _storage = storage;
     }
 
     public async Task<(bool Success, int StatusCode, string Message, PaymentIntentResponse? Data)> CreatePaymentIntentAsync(
@@ -827,20 +827,9 @@ public class PaymentService
         if (string.IsNullOrEmpty(ext) || !AllowedQrExt.Contains(ext))
             return (false, StatusCodes.Status400BadRequest, "Chỉ chấp nhận định dạng ảnh JPG, PNG, WEBP.", null);
 
-        var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-        var dir = Path.Combine(webRoot, "uploads", "qr", userId.ToString());
-        Directory.CreateDirectory(dir);
-
         var safeName = $"qr_{userId}_{DateTime.UtcNow.Ticks}{ext.ToLowerInvariant()}";
-        var physical = Path.Combine(dir, safeName);
-
-        await using (var stream = File.Create(physical))
-        {
-            await file.CopyToAsync(stream, ct);
-        }
-
-        var relativeUrl = $"/uploads/qr/{userId}/{safeName}";
-        return (true, StatusCodes.Status200OK, "Tải ảnh mã QR thành công.", relativeUrl);
+        var uploadedUrl = await _storage.UploadFormFileAsync(file, $"qr/{userId}", safeName, ct);
+        return (true, StatusCodes.Status200OK, "Tải ảnh mã QR thành công.", uploadedUrl);
     }
 
     private static (bool Ok, string Message, long Amount) ResolvePayableAmount(decimal price, string? couponCode)

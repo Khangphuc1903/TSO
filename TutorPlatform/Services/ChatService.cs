@@ -11,13 +11,13 @@ public class ChatService
 {
     private readonly TutorPlatformDbContext _db;
     private readonly IHubContext<AppHub> _hub;
-    private readonly IWebHostEnvironment _environment;
+    private readonly CloudinaryStorageService _storage;
 
-    public ChatService(TutorPlatformDbContext db, IHubContext<AppHub> hub, IWebHostEnvironment environment)
+    public ChatService(TutorPlatformDbContext db, IHubContext<AppHub> hub, CloudinaryStorageService storage)
     {
         _db = db;
         _hub = hub;
-        _environment = environment;
+        _storage = storage;
     }
 
     public async Task<Conversation> GetOrCreateAsync(int userId, int otherUserId, int? bookingId, CancellationToken cancellationToken)
@@ -104,7 +104,7 @@ public class ChatService
         if (file is not null)
         {
             (attachmentUrl, attachmentType) = await ChatAttachmentStore.SaveAsync(
-                _environment, file, "chat", cancellationToken);
+                _storage, file, "chat", cancellationToken);
         }
 
         if (string.IsNullOrWhiteSpace(content) && attachmentUrl is null)

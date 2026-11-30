@@ -78,6 +78,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddSingleton<IUserIdProvider, NameUserIdProvider>();
 builder.Services.AddSignalR();
 builder.Services.AddHttpClient();
+builder.Services.AddSingleton<CloudinaryStorageService>();
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<JwtHelper>();
 builder.Services.AddScoped<TutorSearchService>();

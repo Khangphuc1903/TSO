@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TutorPlatform.Datas;
 using TutorPlatform.Model;
+using TutorPlatform.Services;
 
 namespace TutorPlatform.Controllers;
 
@@ -11,12 +12,12 @@ namespace TutorPlatform.Controllers;
 public class ReportsController : ControllerBase
 {
     private readonly TutorPlatformDbContext _db;
-    private readonly IWebHostEnvironment _env;
+    private readonly CloudinaryStorageService _storage;
 
-    public ReportsController(TutorPlatformDbContext db, IWebHostEnvironment env)
+    public ReportsController(TutorPlatformDbContext db, CloudinaryStorageService storage)
     {
         _db = db;
-        _env = env;
+        _storage = storage;
     }
 
     [HttpPost("upload-evidence")]
@@ -36,22 +37,13 @@ public class ReportsController : ControllerBase
         if (!allowedExts.Contains(ext))
             return BadRequest(new { message = "Định dạng tệp không được hỗ trợ. Vui lòng tải ảnh (.jpg, .png, .webp) hoặc tài liệu (.pdf, .docx, .zip, .mp4)." });
 
-        var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-        var dir = Path.Combine(webRoot, "uploads", "reports");
-        if (!Directory.Exists(dir))
-            Directory.CreateDirectory(dir);
-
         var guidPart = Guid.NewGuid().ToString("N")[..8];
         var safeFileName = $"evidence_{DateTime.UtcNow:yyyyMMddHHmmss}_{guidPart}{ext}";
-        var filePath = Path.Combine(dir, safeFileName);
+        var uploadedUrl = await _storage.UploadFormFileAsync(file, "reports", safeFileName, cancellationToken);
 
-        await using var stream = new FileStream(filePath, FileMode.Create);
-        await file.CopyToAsync(stream, cancellationToken);
-
-        var relativeUrl = $"/uploads/reports/{safeFileName}";
         return Ok(new
         {
-            url = relativeUrl,
+            url = uploadedUrl,
             fileName = file.FileName,
             fileSize = file.Length,
             isImage = new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp" }.Contains(ext)

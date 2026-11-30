@@ -15,18 +15,18 @@ public class AiMatchmakerService
 
     private readonly TutorPlatformDbContext _db;
     private readonly AiGeminiService _gemini;
-    private readonly IWebHostEnvironment _env;
+    private readonly CloudinaryStorageService _storage;
     private readonly ILogger<AiMatchmakerService> _logger;
 
     public AiMatchmakerService(
         TutorPlatformDbContext db,
         AiGeminiService gemini,
-        IWebHostEnvironment env,
+        CloudinaryStorageService storage,
         ILogger<AiMatchmakerService> logger)
     {
         _db = db;
         _gemini = gemini;
-        _env = env;
+        _storage = storage;
         _logger = logger;
     }
 
@@ -56,15 +56,11 @@ public class AiMatchmakerService
         ValidateImage(problemFile, "đề bài");
         ValidateImage(solutionFile, "bài giải của học viên");
 
-        // 1. Lưu ảnh vào wwwroot/uploads/diagnoses/{studentId}/...
-        var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-        var dir = Path.Combine(webRoot, "uploads", "diagnoses", studentId.ToString());
-        Directory.CreateDirectory(dir);
-
-        var problemUrl = await SaveDiagnosisImageAsync(problemFile, dir, studentId, "problem", ct);
-        var solutionUrl = await SaveDiagnosisImageAsync(solutionFile, dir, studentId, "solution", ct);
-        var problemBytes = await File.ReadAllBytesAsync(GetPhysicalPath(webRoot, problemUrl), ct);
-        var solutionBytes = await File.ReadAllBytesAsync(GetPhysicalPath(webRoot, solutionUrl), ct);
+        // 1. Đọc bytes ảnh và lưu lên Cloudinary (hoặc fallback local nếu chưa cấu hình)
+        var problemBytes = await ReadFileBytesAsync(problemFile, ct);
+        var solutionBytes = await ReadFileBytesAsync(solutionFile, ct);
+        var problemUrl = await SaveDiagnosisImageAsync(problemBytes, problemFile, studentId, "problem", ct);
+        var solutionUrl = await SaveDiagnosisImageAsync(solutionBytes, solutionFile, studentId, "solution", ct);
 
         // 2. Gọi AI Gemini chẩn đoán
         var problemMime = GetSafeMime(problemFile);
@@ -401,25 +397,22 @@ public class AiMatchmakerService
     }
 
     private async Task<string> SaveDiagnosisImageAsync(
+        byte[] bytes,
         IFormFile file,
-        string dir,
         int studentId,
         string role,
         CancellationToken ct)
     {
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
         var safeName = $"diag_{studentId}_{role}_{DateTime.UtcNow.Ticks}{ext}";
-        await using (var stream = File.Create(Path.Combine(dir, safeName)))
-        {
-            await file.CopyToAsync(stream, ct);
-        }
-        return $"/uploads/diagnoses/{studentId}/{safeName}";
+        return await _storage.UploadBytesAsync(bytes, safeName, $"diagnoses/{studentId}", ct);
     }
 
-    private static string GetPhysicalPath(string webRoot, string relativeUrl)
+    private static async Task<byte[]> ReadFileBytesAsync(IFormFile file, CancellationToken ct)
     {
-        var relativePath = relativeUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
-        return Path.Combine(webRoot, relativePath);
+        using var ms = new MemoryStream();
+        await file.CopyToAsync(ms, ct);
+        return ms.ToArray();
     }
 
     private static string GetSafeMime(IFormFile file)

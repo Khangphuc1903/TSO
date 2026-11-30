@@ -11,13 +11,13 @@ public class GroupChatService
 {
     private readonly TutorPlatformDbContext _db;
     private readonly IHubContext<AppHub> _hub;
-    private readonly IWebHostEnvironment _environment;
+    private readonly CloudinaryStorageService _storage;
 
-    public GroupChatService(TutorPlatformDbContext db, IHubContext<AppHub> hub, IWebHostEnvironment environment)
+    public GroupChatService(TutorPlatformDbContext db, IHubContext<AppHub> hub, CloudinaryStorageService storage)
     {
         _db = db;
         _hub = hub;
-        _environment = environment;
+        _storage = storage;
     }
 
     public async Task<bool> CanAccessAsync(int userId, int groupId, CancellationToken cancellationToken)
@@ -112,7 +112,7 @@ public class GroupChatService
         if (file is not null)
         {
             (attachmentUrl, attachmentType) = await ChatAttachmentStore.SaveAsync(
-                _environment, file, "group-chat", cancellationToken);
+                _storage, file, "group-chat", cancellationToken);
         }
 
         if (string.IsNullOrWhiteSpace(content) && attachmentUrl is null)

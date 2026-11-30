@@ -13,12 +13,12 @@ public class TutorWorkspaceService
     };
 
     private readonly TutorPlatformDbContext _db;
-    private readonly IWebHostEnvironment _env;
+    private readonly CloudinaryStorageService _storage;
 
-    public TutorWorkspaceService(TutorPlatformDbContext db, IWebHostEnvironment env)
+    public TutorWorkspaceService(TutorPlatformDbContext db, CloudinaryStorageService storage)
     {
         _db = db;
-        _env = env;
+        _storage = storage;
     }
 
     public async Task<TutorProfile> EnsureProfileAsync(int tutorId, CancellationToken cancellationToken)
@@ -238,28 +238,21 @@ public class TutorWorkspaceService
 
         await EnsureProfileAsync(tutorId, cancellationToken);
 
-        var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-        var dir = Path.Combine(webRoot, "uploads", "certs", tutorId.ToString());
-        Directory.CreateDirectory(dir);
-
         var safeName = $"{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
-        var physical = Path.Combine(dir, safeName);
-        await using (var stream = File.Create(physical))
-            await file.CopyToAsync(stream, cancellationToken);
+        var uploadedUrl = await _storage.UploadFormFileAsync(file, $"certs/{tutorId}", safeName, cancellationToken);
 
         DateOnly? issued = null;
         if (DateOnly.TryParse(issuedDate, out var parsed))
             issued = parsed;
 
-        var relative = $"/uploads/certs/{tutorId}/{safeName}";
-        if (relative.Length > 500)
+        if (uploadedUrl.Length > 500)
             return (false, 400, "Đường dẫn tệp quá dài.", null);
 
         var cert = new TutorCertificate
         {
             TutorId = tutorId,
             CertificateName = certificateName.Trim(),
-            FileUrl = relative,
+            FileUrl = uploadedUrl,
             IssuedBy = string.IsNullOrWhiteSpace(issuedBy) ? null : issuedBy.Trim(),
             IssuedDate = issued,
             UploadedAt = DateTime.Now
@@ -277,13 +270,7 @@ public class TutorWorkspaceService
         if (cert == null)
             return (false, 404, "Không tìm thấy chứng chỉ.");
 
-        var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-        if (cert.FileUrl.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase))
-        {
-            var physical = Path.Combine(webRoot, cert.FileUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(physical))
-                File.Delete(physical);
-        }
+        _storage.TryDeleteLocalIfRelative(cert.FileUrl);
 
         _db.TutorCertificates.Remove(cert);
         await _db.SaveChangesAsync(cancellationToken);

@@ -45,6 +45,9 @@ export const VIETNAMESE_BANKS = [
 /**
  * Chuẩn hóa URL hiển thị ảnh mã QR (hỗ trợ cả ảnh tĩnh lưu trên backend /uploads/qr/... lẫn url bên ngoài)
  */
+export const isCustomQrUrl = (url) =>
+  Boolean(url) && (url.startsWith("/uploads/qr/") || url.includes("res.cloudinary.com"));
+
 export const resolveQrUrl = (url) => {
   if (!url) return "";
   if (
@@ -247,8 +250,8 @@ export default function BankAccountManager() {
           isDefault: data.isDefault ?? true,
         });
 
-        // Nếu tài khoản đã có ảnh QR tùy chỉnh tải lên (/uploads/qr/...)
-        if (data.qrCodeUrl && data.qrCodeUrl.startsWith("/uploads/qr/")) {
+        // Nếu tài khoản đã có ảnh QR tùy chỉnh tải lên (/uploads/qr/... hoặc Cloudinary)
+        if (isCustomQrUrl(data.qrCodeUrl)) {
           setUseCustomQr(true);
           setUploadedPreview(resolveQrUrl(data.qrCodeUrl));
         } else {
@@ -408,7 +411,7 @@ export default function BankAccountManager() {
 
       setAccount(res);
       setUploadedFile(null);
-      if (res.qrCodeUrl && res.qrCodeUrl.startsWith("/uploads/qr/")) {
+      if (isCustomQrUrl(res.qrCodeUrl)) {
         setUseCustomQr(true);
         setUploadedPreview(resolveQrUrl(res.qrCodeUrl));
       } else {
@@ -548,7 +551,7 @@ export default function BankAccountManager() {
                 <div className="flex items-center justify-center gap-2">
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
                     <CheckCircle2 size={12} className="text-emerald-600" />
-                    {account.qrCodeUrl.startsWith("/uploads/qr/")
+                    {isCustomQrUrl(account.qrCodeUrl)
                       ? "Ảnh QR gốc do bạn tải lên"
                       : "Mã VietQR tự động sinh"}
                   </span>

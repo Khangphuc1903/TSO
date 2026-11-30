@@ -9,13 +9,13 @@ public class GroupFeedService
 {
     private const int MaxFiles = 6;
     private readonly TutorPlatformDbContext _db;
-    private readonly IWebHostEnvironment _environment;
+    private readonly CloudinaryStorageService _storage;
     private readonly NotificationService _notifications;
 
-    public GroupFeedService(TutorPlatformDbContext db, IWebHostEnvironment environment, NotificationService notifications)
+    public GroupFeedService(TutorPlatformDbContext db, CloudinaryStorageService storage, NotificationService notifications)
     {
         _db = db;
-        _environment = environment;
+        _storage = storage;
         _notifications = notifications;
     }
 
@@ -493,7 +493,7 @@ public class GroupFeedService
     {
         foreach (var file in uploads)
         {
-            var (url, kind) = await ChatAttachmentStore.SaveAsync(_environment, file, "group-feed", cancellationToken);
+            var (url, kind) = await ChatAttachmentStore.SaveAsync(_storage, file, "group-feed", cancellationToken);
             _db.StudyGroupFeedFiles.Add(new StudyGroupFeedFile
             {
                 PostId = postId,

@@ -16,7 +16,7 @@ public static class ChatAttachmentStore
     };
 
     public static async Task<(string Url, string Type)> SaveAsync(
-        IWebHostEnvironment environment,
+        CloudinaryStorageService storage,
         IFormFile file,
         string folder,
         CancellationToken cancellationToken)
@@ -30,19 +30,12 @@ public static class ChatAttachmentStore
         if (string.IsNullOrWhiteSpace(ext) || !FileExt.Contains(ext))
             throw new InvalidOperationException("Định dạng tệp không được hỗ trợ.");
 
-        var directory = Path.Combine(
-            environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"),
-            "uploads",
-            folder);
-        Directory.CreateDirectory(directory);
         var safeExt = ext.ToLowerInvariant();
         var fileName = $"{Guid.NewGuid():N}{safeExt}";
-        var fullPath = Path.Combine(directory, fileName);
-        await using (var stream = File.Create(fullPath))
-            await file.CopyToAsync(stream, cancellationToken);
+        var url = await storage.UploadFormFileAsync(file, folder, fileName, cancellationToken);
 
         var type = ImageExt.Contains(safeExt) ? "image" : "file";
-        return ($"/uploads/{folder}/{fileName}", type);
+        return (url, type);
     }
 
     public static string PreviewText(string? content, string? attachmentType)

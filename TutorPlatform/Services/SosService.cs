@@ -18,20 +18,20 @@ public sealed class SosService
     private readonly TutorPlatformDbContext _db;
     private readonly IHubContext<AppHub> _hub;
     private readonly NotificationService _notifications;
-    private readonly IWebHostEnvironment _environment;
+    private readonly CloudinaryStorageService _storage;
     private readonly ILogger<SosService> _logger;
 
     public SosService(
         TutorPlatformDbContext db,
         IHubContext<AppHub> hub,
         NotificationService notifications,
-        IWebHostEnvironment environment,
+        CloudinaryStorageService storage,
         ILogger<SosService> logger)
     {
         _db = db;
         _hub = hub;
         _notifications = notifications;
-        _environment = environment;
+        _storage = storage;
         _logger = logger;
     }
 
@@ -586,8 +586,6 @@ public sealed class SosService
 
     private async Task<string> SaveImageAsync(IFormFile image, CancellationToken ct)
     {
-        var directory = Path.Combine(_environment.WebRootPath ?? Path.Combine(_environment.ContentRootPath, "wwwroot"), "uploads", "sos");
-        Directory.CreateDirectory(directory);
         var bytes = await ReadHeaderAsync(image, ct);
         var extension = ".jpg";
         if (bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
@@ -595,10 +593,7 @@ public sealed class SosService
         else if (bytes.Length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F')
             extension = ".webp";
         var fileName = $"{Guid.NewGuid():N}{extension}";
-        var fullPath = Path.Combine(directory, fileName);
-        await using var stream = File.Create(fullPath);
-        await image.CopyToAsync(stream, ct);
-        return $"/uploads/sos/{fileName}";
+        return await _storage.UploadFormFileAsync(image, "sos", fileName, ct);
     }
 
     private static async Task<byte[]> ReadHeaderAsync(IFormFile file, CancellationToken ct)
@@ -618,16 +613,7 @@ public sealed class SosService
 
     private void TryDelete(string relativePath)
     {
-        try
-        {
-            var fullPath = Path.Combine(_environment.WebRootPath ?? Path.Combine(_environment.ContentRootPath, "wwwroot"),
-                relativePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(fullPath)) File.Delete(fullPath);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Unable to remove SOS upload after failed request save");
-        }
+        _storage.TryDeleteLocalIfRelative(relativePath);
     }
 
     private async Task<List<SosRequestDto>> MapRequestsAsync(List<SosRequest> requests, CancellationToken cancellationToken)
