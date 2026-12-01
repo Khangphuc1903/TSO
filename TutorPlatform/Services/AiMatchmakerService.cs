@@ -217,20 +217,28 @@ public class AiMatchmakerService
         var log = new NaturalSearchQuery
         {
             UserId = userId,
-            PromptText = prompt,
+            PromptText = Truncate(prompt, 1000) ?? "",
             ParsedJson = parsed != null ? JsonSerializer.Serialize(parsed) : null,
             SubjectId = subId,
-            GradeLevel = parsed?.GradeLevel,
-            Gender = parsed?.Gender,
-            TeachingMode = parsed?.TeachingMode,
-            PreferredDays = parsed?.PreferredDays != null ? string.Join(",", parsed.PreferredDays) : null,
-            PreferredTime = parsed?.PreferredTime,
+            GradeLevel = Truncate(parsed?.GradeLevel, 50),
+            Gender = Truncate(parsed?.Gender, 10),
+            TeachingMode = Truncate(parsed?.TeachingMode, 20),
+            PreferredDays = parsed?.PreferredDays != null ? Truncate(string.Join(",", parsed.PreferredDays), 50) : null,
+            PreferredTime = Truncate(parsed?.PreferredTime, 50),
             MinPrice = parsed?.MinPrice,
             MaxPrice = parsed?.MaxPrice,
             CreatedAt = DateTime.UtcNow
         };
-        _db.NaturalSearchQueries.Add(log);
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            _db.NaturalSearchQueries.Add(log);
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _db.Entry(log).State = EntityState.Detached;
+            _logger.LogWarning(ex, "Không thể lưu lịch sử tìm kiếm tự nhiên.");
+        }
 
         // Query database gia sư theo filter
         var candidatesQuery = _db.TutorProfiles
@@ -529,6 +537,13 @@ public class AiMatchmakerService
         using var ms = new MemoryStream();
         await file.CopyToAsync(ms, ct);
         return ms.ToArray();
+    }
+
+    private static string? Truncate(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length <= maxLength)
+            return value;
+        return value[..maxLength];
     }
 
     private static string GetSafeMime(IFormFile file)
