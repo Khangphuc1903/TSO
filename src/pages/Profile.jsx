@@ -40,6 +40,7 @@ import LocationFields from "../components/LocationFields";
 import BankAccountManager from "../components/BankAccountManager";
 import { loadTutorGate } from "../tutorGate";
 import { normalizeLocation, phoneError, regionError } from "../data/locations";
+import ConfirmModal from "../components/ui/ConfirmModal";
 
 const TABS = [
   { id: "info", label: "Thông tin", icon: UserRound },
@@ -81,6 +82,8 @@ export default function Profile() {
   const [pwd, setPwd] = useState({ currentPassword: "", newPassword: "", confirm: "" });
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [becomeBusy, setBecomeBusy] = useState(false);
+  // Confirm modal state (thay thế window.confirm)
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const load = async () => {
     const [p, b, n] = await Promise.all([
@@ -137,9 +140,12 @@ export default function Profile() {
     navigate(`/messages?c=${id}`);
   };
 
-  const switchToTutor = async () => {
-    if (!window.confirm("Chuyển tài khoản thành gia sư? Bạn sẽ vào bảng làm việc để xác thực CCCD, làm bài test và mở lịch dạy. Lịch học cũ vẫn giữ."))
-      return;
+  const handleSwitchToTutor = () => {
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmSwitchToTutor = async () => {
+    setConfirmOpen(false);
     setError("");
     setInfo("");
     setBecomeBusy(true);
@@ -322,7 +328,7 @@ export default function Profile() {
             <button
               type="button"
               disabled={becomeBusy}
-              onClick={switchToTutor}
+              onClick={handleSwitchToTutor}
               className="inline-flex mt-4 h-10 items-center gap-2 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-medium"
             >
               <GraduationCap size={16} />
@@ -665,6 +671,17 @@ export default function Profile() {
           </Link>
           )}
         </div>
+        {/* Confirm modal chuyển tài khoản gia sư */}
+        <ConfirmModal
+          isOpen={confirmOpen}
+          onClose={() => setConfirmOpen(false)}
+          title="Chuyển tài khoản thành gia sư"
+          message="Bạn sẽ vào bảng làm việc để xác thực CCCD, làm bài test và mở lịch dạy. Lịch học cũ vẫn giữ."
+          confirmLabel="Chuyển ngay"
+          cancelLabel="Hủy"
+          onConfirm={handleConfirmSwitchToTutor}
+          confirmVariant="default"
+        />
       </main>
     </div>
   );

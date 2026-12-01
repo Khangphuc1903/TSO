@@ -33,6 +33,7 @@ export default function MonthlyBookingsCalendar({
   items = [],
   selectedDate = null,
   onSelectDate = () => {},
+  onSelectBooking = () => {},
   isTutor = false,
   userId = null,
 }) {
@@ -153,8 +154,8 @@ export default function MonthlyBookingsCalendar({
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-500">
                   {isTutor
-                    ? "Cuốn lịch dạy tổng quan theo tháng · Bấm vào ngày để xem chi tiết ca dạy"
-                    : "Cuốn lịch học tổng quan theo tháng · Bấm vào ngày để xem chi tiết ca học"}
+                    ? "Cuốn lịch dạy tổng quan theo tháng · Bấm vào ca để chỉnh trạng thái"
+                    : "Cuốn lịch học tổng quan theo tháng · Bấm vào ca để xem chi tiết"}
                 </p>
               </div>
             </div>
@@ -304,7 +305,8 @@ export default function MonthlyBookingsCalendar({
                   return (
                     <div
                       key={b.bookingId}
-                      className={`p-1 sm:p-1.5 rounded-lg border text-left shadow-xs transition-all ${
+                      onClick={() => onSelectBooking(b)}
+                      className={`p-1 sm:p-1.5 rounded-lg border text-left shadow-xs transition-all cursor-pointer ${
                         isConfirmed
                           ? "bg-emerald-50/90 border-emerald-200 text-emerald-950 hover:border-emerald-300"
                           : isCompleted
@@ -401,7 +403,7 @@ export default function MonthlyBookingsCalendar({
         </div>
 
         <div className="text-slate-400 text-[11px]">
-          * Bấm vào ô ngày để xem và xử lý các ca dạy của ngày đó
+          * Bấm vào ca để chỉnh trạng thái ca dạy
         </div>
       </div>
     </div>

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { avatarUrl } from "../auth";
+import ConfirmModal from "../components/ui/ConfirmModal";
 
 export default function Cart() {
   const navigate = useNavigate();
@@ -32,6 +33,9 @@ export default function Cart() {
 
   const [deletingId, setDeletingId] = useState(null);
   const [removeError, setRemoveError] = useState("");
+  // Confirm modal state (thay thế window.confirm)
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmBookingId, setConfirmBookingId] = useState(null);
 
   useEffect(() => {
     refreshCart();
@@ -66,14 +70,18 @@ export default function Cart() {
     }
   };
 
-  const handleRemoveItem = async (bookingId) => {
-    if (window.confirm("Bạn có chắc chắn muốn bỏ buổi học này khỏi danh sách?")) {
-      setDeletingId(bookingId);
-      setRemoveError("");
-      const result = await removeItem(bookingId);
-      if (!result.success) setRemoveError(result.message);
-      setDeletingId(null);
-    }
+  const handleRemoveItem = (bookingId) => {
+    setConfirmBookingId(bookingId);
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmRemoveItem = async () => {
+    setConfirmOpen(false);
+    setDeletingId(confirmBookingId);
+    setRemoveError("");
+    const result = await removeItem(confirmBookingId);
+    if (!result.success) setRemoveError(result.message);
+    setDeletingId(null);
   };
 
   const handleCheckout = () => {
@@ -409,6 +417,17 @@ export default function Cart() {
             </div>
           </div>
         )}
+        {/* Confirm modal xóa khỏi giỏ hàng */}
+        <ConfirmModal
+          isOpen={confirmOpen}
+          onClose={() => setConfirmOpen(false)}
+          title="Xác nhận xóa khỏi giỏ hàng"
+          message="Bạn có chắc chắn muốn bỏ buổi học này khỏi danh sách?"
+          confirmLabel="Xóa"
+          cancelLabel="Hủy"
+          onConfirm={handleConfirmRemoveItem}
+          confirmVariant="destructive"
+        />
       </main>
     </div>
   );
