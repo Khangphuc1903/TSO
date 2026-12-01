@@ -704,58 +704,7 @@ export default function Checkout() {
                 </span>
               </div>
 
-              {/* Nhập mã giảm giá Coupon */}
-              <div className="space-y-2">
-                <form onSubmit={handleApplyCoupon} className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Tag size={15} className="absolute left-3.5 top-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Nhập mã ưu đãi (TSG50K, TSGNEW)"
-                      value={couponCode}
-                      onChange={(e) => setCouponCode(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs uppercase font-semibold focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none transition"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={paying}
-                    className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold rounded-xl transition shadow-xs cursor-pointer"
-                  >
-                    {paying ? "Đang cập nhật" : "Áp dụng"}
-                  </button>
-                </form>
 
-                {/* Gợi ý coupon nhanh */}
-                <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                  <span>Mã gợi ý:</span>
-                  <button
-                    type="button"
-                    onClick={() => applyCouponCode("TSG50K")}
-                    className="px-2 py-0.5 rounded bg-brand-50 hover:bg-brand-100 text-brand-700 font-bold border border-brand-200 transition cursor-pointer"
-                  >
-                    TSG50K (-50k)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyCouponCode("TSGNEW")}
-                    className="px-2 py-0.5 rounded bg-brand-50 hover:bg-brand-100 text-brand-700 font-bold border border-brand-200 transition cursor-pointer"
-                  >
-                    TSGNEW (-10%)
-                  </button>
-                </div>
-
-                {couponSuccess && (
-                  <p className="text-xs text-emerald-600 flex items-center gap-1 font-semibold bg-emerald-50 p-2 rounded-xl border border-emerald-200">
-                    <CheckCircle2 size={14} className="shrink-0" /> {couponSuccess}
-                  </p>
-                )}
-                {couponError && (
-                  <p className="text-xs text-red-600 font-medium bg-red-50 p-2 rounded-xl border border-red-200">
-                    {couponError}
-                  </p>
-                )}
-              </div>
 
               {/* Bảng phân rã chi phí */}
               <div className="space-y-3 text-xs sm:text-sm bg-slate-50/70 p-4 rounded-2xl border border-slate-100">
