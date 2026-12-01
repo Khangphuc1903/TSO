@@ -358,7 +358,11 @@ export default function Profile() {
           <div className="flex flex-col sm:flex-row items-start gap-5">
             <div className="relative shrink-0">
               <img src={photo} alt="" className="h-24 w-24 rounded-full object-cover ring-4 ring-brand-50" />
-              <label className="absolute bottom-0 right-0 h-8 w-8 rounded-full bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center cursor-pointer shadow-sm">
+              <label
+                title="Đổi ảnh đại diện"
+                aria-label="Đổi ảnh đại diện"
+                className="absolute bottom-0 right-0 h-8 w-8 rounded-full bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center cursor-pointer shadow-sm"
+              >
                 <Camera size={14} />
                 <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={onAvatarChange} disabled={avatarBusy} />
               </label>

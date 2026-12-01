@@ -372,6 +372,7 @@ public class TutorWorkspaceService
         if (end <= start)
             return (false, 400, "Giờ kết thúc phải sau giờ bắt đầu.", null);
 
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var isRecurring = dto.IsRecurring || !dto.SpecificDate.HasValue;
         byte? day = dto.DayOfWeek;
         DateOnly? specificDate = isRecurring ? null : dto.SpecificDate;
@@ -383,7 +384,6 @@ public class TutorWorkspaceService
         }
         else
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
             if (specificDate == null || specificDate < today)
                 return (false, 400, "Ngày cụ thể phải từ hôm nay trở đi.", null);
             day = ResolveIsoDay(specificDate);
@@ -391,7 +391,9 @@ public class TutorWorkspaceService
 
         var existingSlots = await _db.AvailabilitySlots
             .AsNoTracking()
-            .Where(s => s.TutorId == tutorId && (excludeSlotId == null || s.SlotId != excludeSlotId.Value))
+            .Where(s => s.TutorId == tutorId
+                && (excludeSlotId == null || s.SlotId != excludeSlotId.Value)
+                && (s.IsRecurring || (s.SpecificDate != null && s.SpecificDate >= today)))
             .ToListAsync(cancellationToken);
 
         var hasOverlap = existingSlots.Any(s =>
@@ -402,7 +404,7 @@ public class TutorWorkspaceService
             if (!isRecurring && !s.IsRecurring)
                 return s.SpecificDate == specificDate;
             if (isRecurring && !s.IsRecurring)
-                return ResolveIsoDay(s.SpecificDate) == day;
+                return s.IsBooked && ResolveIsoDay(s.SpecificDate) == day;
             return (s.DayOfWeek == 0 ? (byte)7 : s.DayOfWeek) == ResolveIsoDay(specificDate);
         });
 
