@@ -33,6 +33,7 @@ export function mapTutor(item) {
     subjectDetails: item.subjectDetails || [],
     certificates: item.certificates || [],
     availableSlots: item.availableSlots || [],
+    busySlots: item.busySlots || [],
   };
 }
 
