@@ -50,7 +50,7 @@ export function loadTutorGate(force = false) {
   return inflight;
 }
 
-const BASIC_PATHS = ["/profile", "/tutor", "/notifications", "/messages"];
+const BASIC_PATHS = ["/profile", "/tutor", "/tutor/dashboard", "/notifications", "/messages"];
 const SETUP_PATHS = ["/tutor-identity", "/tutor-tests"];
 
 export function tutorPathAllowed(pathname, ready) {
