@@ -24,37 +24,71 @@ public class BookingService
         if (studentId == dto.TutorId)
             return (false, StatusCodes.Status400BadRequest, "Bạn không thể đặt lịch với chính mình.", null);
 
-        var slot = await _db.AvailabilitySlots
-            .Include(s => s.Tutor)
-                .ThenInclude(tp => tp.Tutor)
-            .FirstOrDefaultAsync(s => s.SlotId == dto.SlotId && s.TutorId == dto.TutorId, cancellationToken);
-
-        if (slot == null)
-            return (false, StatusCodes.Status404NotFound, "Không tìm thấy lịch trống của gia sư.", null);
-
-        if (!slot.IsRecurring && slot.IsBooked)
-            return (false, StatusCodes.Status409Conflict, "Khung giờ này đã được đặt.", null);
-
         var teachesSubject = await _db.TutorSubjects
             .AnyAsync(ts => ts.TutorId == dto.TutorId && ts.SubjectId == dto.SubjectId, cancellationToken);
 
         if (!teachesSubject)
             return (false, StatusCodes.Status400BadRequest, "Gia sư không dạy môn học này.", null);
 
+        AvailabilitySlot? slot = null;
+        TutorProfile? tutorProfile;
         DateOnly scheduledDate;
-        if (slot.SpecificDate.HasValue)
+        TimeOnly startTime;
+        TimeOnly endTime;
+        bool isCustomRequest = !(dto.SlotId is int slotId && slotId > 0);
+
+        if (!isCustomRequest)
         {
-            scheduledDate = slot.SpecificDate.Value;
-        }
-        else if (dto.ScheduledDate.HasValue)
-        {
-            scheduledDate = dto.ScheduledDate.Value;
-            if (slot.DayOfWeek.HasValue && !MatchesDay(slot.DayOfWeek.Value, scheduledDate))
-                return (false, StatusCodes.Status400BadRequest, "Ngày chọn không khớp thứ trong lịch của gia sư.", null);
+            slot = await _db.AvailabilitySlots
+                .Include(s => s.Tutor)
+                    .ThenInclude(tp => tp.Tutor)
+                .FirstOrDefaultAsync(s => s.SlotId == dto.SlotId!.Value && s.TutorId == dto.TutorId, cancellationToken);
+
+            if (slot == null)
+                return (false, StatusCodes.Status404NotFound, "Không tìm thấy lịch trống của gia sư.", null);
+
+            if (!slot.IsRecurring && slot.IsBooked)
+                return (false, StatusCodes.Status409Conflict, "Khung giờ này đã được đặt.", null);
+
+            tutorProfile = slot.Tutor;
+            startTime = slot.StartTime;
+            endTime = slot.EndTime;
+
+            if (slot.SpecificDate.HasValue)
+            {
+                scheduledDate = slot.SpecificDate.Value;
+            }
+            else if (dto.ScheduledDate.HasValue)
+            {
+                scheduledDate = dto.ScheduledDate.Value;
+                if (slot.DayOfWeek.HasValue && !MatchesDay(slot.DayOfWeek.Value, scheduledDate))
+                    return (false, StatusCodes.Status400BadRequest, "Ngày chọn không khớp thứ trong lịch của gia sư.", null);
+            }
+            else
+            {
+                return (false, StatusCodes.Status400BadRequest, "Vui lòng chọn ngày học cho khung giờ lặp lại.", null);
+            }
         }
         else
         {
-            return (false, StatusCodes.Status400BadRequest, "Vui lòng chọn ngày học cho khung giờ lặp lại.", null);
+            tutorProfile = await _db.TutorProfiles
+                .Include(tp => tp.Tutor)
+                .FirstOrDefaultAsync(tp => tp.TutorId == dto.TutorId, cancellationToken);
+            if (tutorProfile == null)
+                return (false, StatusCodes.Status404NotFound, "Không tìm thấy gia sư.", null);
+
+            if (!dto.ScheduledDate.HasValue)
+                return (false, StatusCodes.Status400BadRequest, "Vui lòng chọn ngày học.", null);
+            if (!TimeOnly.TryParse(dto.StartTime, out startTime) || !TimeOnly.TryParse(dto.EndTime, out endTime))
+                return (false, StatusCodes.Status400BadRequest, "Vui lòng chọn giờ bắt đầu và kết thúc hợp lệ.", null);
+            if (endTime <= startTime)
+                return (false, StatusCodes.Status400BadRequest, "Giờ kết thúc phải sau giờ bắt đầu.", null);
+
+            var durationMinutes = (endTime.ToTimeSpan() - startTime.ToTimeSpan()).TotalMinutes;
+            if (durationMinutes < 30 || durationMinutes > 480)
+                return (false, StatusCodes.Status400BadRequest, "Thời lượng buổi học phải từ 30 phút đến 8 giờ.", null);
+
+            scheduledDate = dto.ScheduledDate.Value;
         }
 
         var nowVn = DateTime.UtcNow.AddHours(7);
@@ -62,28 +96,42 @@ public class BookingService
         var nowTime = TimeOnly.FromDateTime(nowVn);
         if (scheduledDate < today)
             return (false, StatusCodes.Status400BadRequest, "Không thể đặt lịch trong quá khứ.", null);
-        if (scheduledDate == today && slot.StartTime <= nowTime)
+        if (scheduledDate == today && startTime <= nowTime)
             return (false, StatusCodes.Status400BadRequest, "Khung giờ hôm nay đã qua.", null);
 
-        var overlap = await _db.Bookings.AnyAsync(b =>
+        var tutorOverlap = await _db.Bookings.AnyAsync(b =>
             b.TutorId == dto.TutorId &&
             b.ScheduledDate == scheduledDate &&
             b.Status != "Cancelled" &&
             b.Status != "Rejected" &&
-            b.StartTime < slot.EndTime &&
-            b.EndTime > slot.StartTime, cancellationToken);
+            b.StartTime < endTime &&
+            b.EndTime > startTime, cancellationToken);
 
-        if (overlap)
-            return (false, StatusCodes.Status409Conflict, "Khung giờ ngày này đã có người đặt.", null);
+        if (tutorOverlap)
+            return (false, StatusCodes.Status409Conflict,
+                isCustomRequest
+                    ? "Đã trùng lịch với buổi học/yêu cầu khác của gia sư trong khung giờ này. Vui lòng chọn thời gian khác."
+                    : "Khung giờ ngày này đã có người đặt.", null);
+
+        var studentOverlap = await _db.Bookings.AnyAsync(b =>
+            b.StudentId == studentId &&
+            b.ScheduledDate == scheduledDate &&
+            b.Status != "Cancelled" &&
+            b.Status != "Rejected" &&
+            b.StartTime < endTime &&
+            b.EndTime > startTime, cancellationToken);
+
+        if (studentOverlap)
+            return (false, StatusCodes.Status409Conflict, "Bạn đã có một lịch học khác trùng vào khung giờ này.", null);
 
         var mode = string.IsNullOrWhiteSpace(dto.TeachingMode)
-            ? slot.Tutor.TeachingMode
+            ? tutorProfile.TeachingMode
             : dto.TeachingMode.Trim();
 
-        var hours = (slot.EndTime.ToTimeSpan() - slot.StartTime.ToTimeSpan()).TotalHours;
+        var hours = (endTime.ToTimeSpan() - startTime.ToTimeSpan()).TotalHours;
         if (hours <= 0) hours = 1;
-        var hourlyMin = slot.Tutor.HourlyRateMin ?? slot.Tutor.HourlyRateMax ?? 0;
-        var hourlyMax = slot.Tutor.HourlyRateMax ?? slot.Tutor.HourlyRateMin ?? hourlyMin;
+        var hourlyMin = tutorProfile.HourlyRateMin ?? tutorProfile.HourlyRateMax ?? 0;
+        var hourlyMax = tutorProfile.HourlyRateMax ?? tutorProfile.HourlyRateMin ?? hourlyMin;
         if (hourlyMax < hourlyMin) hourlyMax = hourlyMin;
         var sessionMin = Math.Round((decimal)hours * hourlyMin, 0);
         var sessionMax = Math.Round((decimal)hours * hourlyMax, 0);
@@ -100,40 +148,65 @@ public class BookingService
             price = sessionMin;
         }
 
+        var initialStatus = isCustomRequest
+            ? "AwaitingTutor"
+            : (price <= 0 ? "Confirmed" : "Pending");
+
         var booking = new Booking
         {
             StudentId = studentId,
             TutorId = dto.TutorId,
             SubjectId = dto.SubjectId,
-            SlotId = slot.SlotId,
+            SlotId = slot?.SlotId,
             ScheduledDate = scheduledDate,
-            StartTime = slot.StartTime,
-            EndTime = slot.EndTime,
+            StartTime = startTime,
+            EndTime = endTime,
             TeachingMode = mode,
-            Location = slot.Tutor.Tutor?.City,
+            Location = tutorProfile.Tutor?.City,
             Price = price,
             PaymentType = "Online",
-            Status = "Pending",
+            Status = initialStatus,
+            ConfirmedAt = initialStatus == "Confirmed" ? DateTime.Now : null,
             CreatedAt = DateTime.Now
         };
 
         _db.Bookings.Add(booking);
 
-        if (!slot.IsRecurring)
+        if (slot is { IsRecurring: false })
             slot.IsBooked = true;
 
         await _db.SaveChangesAsync(cancellationToken);
 
-        await _notifications.NotifyAsync(
-            dto.TutorId,
-            "BookingRequest",
-            "Yêu cầu đặt lịch mới",
-            "Một học viên vừa đặt lịch với bạn. Vui lòng kiểm tra và xác nhận buổi học sau khi học viên thanh toán.",
-            "Booking",
-            booking.BookingId,
-            cancellationToken);
+        if (isCustomRequest)
+        {
+            await _notifications.NotifyAsync(
+                dto.TutorId,
+                "CustomBookingRequest",
+                "Yêu cầu đặt lịch mới (Other)",
+                $"Học viên muốn đặt lịch theo yêu cầu vào ngày {scheduledDate:dd/MM/yyyy} ({startTime:HH\\:mm}–{endTime:HH\\:mm}). Vui lòng xác nhận hoặc từ chối.",
+                "Booking",
+                booking.BookingId,
+                cancellationToken);
+        }
+        else
+        {
+            await _notifications.NotifyAsync(
+                dto.TutorId,
+                "BookingRequest",
+                initialStatus == "Confirmed" ? "Có lịch học mới đã xác nhận" : "Học viên đã giữ khung giờ có sẵn",
+                initialStatus == "Confirmed"
+                    ? $"Học viên đã đặt khung giờ ngày {scheduledDate:dd/MM/yyyy} ({startTime:HH\\:mm}–{endTime:HH\\:mm}). Buổi học đã được xác nhận tự động."
+                    : $"Học viên vừa đặt khung giờ mở sẵn ngày {scheduledDate:dd/MM/yyyy} ({startTime:HH\\:mm}–{endTime:HH\\:mm}). Buổi học sẽ tự động xác nhận ngay khi học viên thanh toán.",
+                "Booking",
+                booking.BookingId,
+                cancellationToken);
+        }
 
-        return (true, StatusCodes.Status201Created, "Đặt lịch thành công.", new
+        var responseMsg = isCustomRequest
+            ? "Đã đặt lịch theo yêu cầu — cần đợi gia sư xác nhận. Đơn đã được lưu vào giỏ hàng ở trạng thái chờ."
+            : "Đặt lịch thành công.";
+
+        return (true, StatusCodes.Status201Created, responseMsg, new
         {
             booking.BookingId,
             booking.TutorId,
@@ -144,7 +217,9 @@ public class BookingService
             endTime = booking.EndTime.ToString("HH:mm"),
             booking.TeachingMode,
             booking.Price,
-            booking.Status
+            booking.Status,
+            isCustomRequest,
+            needsTutorApproval = isCustomRequest
         });
     }
 
@@ -201,6 +276,7 @@ public class BookingService
                 TutorCompleted = b.TutorCompleted,
                 StudentCompleted = b.StudentCompleted,
                 LearnerIsParent = b.Student.Role?.RoleName == "Parent",
+                IsCustomRequest = b.SlotId == null,
                 LessonReport = b.LessonReport?.Content,
                 LessonHomework = b.LessonReport?.Homework,
                 LessonReportAt = (b.LessonReport?.UpdatedAt ?? b.LessonReport?.CreatedAt)?.ToString("yyyy-MM-dd HH:mm")
@@ -215,7 +291,7 @@ public class BookingService
             .FirstOrDefaultAsync(b => b.BookingId == bookingId && b.TutorId == tutorId, cancellationToken);
         if (booking == null)
             return (false, 404, "Không tìm thấy booking.");
-        if (booking.Status != "Pending")
+        if (booking.Status is not ("Pending" or "AwaitingTutor"))
             return (false, 400, "Chỉ từ chối được đơn đang chờ xác nhận.");
 
         using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
@@ -308,13 +384,60 @@ public class BookingService
             .FirstOrDefaultAsync(b => b.BookingId == bookingId && b.TutorId == tutorId, cancellationToken);
         if (booking == null)
             return (false, 404, "Không tìm thấy booking.");
+
+        if (booking.Status == "AwaitingTutor")
+        {
+            var conflict = await _db.Bookings.AnyAsync(b =>
+                b.BookingId != booking.BookingId &&
+                b.TutorId == tutorId &&
+                b.ScheduledDate == booking.ScheduledDate &&
+                b.Status != "Cancelled" &&
+                b.Status != "Rejected" &&
+                b.Status != "AwaitingTutor" &&
+                b.StartTime < booking.EndTime &&
+                b.EndTime > booking.StartTime, cancellationToken);
+
+            if (conflict)
+                return (false, 409, "Khung giờ này đã trùng với một buổi học khác của bạn.");
+
+            booking.Status = booking.Price <= 0 ? "Confirmed" : "Pending";
+            if (booking.Status == "Confirmed")
+                booking.ConfirmedAt = DateTime.Now;
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            if (booking.Status == "Confirmed")
+            {
+                await _notifications.NotifyAsync(
+                    booking.StudentId,
+                    "BookingConfirmed",
+                    "Gia sư đã xác nhận buổi học",
+                    $"Buổi học ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}-{booking.EndTime:HH\\:mm}) đã được xác nhận.",
+                    "Booking",
+                    booking.BookingId,
+                    cancellationToken);
+                return (true, 200, "Đã xác nhận buổi học.");
+            }
+
+            await _notifications.NotifyAsync(
+                booking.StudentId,
+                "BookingApprovedForPayment",
+                "Gia sư đã xác nhận lịch học — Vui lòng thanh toán",
+                $"Gia sư đã đồng ý lịch học theo yêu cầu ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}). Vui lòng vào Giỏ hàng hoặc Lịch học để thanh toán giữ chỗ.",
+                "Booking",
+                booking.BookingId,
+                cancellationToken);
+
+            return (true, 200, "Đã xác nhận yêu cầu đặt lịch và gửi thông báo yêu cầu học viên thanh toán.");
+        }
+
         if (booking.Status != "Pending")
             return (false, 400, "Booking không ở trạng thái chờ xác nhận.");
 
         var hasPaid = booking.Payments.Any(p => p.Status == "Success");
         if (booking.Price > 0 && !hasPaid)
         {
-            return (false, 400, "Học viên chưa hoàn tất thanh toán tiền giữ chỗ. Vui lòng chờ học viên thanh toán trước khi duyệt.");
+            return (false, 400, "Học viên chưa hoàn tất thanh toán tiền giữ chỗ. Vui lòng chờ học viên thanh toán.");
         }
 
         booking.Status = "Confirmed";

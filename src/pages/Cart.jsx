@@ -41,7 +41,8 @@ export default function Cart() {
   const [couponError, setCouponError] = useState("");
   const [couponSuccess, setCouponSuccess] = useState("");
 
-  const selectedItems = cartItems.filter((item) => selectedIds.includes(item.bookingId));
+  const payableItems = cartItems.filter((item) => item.status !== "AwaitingTutor");
+  const selectedItems = payableItems.filter((item) => selectedIds.includes(item.bookingId));
   const subtotal = selectedItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
   const total = Math.max(0, subtotal - discount);
 
@@ -160,28 +161,34 @@ export default function Cart() {
                 <label className="flex items-center gap-3 cursor-pointer text-sm font-medium text-slate-700 select-none">
                   <input
                     type="checkbox"
-                    checked={selectedIds.length === cartItems.length && cartItems.length > 0}
+                    disabled={payableItems.length === 0}
+                    checked={payableItems.length > 0 && selectedIds.length === payableItems.length}
                     onChange={toggleSelectAll}
-                    className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 border-slate-300"
+                    className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 border-slate-300 disabled:opacity-40"
                   />
-                  <span>Chọn tất cả ({cartItems.length} buổi học)</span>
+                  <span>
+                    Chọn tất cả có thể thanh toán ({payableItems.length}/{cartItems.length} buổi học)
+                  </span>
                 </label>
                 <span className="text-xs text-slate-400">
-                  Đã chọn: <strong className="text-slate-700">{selectedIds.length}</strong>
+                  Đã chọn: <strong className="text-slate-700">{selectedItems.length}</strong>
                 </span>
               </div>
 
               {/* Danh sách các card buổi học */}
               <div className="space-y-3.5">
                 {cartItems.map((item) => {
-                  const isSelected = selectedIds.includes(item.bookingId);
+                  const isWaitingTutor = item.status === "AwaitingTutor";
+                  const isSelected = !isWaitingTutor && selectedIds.includes(item.bookingId);
                   const isDeleting = deletingId === item.bookingId;
 
                   return (
                     <article
                       key={item.bookingId}
                       className={`bg-white rounded-2xl border p-5 transition-all shadow-sm ${
-                        isSelected
+                        isWaitingTutor
+                          ? "border-amber-200/90 bg-amber-50/20"
+                          : isSelected
                           ? "border-brand-300 ring-1 ring-brand-200 shadow-md"
                           : "border-slate-200/80 hover:border-slate-300"
                       }`}
@@ -191,9 +198,11 @@ export default function Cart() {
                         <div className="pt-1">
                           <input
                             type="checkbox"
+                            disabled={isWaitingTutor}
                             checked={isSelected}
                             onChange={() => toggleSelect(item.bookingId)}
-                            className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 border-slate-300 cursor-pointer"
+                            title={isWaitingTutor ? "Đang chờ gia sư xác nhận, chưa thể thanh toán" : "Chọn thanh toán"}
+                            className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 border-slate-300 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           />
                         </div>
 
@@ -201,10 +210,15 @@ export default function Cart() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-3 mb-2">
                             <div>
-                              <div className="flex items-center gap-2 mb-1">
+                              <div className="flex flex-wrap items-center gap-2 mb-1">
                                 <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200">
                                   {item.subjectName}
                                 </span>
+                                {item.isCustomRequest && (
+                                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    Lịch theo yêu cầu
+                                  </span>
+                                )}
                                 <span className="text-xs text-slate-400">
                                   #{item.bookingId}
                                 </span>
@@ -220,9 +234,19 @@ export default function Cart() {
                               <p className="text-lg font-extrabold text-brand-600">
                                 {Number(item.price || 0).toLocaleString("vi-VN")} ₫
                               </p>
-                              <span className="text-[11px] font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                                Chờ thanh toán
-                              </span>
+                              {isWaitingTutor ? (
+                                <span className="inline-block text-[11px] font-semibold text-orange-700 bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">
+                                  Chờ gia sư xác nhận
+                                </span>
+                              ) : item.isCustomRequest ? (
+                                <span className="inline-block text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                                  Gia sư đã xác nhận · Chờ thanh toán
+                                </span>
+                              ) : (
+                                <span className="inline-block text-[11px] font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                                  Chờ thanh toán
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -242,6 +266,12 @@ export default function Cart() {
                             </div>
                           </div>
 
+                          {isWaitingTutor && (
+                            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2 mb-3">
+                              Lịch học theo yêu cầu đang chờ gia sư xác nhận. Nút thanh toán sẽ tự mở khi gia sư đồng ý.
+                            </p>
+                          )}
+
                           {/* Nút hành động */}
                           <div className="flex items-center justify-between pt-1">
                             <button
@@ -251,17 +281,28 @@ export default function Cart() {
                               className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-red-600 font-medium transition py-1"
                             >
                               <Trash2 size={14} />
-                              {isDeleting ? "Đang xóa..." : "Xóa khỏi danh sách"}
+                              {isDeleting ? "Đang xóa..." : isWaitingTutor ? "Hủy yêu cầu" : "Xóa khỏi danh sách"}
                             </button>
 
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/checkout/${item.bookingId}`)}
-                              className="inline-flex items-center gap-1 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition shadow-sm"
-                            >
-                              Thanh toán buổi này
-                              <ArrowRight size={13} />
-                            </button>
+                            {isWaitingTutor ? (
+                              <button
+                                type="button"
+                                disabled
+                                className="inline-flex items-center gap-1.5 bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold px-4 py-2 rounded-xl cursor-not-allowed"
+                              >
+                                <Clock size={13} />
+                                Đợi gia sư xác nhận
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/checkout/${item.bookingId}`)}
+                                className="inline-flex items-center gap-1 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition shadow-sm"
+                              >
+                                Thanh toán buổi này
+                                <ArrowRight size={13} />
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>

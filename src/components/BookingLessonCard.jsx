@@ -4,6 +4,7 @@ import { createTutorReview } from "../api/study";
 import ReportModal from "./ReportModal";
 
 const STATUS = {
+  AwaitingTutor: { label: "Chờ gia sư xác nhận", className: "bg-orange-50 text-orange-700 border border-orange-200" },
   Pending: { label: "Chờ xác nhận", className: "bg-orange-50 text-orange-600" },
   Confirmed: { label: "Đã xác nhận", className: "bg-verified-50 text-verified-600" },
   Rejected: { label: "Từ chối", className: "bg-red-50 text-red-600" },
@@ -29,8 +30,10 @@ export default function BookingLessonCard({
   if (booking.status === "Pending") {
     if (booking.paymentStatus === "Success") {
       status = { label: "Chờ gia sư duyệt", className: "bg-amber-50 text-amber-700 border border-amber-200" };
+    } else if (booking.isCustomRequest) {
+      status = { label: "Gia sư đã duyệt · Chờ thanh toán", className: "bg-emerald-50 text-emerald-700 border border-emerald-200" };
     } else {
-      status = { label: "Chờ thanh toán", className: "bg-orange-50 text-orange-600 border border-orange-200" };
+      status = { label: "Lịch có sẵn · Chờ thanh toán", className: "bg-orange-50 text-orange-600 border border-orange-200" };
     }
   }
 
@@ -38,9 +41,16 @@ export default function BookingLessonCard({
     <article className="bg-white rounded-2xl border border-slate-100 p-5 hover:shadow-md transition-shadow">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div>
-          <p className="text-xs font-semibold tracking-wide text-brand-600">
-            {booking.teachingMode || "Buổi học"}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="text-xs font-semibold tracking-wide text-brand-600">
+              {booking.teachingMode || "Buổi học"}
+            </p>
+            {booking.isCustomRequest && (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Theo yêu cầu (Other)
+              </span>
+            )}
+          </div>
           <h3 className="font-semibold text-slate-900 mt-0.5">{booking.subjectName}</h3>
           <p className="text-sm text-slate-500 mt-0.5">{counterpartName}</p>
         </div>

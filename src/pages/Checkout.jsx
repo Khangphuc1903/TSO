@@ -138,6 +138,10 @@ export default function Checkout() {
           } else if (found.status === "Confirmed" || found.paymentStatus === "Success") {
             navigate(`/payment/result?bookingId=${bookingId}&status=success`);
             return;
+          } else if (found.status === "AwaitingTutor") {
+            setError("Yêu cầu đặt lịch theo giờ riêng này đang chờ gia sư xác nhận. Bạn chưa thể thanh toán cho đến khi gia sư đồng ý.");
+            setBooking(null);
+            return;
           } else {
             setBooking(found);
             setRefundInfo(refund);

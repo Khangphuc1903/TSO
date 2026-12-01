@@ -27,18 +27,17 @@ export function CartProvider({ children }) {
     try {
       setLoading(true);
       const bookings = await getMyBookings();
-      // Các buổi học chưa thanh toán và đang ở trạng thái Pending hoặc Unpaid
+      // Các buổi học nằm trong giỏ: đơn Other đang chờ gia sư duyệt HOẶC đơn sẵn sàng thanh toán
       const unpaid = (bookings || []).filter(
         (b) =>
-          b.status === "Pending" &&
-          (b.paymentStatus === "Unpaid" || b.paymentStatus === "Pending")
+          b.status === "AwaitingTutor" ||
+          (b.status === "Pending" && (b.paymentStatus === "Unpaid" || b.paymentStatus === "Pending"))
       );
       setCartItems(unpaid);
       setSelectedIds((prev) => {
-        // Giữ lại các ID hợp lệ còn trong danh sách
-        const validIds = unpaid.map((item) => item.bookingId);
-        const filtered = prev.filter((id) => validIds.includes(id));
-        return filtered.length > 0 ? filtered : validIds;
+        const payableIds = unpaid.filter((item) => item.status !== "AwaitingTutor").map((item) => item.bookingId);
+        const filtered = prev.filter((id) => payableIds.includes(id));
+        return filtered.length > 0 ? filtered : payableIds;
       });
     } catch {
       // Bỏ qua lỗi kết nối
@@ -52,6 +51,8 @@ export function CartProvider({ children }) {
   }, [refreshCart]);
 
   const toggleSelect = (bookingId) => {
+    const target = cartItems.find((item) => item.bookingId === bookingId);
+    if (target?.status === "AwaitingTutor") return;
     setSelectedIds((prev) =>
       prev.includes(bookingId)
         ? prev.filter((id) => id !== bookingId)
@@ -60,10 +61,11 @@ export function CartProvider({ children }) {
   };
 
   const toggleSelectAll = () => {
-    if (selectedIds.length === cartItems.length) {
+    const payableIds = cartItems.filter((item) => item.status !== "AwaitingTutor").map((item) => item.bookingId);
+    if (selectedIds.length === payableIds.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(cartItems.map((item) => item.bookingId));
+      setSelectedIds(payableIds);
     }
   };
 

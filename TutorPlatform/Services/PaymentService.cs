@@ -63,6 +63,9 @@ public class PaymentService
         if (booking.StudentId != studentId)
             return (false, StatusCodes.Status403Forbidden, $"Bạn không có quyền thanh toán cho buổi học #{booking.BookingId} (đơn thuộc học viên #{booking.StudentId}, bạn đang đăng nhập tài khoản #{studentId}).", null);
 
+        if (booking.Status == "AwaitingTutor")
+            return (false, StatusCodes.Status400BadRequest, "Yêu cầu đặt lịch đang chờ gia sư xác nhận, chưa thể thanh toán.", null);
+
         if (booking.Status == "Confirmed")
             return (false, StatusCodes.Status400BadRequest, "Buổi học này đã được xác nhận thanh toán rồi.", null);
 
@@ -279,64 +282,12 @@ public class PaymentService
             payment.GatewayTransactionId = verifiedData.Reference;
             payment.GatewayResponseCode = webhookBody.Code;
 
-            var sosSessionId = await MarkSosPaidAsync(payment.Booking, ct);
+            var sosSessionId = await ApplyPaidBookingUpdateAsync(payment.Booking, ct);
 
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
-            if (payment.Booking != null && sosSessionId != null)
-            {
-                await _notifications.NotifyAsync(
-                    payment.PayerUserId,
-                    "SosPaid",
-                    "Đã thanh toán SOS",
-                    $"Đã nhận {payment.Amount:N0} ₫ cho phiên cứu viện. Bạn có thể đánh giá gia sư.",
-                    "SosSession",
-                    sosSessionId,
-                    ct);
-                await _notifications.NotifyAsync(
-                    payment.Booking.TutorId,
-                    "SosPaid",
-                    "Học viên đã thanh toán phí SOS",
-                    $"Học viên đã thanh toán {payment.Amount:N0} ₫ cho phiên cứu viện.",
-                    "SosSession",
-                    sosSessionId,
-                    ct);
-                await _hub.Clients.User(payment.PayerUserId.ToString()).SendAsync("PaymentSucceeded", new
-                {
-                    bookingId = payment.BookingId,
-                    sessionId = sosSessionId,
-                    amount = payment.Amount,
-                    orderCode = verifiedData.OrderCode
-                }, ct);
-            }
-            else if (payment.Booking != null)
-            {
-                await _notifications.NotifyAsync(
-                    payment.PayerUserId,
-                    "PaymentSuccess",
-                    "Thanh toán tạm giữ thành công!",
-                    $"Hệ thống đã nhận tạm giữ học phí {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Vui lòng chờ gia sư duyệt lịch.",
-                    "Booking",
-                    payment.BookingId,
-                    ct);
-
-                await _notifications.NotifyAsync(
-                    payment.Booking.TutorId,
-                    "BookingPaid",
-                    "Học viên đã thanh toán tiền giữ chỗ",
-                    $"Học viên đã hoàn tất thanh toán tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Vui lòng kiểm tra và xác nhận hoặc từ chối.",
-                    "Booking",
-                    payment.BookingId,
-                    ct);
-
-                await _hub.Clients.User(payment.PayerUserId.ToString()).SendAsync("PaymentSucceeded", new
-                {
-                    bookingId = payment.BookingId,
-                    amount = payment.Amount,
-                    orderCode = verifiedData.OrderCode
-                }, ct);
-            }
+            await NotifyPaymentSucceededAsync(payment, payment.Booking, sosSessionId, verifiedData.OrderCode.ToString(), ct);
         }
         else
         {
@@ -380,56 +331,10 @@ public class PaymentService
                     payment.Status = "Success";
                     payment.PaidAt = DateTime.UtcNow;
                     payment.CallbackReceivedAt = DateTime.UtcNow;
-                    var sosSessionId = await MarkSosPaidAsync(booking, ct);
+                    var sosSessionId = await ApplyPaidBookingUpdateAsync(booking, ct);
                     await _db.SaveChangesAsync(ct);
 
-                    if (sosSessionId != null)
-                    {
-                        await _notifications.NotifyAsync(
-                            payment.PayerUserId,
-                            "SosPaid",
-                            "Đã thanh toán SOS",
-                            $"Đã nhận {payment.Amount:N0} ₫ cho phiên cứu viện. Bạn có thể đánh giá gia sư.",
-                            "SosSession",
-                            sosSessionId,
-                            ct);
-                        await _notifications.NotifyAsync(
-                            booking.TutorId,
-                            "SosPaid",
-                            "Học viên đã thanh toán phí SOS",
-                            $"Học viên đã thanh toán {payment.Amount:N0} ₫ cho phiên cứu viện.",
-                            "SosSession",
-                            sosSessionId,
-                            ct);
-                    }
-                    else
-                    {
-                        await _notifications.NotifyAsync(
-                            payment.PayerUserId,
-                            "PaymentSuccess",
-                            "Thanh toán tạm giữ thành công!",
-                            $"Hệ thống đã nhận tạm giữ học phí {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Vui lòng chờ gia sư duyệt lịch.",
-                            "Booking",
-                            payment.BookingId,
-                            ct);
-
-                        await _notifications.NotifyAsync(
-                            booking.TutorId,
-                            "BookingPaid",
-                            "Học viên đã thanh toán tiền giữ chỗ",
-                            $"Học viên đã hoàn tất thanh toán tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Vui lòng kiểm tra và xác nhận hoặc từ chối.",
-                            "Booking",
-                            payment.BookingId,
-                            ct);
-                    }
-
-                    await _hub.Clients.User(payment.PayerUserId.ToString()).SendAsync("PaymentSucceeded", new
-                    {
-                        bookingId = payment.BookingId,
-                        sessionId = sosSessionId,
-                        amount = payment.Amount,
-                        orderCode = orderCode
-                    }, ct);
+                    await NotifyPaymentSucceededAsync(payment, booking, sosSessionId, orderCode.ToString(), ct);
                 }
             }
             catch (Exception ex)
@@ -449,6 +354,77 @@ public class PaymentService
             PaidAt = payment.PaidAt,
             CreatedAt = payment.CreatedAt
         };
+    }
+
+    private async Task<int?> ApplyPaidBookingUpdateAsync(Booking? booking, CancellationToken ct)
+    {
+        var sosSessionId = await MarkSosPaidAsync(booking, ct);
+        if (sosSessionId == null && booking != null && booking.Status == "Pending")
+        {
+            booking.Status = "Confirmed";
+            booking.ConfirmedAt ??= DateTime.Now;
+            if (booking.SlotId is int slotId)
+            {
+                var slot = await _db.AvailabilitySlots.FirstOrDefaultAsync(s => s.SlotId == slotId, ct);
+                if (slot is { IsRecurring: false })
+                    slot.IsBooked = true;
+            }
+        }
+        return sosSessionId;
+    }
+
+    private async Task NotifyPaymentSucceededAsync(
+        Payment payment, Booking? booking, int? sosSessionId, string? orderCode, CancellationToken ct)
+    {
+        if (booking == null) return;
+
+        if (sosSessionId != null)
+        {
+            await _notifications.NotifyAsync(
+                payment.PayerUserId,
+                "SosPaid",
+                "Đã thanh toán SOS",
+                $"Đã nhận {payment.Amount:N0} ₫ cho phiên cứu viện. Bạn có thể đánh giá gia sư.",
+                "SosSession",
+                sosSessionId,
+                ct);
+            await _notifications.NotifyAsync(
+                booking.TutorId,
+                "SosPaid",
+                "Học viên đã thanh toán phí SOS",
+                $"Học viên đã thanh toán {payment.Amount:N0} ₫ cho phiên cứu viện.",
+                "SosSession",
+                sosSessionId,
+                ct);
+        }
+        else
+        {
+            await _notifications.NotifyAsync(
+                payment.PayerUserId,
+                "PaymentSuccess",
+                "Thanh toán & xác nhận buổi học thành công!",
+                $"Hệ thống đã nhận tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Buổi học đã được xác nhận tự động.",
+                "Booking",
+                payment.BookingId,
+                ct);
+
+            await _notifications.NotifyAsync(
+                booking.TutorId,
+                "BookingConfirmed",
+                "Học viên đã thanh toán — Buổi học đã xác nhận",
+                $"Học viên đã hoàn tất thanh toán tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId} ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}). Buổi học đã được xác nhận.",
+                "Booking",
+                payment.BookingId,
+                ct);
+        }
+
+        await _hub.Clients.User(payment.PayerUserId.ToString()).SendAsync("PaymentSucceeded", new
+        {
+            bookingId = payment.BookingId,
+            sessionId = sosSessionId,
+            amount = payment.Amount,
+            orderCode
+        }, ct);
     }
 
     private async Task<int?> MarkSosPaidAsync(Booking? booking, CancellationToken ct)
@@ -485,10 +461,10 @@ public class PaymentService
         string policyType = policy?.PolicyType ?? "Moderate";
         string description = policy?.Description ?? "Chính sách hủy chuẩn: Hủy trước 24h hoàn 100%, trước 12-24h hoàn 50%, dưới 12h không hoàn tiền.";
 
-        if (booking.Status == "Pending")
+        if (booking.Status is "Pending" or "AwaitingTutor")
         {
             refundPercentage = 100m;
-            description = "Buổi học đang chờ gia sư duyệt. Bạn được hoàn tiền 100% khi hủy ở trạng thái này.";
+            description = "Buổi học đang chờ xác nhận/thanh toán. Bạn được hoàn/hủy 100% ở trạng thái này.";
         }
         else if (policy != null && policy.RefundRules.Any())
         {
@@ -622,6 +598,9 @@ public class PaymentService
         if (booking == null || (booking.StudentId != userId && booking.TutorId != userId))
             return (false, StatusCodes.Status404NotFound, "Không tìm thấy buổi học.");
 
+        if (booking.Status == "AwaitingTutor")
+            return (false, StatusCodes.Status400BadRequest, "Yêu cầu đặt lịch đang chờ gia sư xác nhận, chưa thể thanh toán.");
+
         var payment = await _db.Payments
             .Where(p => p.BookingId == bookingId)
             .OrderByDescending(p => p.CreatedAt)
@@ -635,56 +614,10 @@ public class PaymentService
         payment.CallbackReceivedAt = DateTime.UtcNow;
         payment.GatewayResponseCode = "00";
 
-        var sosSessionId = await MarkSosPaidAsync(booking, ct);
+        var sosSessionId = await ApplyPaidBookingUpdateAsync(booking, ct);
         await _db.SaveChangesAsync(ct);
 
-        if (sosSessionId != null)
-        {
-            await _notifications.NotifyAsync(
-                payment.PayerUserId,
-                "SosPaid",
-                "Đã thanh toán SOS",
-                $"Đã nhận {payment.Amount:N0} ₫ cho phiên cứu viện. Bạn có thể đánh giá gia sư.",
-                "SosSession",
-                sosSessionId,
-                ct);
-            await _notifications.NotifyAsync(
-                booking.TutorId,
-                "SosPaid",
-                "Học viên đã thanh toán phí SOS",
-                $"Học viên đã thanh toán {payment.Amount:N0} ₫ cho phiên cứu viện.",
-                "SosSession",
-                sosSessionId,
-                ct);
-        }
-        else
-        {
-            await _notifications.NotifyAsync(
-                payment.PayerUserId,
-                "PaymentSuccess",
-                "Thanh toán tạm giữ thành công!",
-                $"Hệ thống đã nhận tạm giữ học phí {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Vui lòng chờ gia sư duyệt lịch.",
-                "Booking",
-                payment.BookingId,
-                ct);
-
-            await _notifications.NotifyAsync(
-                booking.TutorId,
-                "BookingPaid",
-                "Học viên đã thanh toán tiền giữ chỗ",
-                $"Học viên đã hoàn tất thanh toán tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Vui lòng kiểm tra và xác nhận hoặc từ chối.",
-                "Booking",
-                payment.BookingId,
-                ct);
-        }
-
-        await _hub.Clients.User(payment.PayerUserId.ToString()).SendAsync("PaymentSucceeded", new
-        {
-            bookingId = payment.BookingId,
-            sessionId = sosSessionId,
-            amount = payment.Amount,
-            orderCode = payment.TransactionCode
-        }, ct);
+        await NotifyPaymentSucceededAsync(payment, booking, sosSessionId, payment.TransactionCode, ct);
 
         return (true, StatusCodes.Status200OK, "Thanh toán thành công!");
     }

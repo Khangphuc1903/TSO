@@ -150,6 +150,10 @@ export default function TutorProfile() {
   const [scheduledDate, setScheduledDate] = useState("");
   const [bookingLoading, setBookingLoading] = useState(false);
   const [bookingPrice, setBookingPrice] = useState("");
+  const [bookingMode, setBookingMode] = useState("preset"); // "preset" | "custom"
+  const [customStart, setCustomStart] = useState("18:00");
+  const [customEnd, setCustomEnd] = useState("20:00");
+  const [customBookingNotice, setCustomBookingNotice] = useState(null);
   const [addedToCartModal, setAddedToCartModal] = useState(false);
   const [lastAddedBooking, setLastAddedBooking] = useState(null);
   const [paymentType, setPaymentType] = useState("Online");
@@ -217,12 +221,26 @@ export default function TutorProfile() {
     };
   }, [tutorId]);
 
+  const computeCustomHours = (startStr, endStr) => {
+    if (!startStr || !endStr) return 0;
+    const [sh, sm] = String(startStr).split(":").map(Number);
+    const [eh, em] = String(endStr).split(":").map(Number);
+    const mins = eh * 60 + (em || 0) - (sh * 60 + (sm || 0));
+    return mins > 0 ? mins / 60 : 0;
+  };
+
   useEffect(() => {
-    if (!selectedSlot || !tutor) return;
-    const hours = slotHours(selectedSlot);
+    if (!tutor) return;
     const rate = Number(tutor.hourlyRate ?? tutor.hourlyRateMin ?? tutor.hourlyRateMax ?? 0);
+    if (bookingMode === "custom") {
+      const h = computeCustomHours(customStart, customEnd);
+      setBookingPrice(h > 0 ? String(Math.round(h * rate)) : "0");
+      return;
+    }
+    if (!selectedSlot) return;
+    const hours = slotHours(selectedSlot);
     setBookingPrice(String(Math.round(hours * rate)));
-  }, [selectedSlot, tutor]);
+  }, [selectedSlot, tutor, bookingMode, customStart, customEnd]);
 
   const handleReview = async (e) => {
     e.preventDefault();
@@ -275,7 +293,47 @@ export default function TutorProfile() {
     return Array.isArray(selectedSlot.bookedDates) && selectedSlot.bookedDates.includes(scheduledDate);
   }, [selectedSlot, scheduledDate]);
 
+  const customTimeCheck = useMemo(() => {
+    if (bookingMode !== "custom") return { valid: true, message: "", overlap: null, matchesPreset: false };
+    if (!scheduledDate) return { valid: false, message: "Vui lòng chọn ngày học.", overlap: null, matchesPreset: false };
+    const todayStr = localTodayStr();
+    if (scheduledDate < todayStr) {
+      return { valid: false, message: "Không thể chọn ngày trong quá khứ.", overlap: null, matchesPreset: false };
+    }
+    if (!customStart || !customEnd || customEnd <= customStart) {
+      return { valid: false, message: "Giờ kết thúc phải sau giờ bắt đầu.", overlap: null, matchesPreset: false };
+    }
+    const h = computeCustomHours(customStart, customEnd);
+    if (h < 0.5 || h > 8) {
+      return { valid: false, message: "Thời lượng mỗi buổi từ 30 phút đến 8 giờ.", overlap: null, matchesPreset: false };
+    }
+    if (scheduledDate === todayStr) {
+      const now = new Date();
+      const nowTimeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      if (customStart <= nowTimeStr) {
+        return { valid: false, message: "Giờ bắt đầu hôm nay đã qua.", overlap: null, matchesPreset: false };
+      }
+    }
+    const busyList = Array.isArray(tutor?.busySlots) ? tutor.busySlots : [];
+    const overlap = busyList.find(
+      (b) => b.scheduledDate === scheduledDate && b.startTime < customEnd && b.endTime > customStart
+    );
+    const parts = scheduledDate.split("-");
+    const pickedDate = parts.length === 3 ? new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])) : null;
+    const isoDay = pickedDate ? (pickedDate.getDay() === 0 ? 7 : pickedDate.getDay()) : null;
+    const presetList = Array.isArray(tutor?.availableSlots) ? tutor.availableSlots : [];
+    const matchesPreset = presetList.some((s) => {
+      const sameTime = s.startTime === customStart && s.endTime === customEnd;
+      if (!sameTime) return false;
+      if (s.specificDate) return String(s.specificDate).startsWith(scheduledDate);
+      return s.isRecurring && Number(s.dayOfWeek) === isoDay;
+    });
+    return { valid: !overlap, message: "", overlap: overlap || null, matchesPreset };
+  }, [bookingMode, scheduledDate, customStart, customEnd, tutor]);
+
   const handleSelectSlot = (slot) => {
+    setBookingMode("preset");
+    setCustomBookingNotice(null);
     setSelectedSlot(slot);
     setBookingError("");
     setBookingOk("");
@@ -301,10 +359,54 @@ export default function TutorProfile() {
     if (e && e.preventDefault) e.preventDefault();
     setBookingError("");
     setBookingOk("");
+    setCustomBookingNotice(null);
     if (!isLoggedIn()) {
       navigate("/login");
       return;
     }
+
+    if (bookingMode === "custom") {
+      if (!customTimeCheck.valid) {
+        setBookingError(
+          customTimeCheck.overlap
+            ? `Đã trùng lịch với gia sư (${customTimeCheck.overlap.startTime}–${customTimeCheck.overlap.endTime} ngày ${scheduledDate}). Vui lòng chọn giờ khác.`
+            : customTimeCheck.message || "Vui lòng kiểm tra lại ngày và giờ học."
+        );
+        return;
+      }
+      setBookingLoading(true);
+      try {
+        const res = await createBooking({
+          tutorId: Number(tutorId),
+          slotId: null,
+          subjectId: Number(bookingSubjectId),
+          scheduledDate,
+          startTime: customStart,
+          endTime: customEnd,
+          price: bookingPrice === "" ? undefined : Number(bookingPrice),
+          paymentType,
+        });
+        await refreshCart();
+        setCustomBookingNotice({
+          message:
+            res.message ||
+            "Đã đặt lịch theo yêu cầu — cần đợi gia sư xác nhận. Đơn đã được thêm vào giỏ hàng ở trạng thái chờ.",
+          bookingId: res.booking?.bookingId,
+        });
+        const detail = await getTutorDetail(tutorId);
+        setTutor(detail);
+      } catch (err) {
+        if (err.response?.status === 401) {
+          setBookingError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục đặt lịch.");
+          return;
+        }
+        setBookingError(err.response?.data?.message || "Không gửi được yêu cầu đặt lịch.");
+      } finally {
+        setBookingLoading(false);
+      }
+      return;
+    }
+
     if (!selectedSlot) {
       setBookingError("Hãy chọn một khung giờ trống.");
       return;
@@ -388,7 +490,12 @@ export default function TutorProfile() {
   const slots = Array.isArray(tutor?.availableSlots) ? tutor.availableSlots : [];
   const certificates = Array.isArray(tutor?.certificates) ? tutor.certificates : [];
   const locationText = [tutor?.address, tutor?.district, tutor?.city].filter(Boolean).join(", ");
-  const hours = selectedSlot ? slotHours(selectedSlot) : 0;
+  const hours =
+    bookingMode === "custom"
+      ? computeCustomHours(customStart, customEnd)
+      : selectedSlot
+        ? slotHours(selectedSlot)
+        : 0;
   const hourlyRate = Number(tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? tutor?.hourlyRateMax ?? tutor?.price ?? 0);
   const sessionPrice = Math.round(hours * hourlyRate);
   const priceText = formatVnd(hourlyRate);
@@ -632,7 +739,9 @@ export default function TutorProfile() {
               <aside className="space-y-6">
                 <div className="bg-white rounded-2xl border border-slate-100 p-6">
                   <h2 className="font-semibold text-slate-900 mb-1">Đặt lịch học</h2>
-                  <p className="text-xs text-slate-500 mb-4">Chọn môn và khung giờ trống của gia sư.</p>
+                  <p className="text-xs text-slate-500 mb-3">
+                    Chọn khung giờ có sẵn (tự nhận ngay) hoặc đặt lịch theo yêu cầu (Other).
+                  </p>
 
                   {!isLoggedIn() ? (
                     <Link to="/login" className="block text-center bg-brand-600 hover:bg-brand-700 text-white rounded-lg py-2.5 text-sm font-medium transition-colors">
@@ -644,6 +753,40 @@ export default function TutorProfile() {
                     <p className="text-sm text-slate-500">Chỉ học viên hoặc phụ huynh mới đặt được lịch.</p>
                   ) : (
                     <form onSubmit={handleBook} className="space-y-3">
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBookingMode("preset");
+                            setBookingError("");
+                            setCustomBookingNotice(null);
+                          }}
+                          className={`py-2 px-2 rounded-lg text-xs font-semibold transition ${
+                            bookingMode === "preset"
+                              ? "bg-white text-brand-700 shadow-xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Theo lịch rảnh
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBookingMode("custom");
+                            setBookingError("");
+                            setBookingOk("");
+                            if (!scheduledDate) setScheduledDate(localTodayStr());
+                          }}
+                          className={`py-2 px-2 rounded-lg text-xs font-semibold transition ${
+                            bookingMode === "custom"
+                              ? "bg-white text-brand-700 shadow-xs"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          Đặt theo yêu cầu (Other)
+                        </button>
+                      </div>
+
                       {bookingError && (
                         <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
                           <span className="flex-1">{bookingError}</span>
@@ -659,6 +802,28 @@ export default function TutorProfile() {
                       )}
                       {bookingOk && (
                         <div className="text-sm text-verified-600 bg-verified-50 rounded-lg px-3 py-2">{bookingOk}</div>
+                      )}
+                      {customBookingNotice && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3 text-xs text-amber-900 space-y-2">
+                          <p className="font-semibold">{customBookingNotice.message}</p>
+                          <p className="text-amber-700">
+                            Đơn đang nằm trong Giỏ hàng ở trạng thái <strong>Chờ gia sư xác nhận</strong> (chưa thể thanh toán). Khi gia sư đồng ý, bạn sẽ nhận thông báo để thanh toán.
+                          </p>
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <Link
+                              to="/cart"
+                              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition"
+                            >
+                              Mở giỏ hàng
+                            </Link>
+                            <Link
+                              to="/bookings"
+                              className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-50 text-amber-900 font-semibold transition"
+                            >
+                              Xem lịch học
+                            </Link>
+                          </div>
+                        </div>
                       )}
 
                       <label className="block text-sm text-slate-600">
@@ -677,7 +842,71 @@ export default function TutorProfile() {
                         </select>
                       </label>
 
-                      {selectedSlot?.isRecurring && !selectedSlot?.specificDate && (
+                      {bookingMode === "custom" ? (
+                        <div className="space-y-3 rounded-xl border border-brand-100 bg-brand-50/30 p-3">
+                          <label className="block text-xs font-medium text-slate-700">
+                            Ngày muốn học
+                            <input
+                              type="date"
+                              min={localTodayStr()}
+                              value={scheduledDate}
+                              onChange={(e) => {
+                                setScheduledDate(e.target.value);
+                                setBookingError("");
+                                setCustomBookingNotice(null);
+                              }}
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                            />
+                          </label>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <label className="block text-xs font-medium text-slate-700">
+                              Từ giờ
+                              <input
+                                type="time"
+                                value={customStart}
+                                onChange={(e) => {
+                                  setCustomStart(e.target.value);
+                                  setBookingError("");
+                                  setCustomBookingNotice(null);
+                                }}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                              />
+                            </label>
+                            <label className="block text-xs font-medium text-slate-700">
+                              Đến giờ
+                              <input
+                                type="time"
+                                value={customEnd}
+                                onChange={(e) => {
+                                  setCustomEnd(e.target.value);
+                                  setBookingError("");
+                                  setCustomBookingNotice(null);
+                                }}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                              />
+                            </label>
+                          </div>
+                          {customTimeCheck.overlap && (
+                            <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start gap-2">
+                              <AlertCircle size={15} className="text-red-600 shrink-0 mt-0.5" />
+                              <span>
+                                <strong>Đã trùng lịch với gia sư</strong> ({customTimeCheck.overlap.startTime}–{customTimeCheck.overlap.endTime} ngày {scheduledDate}). Vui lòng chọn giờ khác.
+                              </span>
+                            </div>
+                          )}
+                          {!customTimeCheck.overlap && !customTimeCheck.valid && customTimeCheck.message && (
+                            <p className="text-xs text-amber-700 font-medium">{customTimeCheck.message}</p>
+                          )}
+                          {customTimeCheck.matchesPreset && !customTimeCheck.overlap && (
+                            <p className="text-[11px] text-brand-700 bg-white border border-brand-200 rounded-lg px-2.5 py-1.5">
+                              Gia sư đã mở sẵn khung giờ này! Bạn có thể chọn ở mục <strong>Theo lịch rảnh</strong> để được xác nhận tự động ngay.
+                            </p>
+                          )}
+                          <p className="text-[11px] text-slate-600 leading-relaxed">
+                            Lịch theo yêu cầu cần đợi gia sư xác nhận. Sau khi gia sư đồng ý, hệ thống sẽ gửi thông báo để bạn thanh toán.
+                          </p>
+                        </div>
+                      ) : selectedSlot?.isRecurring && !selectedSlot?.specificDate && (
                         <div className="space-y-2">
                           <label className="block text-sm text-slate-600 font-medium">
                             Ngày học
@@ -766,12 +995,16 @@ export default function TutorProfile() {
                       )}
 
                       <p className="text-xs text-slate-500">
-                        {selectedSlot
-                          ? `Đã chọn: ${formatDay(selectedSlot)} • ${selectedSlot.startTime}–${selectedSlot.endTime} (${hours} giờ)`
-                          : "Chưa chọn khung giờ."}
+                        {bookingMode === "custom"
+                          ? hours > 0
+                            ? `Yêu cầu lịch: ${scheduledDate || "Chưa chọn ngày"} • ${customStart}–${customEnd} (${hours} giờ)`
+                            : "Chọn ngày và khung giờ hợp lệ."
+                          : selectedSlot
+                            ? `Đã chọn: ${formatDay(selectedSlot)} • ${selectedSlot.startTime}–${selectedSlot.endTime} (${hours} giờ)`
+                            : "Chưa chọn khung giờ bên trái."}
                       </p>
 
-                      {selectedSlot && (
+                      {((bookingMode === "custom" && hours > 0) || (bookingMode === "preset" && selectedSlot)) && (
                         <div className="text-sm text-slate-600">
                           <p className="font-medium text-slate-700">Học phí buổi này</p>
                           <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 font-semibold">
@@ -786,39 +1019,57 @@ export default function TutorProfile() {
                       <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/60 p-3 text-xs text-emerald-950 flex items-start gap-2.5">
                         <ShieldCheck size={18} className="text-emerald-600 shrink-0 mt-0.5" />
                         <div>
-                          <p className="font-bold text-slate-900">Thanh toán bảo đảm qua PayOS (VietQR)</p>
+                          <p className="font-bold text-slate-900">
+                            {bookingMode === "custom"
+                              ? "Thanh toán sau khi gia sư xác nhận"
+                              : "Tự động xác nhận ngay khi thanh toán"}
+                          </p>
                           <p className="text-slate-600 mt-0.5 text-[11px] leading-relaxed">
-                            Học phí được giữ an toàn trên hệ thống Escrow và chỉ giải ngân sau khi buổi học hoàn thành.
+                            {bookingMode === "custom"
+                              ? "Đơn theo yêu cầu sẽ vào giỏ hàng ở trạng thái chờ duyệt. Khi gia sư đồng ý, bạn sẽ nhận thông báo thanh toán qua PayOS (VietQR)."
+                              : "Lịch gia sư mở sẵn không cần chờ duyệt thêm — thanh toán bảo đảm qua PayOS (VietQR) là buổi học được xác nhận luôn."}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-                        <button
-                          type="button"
-                          onClick={(e) => handleBook(e, true)}
-                          disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked}
-                          className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
-                        >
-                          {bookingLoading ? (
-                            "Đang xử lý..."
-                          ) : (
-                            <>
-                              <Wallet size={16} />
-                              Thanh toán ngay
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => handleBook(e, false)}
-                          disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked}
-                          className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
-                        >
-                          <ShoppingCart size={16} />
-                          Thêm vào giỏ
-                        </button>
-                      </div>
+                      {bookingMode === "custom" ? (
+                        <div className="pt-2">
+                          <button
+                            type="submit"
+                            disabled={bookingLoading || !customTimeCheck.valid}
+                            className="w-full bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-4 transition shadow-sm flex items-center justify-center gap-2"
+                          >
+                            {bookingLoading ? "Đang gửi yêu cầu..." : "Đặt lịch theo yêu cầu (Other)"}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                          <button
+                            type="button"
+                            onClick={(e) => handleBook(e, true)}
+                            disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked}
+                            className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
+                          >
+                            {bookingLoading ? (
+                              "Đang xử lý..."
+                            ) : (
+                              <>
+                                <Wallet size={16} />
+                                Thanh toán ngay
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleBook(e, false)}
+                            disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked}
+                            className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
+                          >
+                            <ShoppingCart size={16} />
+                            Thêm vào giỏ
+                          </button>
+                        </div>
+                      )}
                     </form>
                   )}
                 </div>

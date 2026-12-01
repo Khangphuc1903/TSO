@@ -109,7 +109,7 @@ export default function MyBookings() {
       return items.filter((b) => (b.scheduledDate || "").startsWith(selectedDate));
     }
     if (filter === "today") return items.filter((b) => b.isToday);
-    if (filter === "pending") return items.filter((b) => b.status === "Pending");
+    if (filter === "pending") return items.filter((b) => b.status === "Pending" || b.status === "AwaitingTutor");
     if (filter === "confirmed") return items.filter((b) => b.status === "Confirmed");
     if (filter === "completed") return items.filter((b) => b.status === "Completed");
     return items;
@@ -338,19 +338,15 @@ export default function MyBookings() {
                           navigate(`/messages?c=${id}`);
                         }}
                         actions={
-                          teaching && b.status === "Pending" ? (
-                            <div className="flex items-center gap-2">
-                              {b.paymentStatus !== "Success" &&
-                              Number(b.price) > 0 ? (
-                                <span className="text-xs text-amber-600 font-medium bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
-                                  Chờ học viên thanh toán
-                                </span>
-                              ) : (
+                          teaching && (b.status === "Pending" || b.status === "AwaitingTutor") ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {b.status === "AwaitingTutor" || b.paymentStatus === "Success" || Number(b.price) <= 0 ? (
                                 <button
                                   type="button"
                                   className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors shadow-sm"
                                   onClick={async () => {
                                     try {
+                                      setError("");
                                       const res = await confirmBooking(b.bookingId);
                                       setInfo(res.message);
                                       load();
@@ -361,8 +357,12 @@ export default function MyBookings() {
                                     }
                                   }}
                                 >
-                                  Xác nhận
+                                  {b.status === "AwaitingTutor" ? "Xác nhận lịch" : "Xác nhận"}
                                 </button>
+                              ) : (
+                                <span className="text-xs text-amber-600 font-medium bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
+                                  Chờ học viên thanh toán
+                                </span>
                               )}
                               <button
                                 type="button"
@@ -428,8 +428,13 @@ export default function MyBookings() {
                               )}
                             </div>
                           ) : !teaching ? (
-                            <div className="flex items-center gap-2">
-                              {(b.paymentStatus === "Unpaid" ||
+                            <div className="flex flex-wrap items-center gap-2">
+                              {b.status === "AwaitingTutor" ? (
+                                <span className="text-xs text-orange-700 font-medium bg-orange-50 px-2.5 py-1.5 rounded-lg border border-orange-200">
+                                  Đang chờ gia sư xác nhận (chưa thể thanh toán)
+                                </span>
+                              ) : (
+                                (b.paymentStatus === "Unpaid" ||
                                   b.paymentStatus === "Pending") &&
                                 b.status !== "Cancelled" &&
                                 b.status !== "Rejected" && (
@@ -440,14 +445,15 @@ export default function MyBookings() {
                                   >
                                     Thanh toán
                                   </button>
-                                )}
-                              {b.status === "Pending" && (
+                                )
+                              )}
+                              {(b.status === "Pending" || b.status === "AwaitingTutor") && (
                                 <button
                                   type="button"
                                   onClick={() => setCancelBookingId(b.bookingId)}
                                   className="h-9 px-3.5 rounded-lg border border-slate-200 hover:border-red-200 text-slate-600 hover:text-red-600 text-sm font-medium hover:bg-red-50/50 transition-colors"
                                 >
-                                  Hủy buổi học
+                                  {b.status === "AwaitingTutor" ? "Hủy yêu cầu" : "Hủy buổi học"}
                                 </button>
                               )}
                             </div>

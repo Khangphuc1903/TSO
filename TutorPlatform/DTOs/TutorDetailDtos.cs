@@ -36,6 +36,13 @@ public class AvailabilitySlotDto
     public List<string> BookedDates { get; set; } = new();
 }
 
+public class BusySlotDto
+{
+    public string ScheduledDate { get; set; } = null!;
+    public string StartTime { get; set; } = null!;
+    public string EndTime { get; set; } = null!;
+}
+
 public class TutorDetailDto
 {
     public int TutorId { get; set; }
@@ -61,14 +68,17 @@ public class TutorDetailDto
     public List<TutorSubjectItemDto> SubjectDetails { get; set; } = new();
     public List<TutorCertificateItemDto> Certificates { get; set; } = new();
     public List<AvailabilitySlotDto> AvailableSlots { get; set; } = new();
+    public List<BusySlotDto> BusySlots { get; set; } = new();
 }
 
 public class CreateBookingDto
 {
     public int TutorId { get; set; }
-    public int SlotId { get; set; }
+    public int? SlotId { get; set; }
     public int SubjectId { get; set; }
     public DateOnly? ScheduledDate { get; set; }
+    public string? StartTime { get; set; }
+    public string? EndTime { get; set; }
     public string? TeachingMode { get; set; }
     public decimal? Price { get; set; }
     public string? PaymentType { get; set; }

@@ -65,7 +65,7 @@ export default function MonthlyBookingsCalendar({
     return {
       total: inMonth.length,
       confirmed: inMonth.filter((b) => b.status === "Confirmed").length,
-      pending: inMonth.filter((b) => b.status === "Pending").length,
+      pending: inMonth.filter((b) => b.status === "Pending" || b.status === "AwaitingTutor").length,
       completed: inMonth.filter((b) => b.status === "Completed").length,
     };
   }, [items, year, month]);
@@ -299,7 +299,7 @@ export default function MonthlyBookingsCalendar({
                   // Màu sắc theo trạng thái
                   const isConfirmed = b.status === "Confirmed";
                   const isCompleted = b.status === "Completed";
-                  const isPending = b.status === "Pending";
+                  const isPending = b.status === "Pending" || b.status === "AwaitingTutor";
 
                   return (
                     <div

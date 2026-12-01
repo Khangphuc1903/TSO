@@ -426,6 +426,16 @@ namespace TutorPlatform.Services
                             BookedDates = bookedDates
                         };
                     })
+                    .ToList(),
+                BusySlots = activeBookings
+                    .OrderBy(b => b.ScheduledDate)
+                    .ThenBy(b => b.StartTime)
+                    .Select(b => new BusySlotDto
+                    {
+                        ScheduledDate = b.ScheduledDate.ToString("yyyy-MM-dd"),
+                        StartTime = b.StartTime.ToString("HH:mm"),
+                        EndTime = b.EndTime.ToString("HH:mm")
+                    })
                     .ToList()
             };
         }

@@ -119,10 +119,10 @@ export default function Profile() {
   }, [navigate, isTutor]);
 
   const today = useMemo(
-    () => bookings.filter((b) => b.isToday && (b.status === "Confirmed" || b.status === "Pending")),
+    () => bookings.filter((b) => b.isToday && (b.status === "Confirmed" || b.status === "Pending" || b.status === "AwaitingTutor")),
     [bookings]
   );
-  const pending = useMemo(() => bookings.filter((b) => b.status === "Pending"), [bookings]);
+  const pending = useMemo(() => bookings.filter((b) => b.status === "Pending" || b.status === "AwaitingTutor"), [bookings]);
   const visibleTabs = isAdmin
     ? TABS.filter((t) => t.id === "info" || t.id === "password")
     : isTutor && !tutorReady
@@ -158,8 +158,8 @@ export default function Profile() {
 
   const tutorActions = (b) => {
     const teaching = asTutorOn(b);
-    if (teaching && b.status === "Pending") {
-      const waitPay = b.paymentStatus !== "Success" && Number(b.price) > 0;
+    if (teaching && (b.status === "Pending" || b.status === "AwaitingTutor")) {
+      const waitPay = b.status === "Pending" && b.paymentStatus !== "Success" && Number(b.price) > 0;
       return (
         <>
           {waitPay ? (
@@ -169,12 +169,17 @@ export default function Profile() {
               type="button"
               className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors"
               onClick={async () => {
-                const res = await confirmBooking(b.bookingId);
-                setInfo(res.message);
-                await load();
+                try {
+                  setError("");
+                  const res = await confirmBooking(b.bookingId);
+                  setInfo(res.message);
+                  await load();
+                } catch (err) {
+                  setError(err.response?.data?.message || "Lỗi khi xác nhận lịch học.");
+                }
               }}
             >
-              Xác nhận
+              {b.status === "AwaitingTutor" ? "Xác nhận lịch" : "Xác nhận"}
             </button>
           )}
           <button

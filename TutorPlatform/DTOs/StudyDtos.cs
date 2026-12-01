@@ -241,6 +241,7 @@ public class BookingListItemDto
     public bool TutorCompleted { get; set; }
     public bool StudentCompleted { get; set; }
     public bool LearnerIsParent { get; set; }
+    public bool IsCustomRequest { get; set; }
     public string? LessonReport { get; set; }
     public string? LessonHomework { get; set; }
     public string? LessonReportAt { get; set; }
