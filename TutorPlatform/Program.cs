@@ -514,6 +514,20 @@ IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests',
     EXEC(N'ALTER TABLE SosRequests ADD TopicId INT NULL');
 IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests','ExpiresAt') IS NULL
     EXEC(N'ALTER TABLE SosRequests ADD ExpiresAt DATETIME NULL');
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests','PaymentStatus') IS NULL
+    EXEC(N'ALTER TABLE SosRequests ADD PaymentStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_SosReq_PayStatus DEFAULT (N''Unpaid'')');
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests','PaymentOrderCode') IS NULL
+    EXEC(N'ALTER TABLE SosRequests ADD PaymentOrderCode NVARCHAR(50) NULL');
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests','PaymentUrl') IS NULL
+    EXEC(N'ALTER TABLE SosRequests ADD PaymentUrl NVARCHAR(1000) NULL');
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests','PaymentQrCode') IS NULL
+    EXEC(N'ALTER TABLE SosRequests ADD PaymentQrCode NVARCHAR(1000) NULL');
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests','PaymentQrImageUrl') IS NULL
+    EXEC(N'ALTER TABLE SosRequests ADD PaymentQrImageUrl NVARCHAR(500) NULL');
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests','PaidAt') IS NULL
+    EXEC(N'ALTER TABLE SosRequests ADD PaidAt DATETIME NULL');
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('SosRequests','GatewayTransactionId') IS NULL
+    EXEC(N'ALTER TABLE SosRequests ADD GatewayTransactionId NVARCHAR(200) NULL');
 
 IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NULL AND OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL
 BEGIN
@@ -544,6 +558,13 @@ IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('SosSessions',
     EXEC(N'ALTER TABLE SosSessions ADD VideoRoomId NVARCHAR(200) NULL');
 IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('SosSessions','BookingId') IS NULL
     EXEC(N'ALTER TABLE SosSessions ADD BookingId INT NULL');
+IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL
+   AND COLUMNPROPERTY(OBJECT_ID(N'dbo.SosSessions'), N'EndsAt', 'IsComputed') = 1
+BEGIN
+    ALTER TABLE dbo.SosSessions DROP COLUMN EndsAt;
+    ALTER TABLE dbo.SosSessions ADD EndsAt DATETIME NULL;
+    EXEC(N'UPDATE dbo.SosSessions SET EndsAt = DATEADD(MINUTE, DurationMinutes, StartedAt) WHERE EndsAt IS NULL');
+END
 
 IF OBJECT_ID(N'dbo.PlatformSettings', N'U') IS NOT NULL
 BEGIN

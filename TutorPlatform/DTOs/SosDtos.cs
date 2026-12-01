@@ -28,6 +28,12 @@ public sealed class SosRequestDto
     public string? QuestionNote { get; set; }
     public decimal FeeAmount { get; set; }
     public string Status { get; set; } = null!;
+    public string PaymentStatus { get; set; } = "Unpaid";
+    public string? PaymentOrderCode { get; set; }
+    public string? PaymentUrl { get; set; }
+    public string? QrCode { get; set; }
+    public string? QrImageUrl { get; set; }
+    public DateTime? PaidAt { get; set; }
     public int? ClaimedByTutorId { get; set; }
     public int? ConversationId { get; set; }
     public int? SessionId { get; set; }

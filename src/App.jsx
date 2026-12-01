@@ -10,7 +10,7 @@ import Notifications from "./pages/Notifications";
 import Messages from "./pages/Messages";
 import { CartProvider } from "./context/CartContext";
 import { ToastProvider } from "./components/ui/Toast";
-import { getUser, isLoggedIn } from "./auth";
+import { getUser, homeForRole, isLoggedIn } from "./auth";
 import { loadTutorGate, tutorPathAllowed } from "./tutorGate";
 
 import Login from "./pages/Login";
@@ -39,6 +39,16 @@ import Wishlist from "./pages/Wishlist";
 import PaymentHistory from "./pages/PaymentHistory";
 import AiDiagnosis from "./pages/AiDiagnosis";
 import SosSession from "./pages/SosSession";
+import TutorDashboard from "./pages/TutorDashboard";
+
+function RoleRoute({ role, children }) {
+  const user = getUser();
+  if (!isLoggedIn()) return <Navigate to="/login" replace />;
+  if ((user?.role || "").toLowerCase() !== role.toLowerCase()) {
+    return <Navigate to={homeForRole(user?.role)} replace />;
+  }
+  return children;
+}
 
 function OnboardingGate({ children }) {
   const loc = useLocation();
@@ -137,9 +147,24 @@ function App() {
             <Route path="/tutors" element={<FindTutors />} />
             <Route path="/tutors/:tutorId" element={<TutorProfile />} />
             <Route path="/tutor" element={<TutorDesk />} />
+            <Route
+              path="/tutor/dashboard"
+              element={
+                <RoleRoute role="Tutor">
+                  <TutorDashboard />
+                </RoleRoute>
+              }
+            />
             <Route path="/tutor-tests" element={<TutorTests />} />
             <Route path="/tutor-identity" element={<TutorIdentity />} />
-            <Route path="/admin" element={<AdminDashboard />} />
+            <Route
+              path="/admin"
+              element={
+                <RoleRoute role="Admin">
+                  <AdminDashboard />
+                </RoleRoute>
+              }
+            />
             <Route path="/about" element={<About />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/faq" element={<Faq />} />

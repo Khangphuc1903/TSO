@@ -189,6 +189,7 @@ export default function Navbar() {
         ]
       : isTutor
         ? [
+            { label: "Dashboard", to: "/tutor/dashboard" },
             { label: "Hồ sơ", to: "/profile" },
             { label: "Bảng dạy", to: "/tutor" },
             { label: "SOS", to: "/sos" },

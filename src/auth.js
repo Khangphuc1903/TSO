@@ -98,7 +98,7 @@ export function homeForRole(role) {
   const r = (role || "").toLowerCase();
   if (r === "pending") return "/onboarding";
   if (r === "admin") return "/admin";
-  return r === "tutor" ? "/tutor" : "/profile";
+  return r === "tutor" ? "/tutor/dashboard" : "/profile";
 }
 
 export function redirectAfterAuth(navigate, token, needsOnboarding, remember = false, refreshToken = "", redirect = "") {

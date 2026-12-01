@@ -12,6 +12,13 @@ public partial class SosRequest
     public string? QuestionNote { get; set; }
     public decimal FeeAmount { get; set; }
     public string Status { get; set; } = null!;
+    public string PaymentStatus { get; set; } = "Unpaid";
+    public string? PaymentOrderCode { get; set; }
+    public string? PaymentUrl { get; set; }
+    public string? PaymentQrCode { get; set; }
+    public string? PaymentQrImageUrl { get; set; }
+    public DateTime? PaidAt { get; set; }
+    public string? GatewayTransactionId { get; set; }
     public int? ClaimedByTutorId { get; set; }
     public int? ConversationId { get; set; }
     public DateTime CreatedAt { get; set; }

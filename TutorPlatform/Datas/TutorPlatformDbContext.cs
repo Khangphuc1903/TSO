@@ -931,6 +931,13 @@ public partial class TutorPlatformDbContext : DbContext
             entity.Property(e => e.QuestionNote).HasMaxLength(1000);
             entity.Property(e => e.FeeAmount).HasColumnType("decimal(10, 0)");
             entity.Property(e => e.Status).HasMaxLength(20);
+            entity.Property(e => e.PaymentStatus).HasMaxLength(20).HasDefaultValue("Unpaid");
+            entity.Property(e => e.PaymentOrderCode).HasMaxLength(50);
+            entity.Property(e => e.PaymentUrl).HasMaxLength(1000);
+            entity.Property(e => e.PaymentQrCode).HasMaxLength(1000);
+            entity.Property(e => e.PaymentQrImageUrl).HasMaxLength(500);
+            entity.Property(e => e.PaidAt).HasColumnType("datetime");
+            entity.Property(e => e.GatewayTransactionId).HasMaxLength(200);
             entity.Property(e => e.CreatedAt).HasColumnType("datetime");
             entity.Property(e => e.ExpiresAt).HasColumnType("datetime");
             entity.Property(e => e.ClaimedAt).HasColumnType("datetime");
