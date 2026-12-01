@@ -34,7 +34,14 @@ function normalizeDiagnosis(d) {
     diagnosisId: d.diagnosisId ?? d.DiagnosisId,
     createdAt: d.createdAt ?? d.CreatedAt,
     imageUrl: d.imageUrl ?? d.ImageUrl,
+    problemImageUrl: d.problemImageUrl ?? d.ProblemImageUrl,
+    studentSolutionImageUrl: d.studentSolutionImageUrl ?? d.StudentSolutionImageUrl,
     ocrText: d.ocrText ?? d.OcrText,
+    problemText: d.problemText ?? d.ProblemText,
+    studentSolutionText: d.studentSolutionText ?? d.StudentSolutionText,
+    correctSteps: d.correctSteps ?? d.CorrectSteps,
+    incorrectOrIncompleteSteps: d.incorrectOrIncompleteSteps ?? d.IncorrectOrIncompleteSteps,
+    errorCause: d.errorCause ?? d.ErrorCause,
     subjectName: d.subjectName ?? d.SubjectName,
     gradeLevel: d.gradeLevel ?? d.GradeLevel,
     topicName: d.topicName ?? d.TopicName,
@@ -62,11 +69,14 @@ function normalizeDiagnosis(d) {
 
 export default function AiDiagnosis() {
   const navigate = useNavigate();
-  const fileInputRef = useRef(null);
+  const problemInputRef = useRef(null);
+  const solutionInputRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState("diagnose"); // "diagnose" | "history"
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState("");
+  const [problemFile, setProblemFile] = useState(null);
+  const [solutionFile, setSolutionFile] = useState(null);
+  const [problemPreviewUrl, setProblemPreviewUrl] = useState("");
+  const [solutionPreviewUrl, setSolutionPreviewUrl] = useState("");
   const [studentNote, setStudentNote] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [scanStep, setScanStep] = useState(0);
@@ -90,7 +100,7 @@ export default function AiDiagnosis() {
     }
   }, []);
 
-  const handleFileChange = (e) => {
+  const handleImageChange = (e, role) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -99,18 +109,31 @@ export default function AiDiagnosis() {
       return;
     }
 
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Dung lượng mỗi ảnh tối đa 10 MB.");
+      return;
+    }
+
     setError("");
-    setSelectedFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    if (role === "problem") {
+      setProblemFile(file);
+      setProblemPreviewUrl(URL.createObjectURL(file));
+    } else {
+      setSolutionFile(file);
+      setSolutionPreviewUrl(URL.createObjectURL(file));
+    }
     setResult(null);
   };
 
-  const handleClearFile = () => {
-    setSelectedFile(null);
-    setPreviewUrl("");
+  const handleClearImages = () => {
+    setProblemFile(null);
+    setSolutionFile(null);
+    setProblemPreviewUrl("");
+    setSolutionPreviewUrl("");
     setResult(null);
     setError("");
-    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (problemInputRef.current) problemInputRef.current.value = "";
+    if (solutionInputRef.current) solutionInputRef.current.value = "";
   };
 
   const handleDiagnose = async () => {
@@ -119,8 +142,12 @@ export default function AiDiagnosis() {
       return;
     }
 
-    if (!selectedFile) {
-      setError("Vui lòng chọn hoặc chụp ảnh bài tập/đề thi để chẩn đoán.");
+    if (!problemFile) {
+      setError("Vui lòng chụp hoặc tải ảnh đề bài.");
+      return;
+    }
+    if (!solutionFile) {
+      setError("Vui lòng chụp hoặc tải ảnh bài giải của học viên.");
       return;
     }
 
@@ -133,7 +160,7 @@ export default function AiDiagnosis() {
     }, 1200);
 
     try {
-      const data = await diagnoseHomework(selectedFile, studentNote);
+      const data = await diagnoseHomework(problemFile, solutionFile, studentNote);
       setResult(normalizeDiagnosis(data));
     } catch (err) {
       if (err.response?.status === 401) {
@@ -171,9 +198,8 @@ export default function AiDiagnosis() {
     const norm = normalizeDiagnosis(item);
     setResult(norm);
     setActiveTab("diagnose");
-    if (norm?.imageUrl) {
-      setPreviewUrl(resolveImage(norm.imageUrl));
-    }
+    setProblemPreviewUrl(resolveImage(norm?.problemImageUrl || norm?.imageUrl));
+    setSolutionPreviewUrl(resolveImage(norm?.studentSolutionImageUrl));
   };
 
   const resolveImage = (url) => {
@@ -269,95 +295,112 @@ export default function AiDiagnosis() {
             {!result && (
               <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm max-w-3xl mx-auto space-y-6">
                 <input
-                  ref={fileInputRef}
+                  ref={problemInputRef}
                   type="file"
                   accept="image/*"
-                  onChange={handleFileChange}
+                  capture="environment"
+                  onChange={(e) => handleImageChange(e, "problem")}
+                  className="hidden"
+                />
+                <input
+                  ref={solutionInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => handleImageChange(e, "solution")}
                   className="hidden"
                 />
 
-                {!selectedFile ? (
-                  <div
-                    onClick={() => fileInputRef.current?.click()}
-                    className="border-2 border-dashed border-brand-200 hover:border-brand-500 bg-brand-50/20 hover:bg-brand-50/40 rounded-3xl p-8 sm:p-12 text-center cursor-pointer transition flex flex-col items-center justify-center gap-3"
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {[
+                    {
+                      role: "problem",
+                      title: "1. Ảnh đề bài",
+                      description: "Nội dung câu hỏi hoặc bài tập gốc",
+                      file: problemFile,
+                      preview: problemPreviewUrl,
+                      inputRef: problemInputRef,
+                    },
+                    {
+                      role: "solution",
+                      title: "2. Ảnh bài giải của học viên",
+                      description: "Toàn bộ quá trình làm bài và kết quả",
+                      file: solutionFile,
+                      preview: solutionPreviewUrl,
+                      inputRef: solutionInputRef,
+                    },
+                  ].map((item) => (
+                    <div key={item.role} className="space-y-2">
+                      <p className="text-xs font-black text-slate-800">{item.title}</p>
+                      <p className="text-[11px] text-slate-500">{item.description}</p>
+                      {item.file ? (
+                        <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 flex items-center justify-center h-56">
+                          <img src={item.preview} alt={item.title} className="w-full h-full object-contain" />
+                          <button
+                            type="button"
+                            onClick={() => item.inputRef.current?.click()}
+                            className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-black/65 text-white text-[11px] font-bold"
+                          >
+                            Thay ảnh
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => item.inputRef.current?.click()}
+                          className="w-full h-56 border-2 border-dashed border-brand-200 hover:border-brand-500 bg-brand-50/20 hover:bg-brand-50/40 rounded-2xl text-center cursor-pointer transition flex flex-col items-center justify-center gap-3"
+                        >
+                          <div className="w-12 h-12 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
+                            <Upload size={22} />
+                          </div>
+                          <span className="text-xs font-bold text-slate-800">Chụp hoặc tải ảnh</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Ghi chú thêm cho AI (Tùy chọn):
+                  </label>
+                  <input
+                    type="text"
+                    value={studentNote}
+                    onChange={(e) => setStudentNote(e.target.value)}
+                    placeholder="VD: Em chưa hiểu bước dựng đường vuông góc..."
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={handleDiagnose}
+                    disabled={analyzing}
+                    className="flex-1 py-3 bg-gradient-to-r from-brand-600 via-indigo-600 to-purple-600 hover:opacity-95 text-white font-extrabold text-sm rounded-xl shadow-lg shadow-indigo-500/25 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
-                    <div className="w-16 h-16 rounded-2xl bg-brand-100 text-brand-700 flex items-center justify-center shadow-inner">
-                      <Upload size={28} />
-                    </div>
-                    <div>
-                      <p className="text-sm sm:text-base font-bold text-slate-900">
-                        Bấm để tải ảnh bài tập / đề thi làm sai lên
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Hỗ trợ ảnh chụp điện thoại, ảnh scan bài kiểm tra (JPG, PNG, WEBP tối đa 10MB)
-                      </p>
-                    </div>
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-[11px] font-semibold text-slate-600 border border-slate-200">
-                      <Sparkles size={12} className="text-amber-500" />
-                      Gemini 2.5 Flash Multimodal Vision
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 flex items-center justify-center max-h-80">
-                      <img
-                        src={previewUrl}
-                        alt="Đề bài chẩn đoán"
-                        className="w-full h-auto max-h-80 object-contain"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleClearFile}
-                        className="absolute top-3 right-3 p-2 rounded-xl bg-black/60 hover:bg-black/80 text-white backdrop-blur transition cursor-pointer"
-                        title="Chọn ảnh khác"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Ghi chú thêm cho AI (Tùy chọn):
-                      </label>
-                      <input
-                        type="text"
-                        value={studentNote}
-                        onChange={(e) => setStudentNote(e.target.value)}
-                        placeholder="VD: Em làm câu 45 đề thử thi Toán, không biết cách tính khoảng cách từ điểm đến mặt phẳng..."
-                        className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-3 pt-2">
-                      <button
-                        type="button"
-                        onClick={handleDiagnose}
-                        disabled={analyzing}
-                        className="flex-1 py-3 bg-gradient-to-r from-brand-600 via-indigo-600 to-purple-600 hover:opacity-95 text-white font-extrabold text-sm rounded-xl shadow-lg shadow-indigo-500/25 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                      >
-                        {analyzing ? (
-                          <>
-                            <Loader2 size={18} className="animate-spin" />
-                            Đang phân tích chuyên sâu...
-                          </>
-                        ) : (
-                          <>
-                            <Brain size={18} />
-                            Bắt đầu chẩn đoán với AI ✨
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleClearFile}
-                        disabled={analyzing}
-                        className="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition cursor-pointer"
-                      >
-                        Hủy
-                      </button>
-                    </div>
-                  </div>
-                )}
+                    {analyzing ? (
+                      <>
+                        <Loader2 size={18} className="animate-spin" />
+                        Đang phân tích chuyên sâu...
+                      </>
+                    ) : (
+                      <>
+                        <Brain size={18} />
+                        Bắt đầu đối chiếu 2 ảnh với AI
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearImages}
+                    disabled={analyzing}
+                    className="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                </div>
               </div>
             )}
 
@@ -398,7 +441,7 @@ export default function AiDiagnosis() {
                   </div>
                   <button
                     type="button"
-                    onClick={handleClearFile}
+                    onClick={handleClearImages}
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-600 hover:text-brand-700 bg-brand-50 px-3.5 py-1.5 rounded-xl border border-brand-200 transition cursor-pointer"
                   >
                     <Upload size={14} /> Chẩn đoán bài tập khác
@@ -419,12 +462,29 @@ export default function AiDiagnosis() {
                       </span>
                     </div>
 
-                    <div className="rounded-2xl overflow-hidden border border-slate-100 bg-slate-900 flex items-center justify-center max-h-72">
-                      <img
-                        src={resolveImage(result.imageUrl)}
-                        alt="Đề bài"
-                        className="w-full h-auto max-h-72 object-contain"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+                      <div>
+                        <p className="text-[11px] font-bold text-slate-700 mb-1">Ảnh 1 - Đề bài</p>
+                        <div className="rounded-2xl overflow-hidden border border-slate-100 bg-slate-900 flex items-center justify-center max-h-72">
+                          <img
+                            src={resolveImage(result.problemImageUrl || result.imageUrl)}
+                            alt="Đề bài"
+                            className="w-full h-auto max-h-72 object-contain"
+                          />
+                        </div>
+                      </div>
+                      {result.studentSolutionImageUrl && (
+                        <div>
+                          <p className="text-[11px] font-bold text-slate-700 mb-1">Ảnh 2 - Bài giải học viên</p>
+                          <div className="rounded-2xl overflow-hidden border border-slate-100 bg-slate-900 flex items-center justify-center max-h-72">
+                            <img
+                              src={resolveImage(result.studentSolutionImageUrl)}
+                              alt="Bài giải học viên"
+                              className="w-full h-auto max-h-72 object-contain"
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {result.ocrText && (
@@ -479,8 +539,43 @@ export default function AiDiagnosis() {
                       </p>
                     </div>
 
+                    {(result.problemText || result.studentSolutionText) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        {result.problemText && (
+                          <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+                            <p className="font-bold text-slate-800 mb-1">Nội dung đề bài:</p>
+                            <p className="text-slate-600 leading-relaxed whitespace-pre-line">{result.problemText}</p>
+                          </div>
+                        )}
+                        {result.studentSolutionText && (
+                          <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+                            <p className="font-bold text-slate-800 mb-1">Bài giải của học viên:</p>
+                            <p className="text-slate-600 leading-relaxed whitespace-pre-line">{result.studentSolutionText}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Phân tích lỗi sai & kiến thức cần bù đắp */}
                     <div className="space-y-4 text-xs sm:text-sm">
+                      {result.correctSteps && (
+                        <div className="p-4 bg-emerald-50/70 border border-emerald-100 rounded-2xl space-y-1">
+                          <span className="font-bold text-emerald-800">Những phần học viên làm đúng:</span>
+                          <p className="text-emerald-950/90 leading-relaxed pl-1">{result.correctSteps}</p>
+                        </div>
+                      )}
+                      {result.incorrectOrIncompleteSteps && (
+                        <div className="p-4 bg-red-50/70 border border-red-100 rounded-2xl space-y-1">
+                          <span className="font-bold text-red-800">Những phần sai hoặc chưa hoàn thành:</span>
+                          <p className="text-red-950/90 leading-relaxed pl-1">{result.incorrectOrIncompleteSteps}</p>
+                        </div>
+                      )}
+                      {result.errorCause && (
+                        <div className="p-4 bg-amber-50/70 border border-amber-100 rounded-2xl space-y-1">
+                          <span className="font-bold text-amber-900">Nguyên nhân lỗi sai:</span>
+                          <p className="text-amber-950/90 leading-relaxed pl-1">{result.errorCause}</p>
+                        </div>
+                      )}
                       {result.studentMistake && (
                         <div className="p-4 bg-red-50/70 border border-red-100 rounded-2xl space-y-1">
                           <span className="font-bold text-red-800 flex items-center gap-1.5">

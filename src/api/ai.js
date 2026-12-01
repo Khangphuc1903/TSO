@@ -1,8 +1,9 @@
 import axiosClient from "./axiosClient";
 
-export async function diagnoseHomework(file, studentNote = "") {
+export async function diagnoseHomework(problemFile, solutionFile, studentNote = "") {
   const formData = new FormData();
-  formData.append("file", file);
+  formData.append("problemFile", problemFile);
+  formData.append("studentSolutionFile", solutionFile);
   if (studentNote) {
     formData.append("studentNote", studentNote);
   }
