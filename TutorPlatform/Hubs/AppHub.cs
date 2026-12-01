@@ -59,10 +59,29 @@ public class AppHub : Hub
     {
         if (!int.TryParse(Context.UserIdentifier, out var userId))
             throw new HubException("Không xác định được người dùng.");
-        var allowed = await _db.SosSessions.AsNoTracking()
-            .AnyAsync(s => s.SessionId == sessionId && (s.StudentId == userId || s.TutorId == userId));
-        if (!allowed)
+
+        var session = await _db.SosSessions.AsNoTracking()
+            .Include(s => s.Request)
+            .FirstOrDefaultAsync(s => s.SessionId == sessionId && (s.StudentId == userId || s.TutorId == userId));
+        if (session is null)
             throw new HubException("Bạn không có quyền gọi SOS này.");
+
+        var isTerminateSignal = type is "hangup" or "session-ended";
+        if (!isTerminateSignal)
+        {
+            var now = DateTime.UtcNow;
+            var ended = session.EndedAt != null || (session.EndsAt != null && session.EndsAt <= now);
+            if (ended)
+                throw new HubException("Phiên SOS đã kết thúc, không thể gọi thoại.");
+
+            var isPaid = session.PayoutStatus == "Paid"
+                || session.Request.PaymentStatus == "Paid"
+                || (session.BookingId != null && await _db.Payments.AnyAsync(
+                    p => p.BookingId == session.BookingId && p.Status == "Success"));
+            if (!isPaid)
+                throw new HubException("Học viên cần hoàn tất thanh toán phí SOS trước khi gọi điện.");
+        }
+
         await Clients.OthersInGroup($"sos-session-{sessionId}").SendAsync("SosCallSignal", new
         {
             sessionId,

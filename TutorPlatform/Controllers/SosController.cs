@@ -81,6 +81,33 @@ public sealed class SosController : ControllerBase
         catch (UnauthorizedAccessException) { return Forbid(); }
     }
 
+    [HttpGet("requests/{requestId:int}/payment-status")]
+    [Authorize(Roles = "Student,Parent")]
+    public async Task<IActionResult> RequestPaymentStatus(int requestId, CancellationToken cancellationToken)
+    {
+        if (CurrentUserId is not int userId) return Unauthorized();
+        try
+        {
+            return Ok(await _sos.CheckRequestPaymentStatusAsync(userId, requestId, cancellationToken));
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+    }
+
+    [HttpPost("requests/{requestId:int}/cancel")]
+    [Authorize(Roles = "Student,Parent")]
+    public async Task<IActionResult> CancelRequest(int requestId, CancellationToken cancellationToken)
+    {
+        if (CurrentUserId is not int userId) return Unauthorized();
+        try
+        {
+            return Ok(await _sos.CancelRequestAsync(userId, requestId, cancellationToken));
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
     [HttpPost("requests/{requestId:int}/claim")]
     [Authorize(Roles = "Tutor")]
     public async Task<IActionResult> Claim(int requestId, CancellationToken cancellationToken)

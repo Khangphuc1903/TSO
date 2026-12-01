@@ -109,9 +109,22 @@ public class ReviewService
             return (false, StatusCodes.Status400BadRequest, "Buổi học này chưa được xác nhận hoặc đã đánh giá rồi.", null);
         }
 
+        int? sosSessionId = null;
+        if (booking.Location != null && booking.Location.StartsWith("SOS:", StringComparison.Ordinal) &&
+            int.TryParse(booking.Location["SOS:".Length..], out var parsedSosId))
+        {
+            var hasSosReview = await _db.Reviews.AnyAsync(r => r.SosSessionId == parsedSosId, cancellationToken);
+            if (hasSosReview)
+            {
+                return (false, StatusCodes.Status400BadRequest, "Phiên SOS này đã được đánh giá rồi.", null);
+            }
+            sosSessionId = parsedSosId;
+        }
+
         _db.Reviews.Add(new Review
         {
             BookingId = booking.BookingId,
+            SosSessionId = sosSessionId,
             StudentId = userId,
             TutorId = tutorId,
             Rating = dto.Rating,

@@ -35,6 +35,16 @@ export async function getSosRequest(requestId) {
   return res.data;
 }
 
+export async function checkSosRequestPayment(requestId) {
+  const res = await axiosClient.get(`/sos/requests/${requestId}/payment-status`);
+  return res.data;
+}
+
+export async function cancelSosRequest(requestId) {
+  const res = await axiosClient.post(`/sos/requests/${requestId}/cancel`);
+  return res.data;
+}
+
 export async function setSosReady(isReady) {
   const res = await axiosClient.put("/sos/ready", { isReady });
   return res.data;

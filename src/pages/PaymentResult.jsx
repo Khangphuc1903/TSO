@@ -146,7 +146,7 @@ export default function PaymentResult() {
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto mb-8 leading-relaxed">
                 {String(booking?.location || "").startsWith("SOS:")
-                  ? "Phí SOS đã được ghi nhận. Hãy quay lại phiên cứu viện để đánh giá gia sư."
+                  ? "Phí SOS đã được ghi nhận thành công."
                   : "Khoản học phí đã được giữ an toàn trong Quỹ TSG Escrow. Gia sư phụ trách đã nhận được thông báo xác nhận và sẽ duyệt lịch học ngay."}
               </p>
 
@@ -221,7 +221,7 @@ export default function PaymentResult() {
                   className="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-3.5 px-5 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-2 shadow-md shadow-brand-600/25 cursor-pointer"
                 >
                   <Calendar size={18} />
-                  {String(booking?.location || "").startsWith("SOS:") ? "Đánh giá gia sư" : "Xem lịch học của tôi"}
+                  {String(booking?.location || "").startsWith("SOS:") ? "Xem phiên SOS" : "Xem lịch học của tôi"}
                 </button>
 
                 <button

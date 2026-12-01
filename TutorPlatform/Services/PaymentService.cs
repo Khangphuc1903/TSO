@@ -21,7 +21,8 @@ public class PaymentService
     private readonly NotificationService _notifications;
     private readonly IHubContext<AppHub> _hub;
     private readonly ILogger<PaymentService> _logger;
-    private readonly CloudinaryStorageService _storage;
+    private readonly CloudinaryStorageService? _storage;
+    private readonly SosService? _sosService;
 
     private static readonly HashSet<string> AllowedQrExt = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -35,7 +36,8 @@ public class PaymentService
         NotificationService notifications,
         IHubContext<AppHub> hub,
         ILogger<PaymentService> logger,
-        CloudinaryStorageService storage)
+        CloudinaryStorageService? storage = null,
+        SosService? sosService = null)
     {
         _db = db;
         _payOS = payOS;
@@ -44,6 +46,7 @@ public class PaymentService
         _hub = hub;
         _logger = logger;
         _storage = storage;
+        _sosService = sosService;
     }
 
     public async Task<(bool Success, int StatusCode, string Message, PaymentIntentResponse? Data)> CreatePaymentIntentAsync(
@@ -263,6 +266,23 @@ public class PaymentService
 
         if (payment == null)
         {
+            var sosRequest = await _db.SosRequests
+                .FirstOrDefaultAsync(r => r.PaymentOrderCode == orderCodeStr, ct);
+            if (sosRequest != null)
+            {
+                if (webhookBody.Code == "00" && _sosService != null)
+                {
+                    await _sosService.MarkRequestPaidAndBroadcastAsync(sosRequest.RequestId, verifiedData.Reference, ct);
+                    return (true, "Xử lý webhook SOS thành công.");
+                }
+                if (webhookBody.Code != "00" && sosRequest.PaymentStatus == "Pending")
+                {
+                    sosRequest.PaymentStatus = "Failed";
+                    await _db.SaveChangesAsync(ct);
+                }
+                return (true, "Đã nhận webhook SOS.");
+            }
+
             _logger.LogWarning("Không tìm thấy Payment với TransactionCode = {OrderCode}", orderCodeStr);
             return (true, "Đã nhận webhook nhưng không tìm thấy mã đơn nội bộ");
         }
@@ -525,6 +545,9 @@ public class PaymentService
         if (booking.Status == "Completed")
             return (false, StatusCodes.Status400BadRequest, "Buổi học đã hoàn thành, không thể hủy.");
 
+        if (booking.Location != null && booking.Location.StartsWith("SOS:", StringComparison.Ordinal))
+            return (false, StatusCodes.Status400BadRequest, "Phiên SOS đang diễn ra không thể hủy theo lịch học thường.");
+
         var preview = await GetRefundPreviewAsync(bookingId, userId, ct);
         if (preview == null)
             return (false, StatusCodes.Status400BadRequest, "Không thể tính toán chính sách hoàn tiền.");
@@ -761,6 +784,8 @@ public class PaymentService
             return (false, StatusCodes.Status400BadRequest, "Chỉ chấp nhận định dạng ảnh JPG, PNG, WEBP.", null);
 
         var safeName = $"qr_{userId}_{DateTime.UtcNow.Ticks}{ext.ToLowerInvariant()}";
+        if (_storage == null)
+            return (false, StatusCodes.Status500InternalServerError, "Dịch vụ lưu trữ chưa sẵn sàng.", null);
         var uploadedUrl = await _storage.UploadFormFileAsync(file, $"qr/{userId}", safeName, ct);
         return (true, StatusCodes.Status200OK, "Tải ảnh mã QR thành công.", uploadedUrl);
     }

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Mic, MicOff, PhoneOff, Siren } from "lucide-react";
+import { CheckCircle2, Mic, MicOff, PhoneCall, PhoneOff, Siren, Volume2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { ChatComposer, ChatMessageBody } from "../components/ChatMedia";
 import { getUser, isLoggedIn } from "../auth";
@@ -11,6 +11,15 @@ import { createPaymentIntent } from "../api/payment";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref, formatVnd } from "../utils/format";
 import MathText from "../components/MathText";
+
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+  ],
+  iceCandidatePoolSize: 4,
+};
 
 function parseServerTime(value) {
   if (!value) return null;
@@ -38,27 +47,42 @@ export default function SosSession() {
   const [session, setSession] = useState(null);
   const [messages, setMessages] = useState([]);
   const [error, setError] = useState("");
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [callState, setCallState] = useState("idle");
+  const [callStatus, setCallStatus] = useState("");
   const [muted, setMuted] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [incoming, setIncoming] = useState(null);
   const [stars, setStars] = useState(5);
   const [comment, setComment] = useState("");
   const [reviewing, setReviewing] = useState(false);
+  const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const [payment, setPayment] = useState(null);
+
   const autoEndedRef = useRef(false);
   const bottomRef = useRef(null);
   const hubRef = useRef(null);
+  const hubJoinedRef = useRef(false);
+  const joinPromiseRef = useRef(null);
   const convRef = useRef(0);
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
+  const remoteStreamRef = useRef(null);
   const remoteAudioRef = useRef(null);
+  const iceQueueRef = useRef([]);
+  const endedRef = useRef(false);
+  const paidRef = useRef(false);
 
   const endsAtMs = parseServerTime(session?.endsAt)?.getTime() || 0;
   const ended = Boolean(session?.endedAt) || (endsAtMs > 0 && endsAtMs <= now);
   const conversationId = session?.conversationId;
 
-  const load = async () => {
+  useEffect(() => {
+    endedRef.current = ended;
+    paidRef.current = Boolean(session?.paid);
+  }, [ended, session?.paid]);
+
+  const load = useCallback(async () => {
     const data = await getSosSession(sessionId);
     setSession(data);
     convRef.current = data?.conversationId || 0;
@@ -70,69 +94,220 @@ export default function SosSession() {
         setError("Không tải được tin nhắn của phiên SOS.");
       }
     }
-  };
+    return data;
+  }, [sessionId]);
 
-  const hangup = async (notify = true) => {
-    pcRef.current?.getSenders()?.forEach((s) => s.track?.stop());
-    pcRef.current?.close();
-    pcRef.current = null;
-    localStreamRef.current?.getTracks().forEach((t) => t.stop());
-    localStreamRef.current = null;
-    setCallState("idle");
-    setIncoming(null);
-    if (notify) {
+  const cleanupMedia = useCallback(() => {
+    if (pcRef.current) {
       try {
-        await hubRef.current?.invoke("SosCallSignal", Number(sessionId), "hangup", "{}");
+        pcRef.current.getSenders().forEach((s) => s.track?.stop());
+        pcRef.current.getReceivers().forEach((r) => r.track?.stop());
+        pcRef.current.close();
       } catch {
         /* ignore */
       }
+      pcRef.current = null;
     }
-  };
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    if (remoteStreamRef.current) {
+      remoteStreamRef.current.getTracks().forEach((t) => t.stop());
+      remoteStreamRef.current = null;
+    }
+    if (remoteAudioRef.current) {
+      const old = remoteAudioRef.current.srcObject;
+      if (old && typeof old.getTracks === "function") {
+        old.getTracks().forEach((t) => t.stop());
+      }
+      remoteAudioRef.current.pause();
+      remoteAudioRef.current.srcObject = null;
+    }
+    iceQueueRef.current = [];
+    setCallState("idle");
+    setCallStatus("");
+    setIncoming(null);
+    setMuted(false);
+    setAudioBlocked(false);
+  }, []);
 
-  const ensurePc = async () => {
-    if (pcRef.current) return pcRef.current;
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+  const hangup = useCallback(
+    async (notify = true) => {
+      cleanupMedia();
+      if (notify && hubRef.current) {
+        try {
+          await hubRef.current.invoke("SosCallSignal", Number(sessionId), "hangup", "{}");
+        } catch {
+          /* ignore */
+        }
+      }
+    },
+    [cleanupMedia, sessionId]
+  );
+
+  const waitForHubJoined = useCallback(async () => {
+    const hub = hubRef.current;
+    if (!hub) throw new Error("Kết nối realtime chưa sẵn sàng.");
+    if (hubJoinedRef.current && hub.state === "Connected") return;
+    if (joinPromiseRef.current) {
+      await joinPromiseRef.current;
+      return;
+    }
+    if (hub.state !== "Connected") {
+      await hub.start();
+    }
+    await hub.invoke("JoinSosSession", Number(sessionId));
+    hubJoinedRef.current = true;
+  }, [sessionId]);
+
+  const flushIceQueue = useCallback(async (pc) => {
+    if (!pc?.remoteDescription?.type || iceQueueRef.current.length === 0) return;
+    const queued = iceQueueRef.current.splice(0, iceQueueRef.current.length);
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {
+        /* ignore stale ICE candidate */
+      }
+    }
+  }, []);
+
+  const ensurePc = useCallback(async () => {
+    if (pcRef.current && pcRef.current.connectionState !== "closed" && pcRef.current.connectionState !== "failed") {
+      return pcRef.current;
+    }
+    cleanupMedia();
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+
     pc.onicecandidate = (e) => {
       if (e.candidate) {
+        const serialized = JSON.stringify(e.candidate.toJSON ? e.candidate.toJSON() : e.candidate);
         hubRef.current
-          ?.invoke("SosCallSignal", Number(sessionId), "ice", JSON.stringify(e.candidate))
+          ?.invoke("SosCallSignal", Number(sessionId), "ice", serialized)
           .catch(() => {});
       }
     };
+
     pc.ontrack = (e) => {
-      if (remoteAudioRef.current) remoteAudioRef.current.srcObject = e.streams[0];
+      const remoteStream = e.streams?.[0] || new MediaStream([e.track]);
+      remoteStreamRef.current = remoteStream;
+      const audioEl = remoteAudioRef.current;
+      if (audioEl) {
+        audioEl.srcObject = remoteStream;
+        audioEl.muted = false;
+        audioEl.volume = 1;
+        const p = audioEl.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
+        }
+      }
     };
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+
+    const syncConnectionLabel = () => {
+      const ice = pc.iceConnectionState;
+      const conn = pc.connectionState;
+      if (conn === "connected" || ice === "connected" || ice === "completed") {
+        setCallState("live");
+        setCallStatus("Đang đàm thoại trực tiếp");
+      } else if (conn === "connecting" || ice === "checking") {
+        setCallStatus("Đang thiết lập âm thanh...");
+      } else if (conn === "failed" || ice === "failed") {
+        setError("Kết nối thoại gặp sự cố mạng (NAT/Firewall). Hãy tắt và thử gọi lại.");
+        cleanupMedia();
+      } else if (conn === "disconnected") {
+        setCallStatus("Mất tín hiệu tạm thời, đang thử kết nối lại...");
+        setTimeout(() => {
+          if (pcRef.current === pc && (pc.iceConnectionState === "disconnected" || pc.connectionState === "disconnected")) {
+            setError("Cuộc gọi bị gián đoạn kết nối. Bấm 'Gọi audio SOS' để kết nối lại.");
+            cleanupMedia();
+          }
+        }, 8000);
+      }
+    };
+
+    pc.oniceconnectionstatechange = syncConnectionLabel;
+    pc.onconnectionstatechange = syncConnectionLabel;
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: false,
+    });
     localStreamRef.current = stream;
-    stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+    stream.getAudioTracks().forEach((t) => {
+      t.enabled = true;
+      pc.addTrack(t, stream);
+    });
     pcRef.current = pc;
     return pc;
-  };
+  }, [cleanupMedia, sessionId]);
 
   const startCall = async () => {
+    setError("");
+    if (endedRef.current) {
+      setError("Phiên SOS đã kết thúc, không thể gọi.");
+      return;
+    }
+    if (!paidRef.current) {
+      setError("Học viên cần hoàn tất thanh toán phí SOS trước khi gọi điện.");
+      return;
+    }
     try {
+      await waitForHubJoined();
       const pc = await ensurePc();
-      const offer = await pc.createOffer();
+      const offer = await pc.createOffer({ offerToReceiveAudio: true });
       await pc.setLocalDescription(offer);
       await hubRef.current.invoke("SosCallSignal", Number(sessionId), "offer", JSON.stringify(offer));
       setCallState("calling");
-    } catch {
-      setError("Không mở được micro. Cho phép quyền microphone để gọi SOS.");
+      setCallStatus("Đang đổ chuông chờ bên kia...");
+    } catch (err) {
+      cleanupMedia();
+      setError(
+        err?.message?.includes("Permission") || err?.name === "NotAllowedError" || err?.name === "NotFoundError"
+          ? "Không mở được micro. Vui lòng cấp quyền Microphone trên trình duyệt rồi thử lại."
+          : err?.message || "Không khởi tạo được cuộc gọi audio."
+      );
     }
   };
 
   const answerCall = async (offer) => {
+    setError("");
+    if (endedRef.current || !paidRef.current) {
+      cleanupMedia();
+      return;
+    }
     try {
+      await waitForHubJoined();
       const pc = await ensurePc();
-      await pc.setRemoteDescription(JSON.parse(offer));
+      const desc = JSON.parse(offer);
+      await pc.setRemoteDescription(new RTCSessionDescription(desc));
+      await flushIceQueue(pc);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await hubRef.current.invoke("SosCallSignal", Number(sessionId), "answer", JSON.stringify(answer));
       setCallState("live");
+      setCallStatus("Đang kết nối âm thanh...");
       setIncoming(null);
-    } catch {
-      setError("Không trả lời được cuộc gọi.");
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.muted = false;
+        remoteAudioRef.current.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
+      }
+    } catch (err) {
+      cleanupMedia();
+      setError(err?.message || "Không trả lời được cuộc gọi. Hãy kiểm tra quyền micro.");
     }
+  };
+
+  const unlockSpeaker = () => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl) return;
+    audioEl.muted = false;
+    audioEl.volume = 1;
+    audioEl.play().then(() => setAudioBlocked(false)).catch(() => {});
   };
 
   useEffect(() => {
@@ -143,72 +318,129 @@ export default function SosSession() {
     load().catch(() => setError("Không tải được phiên SOS."));
     const hub = createAppHub();
     hubRef.current = hub;
+    hubJoinedRef.current = false;
+
     hub.on("ReceiveMessage", (msg) => {
       if (Number(msg?.conversationId) !== Number(convRef.current)) return;
       setMessages((prev) =>
         prev.some((m) => Number(m.messageId) === Number(msg.messageId)) ? prev : [...prev, msg]
       );
     });
+
     const closeForEveryone = () => {
-      hangup(false);
+      endedRef.current = true;
+      autoEndedRef.current = true;
+      cleanupMedia();
       setSession((current) =>
         current
-          ? { ...current, endedAt: current.endedAt || new Date().toISOString() }
+          ? {
+              ...current,
+              endedAt: current.endedAt || new Date().toISOString(),
+              endsAt: current.endedAt || new Date().toISOString(),
+            }
           : current
       );
     };
+
     hub.on("SosSessionEnded", (payload) => {
       if (payload?.sessionId && Number(payload.sessionId) !== Number(sessionId)) return;
       closeForEveryone();
       load().catch(() => {});
     });
+
     hub.on("SosCallSignal", async (payload) => {
       if (Number(payload?.sessionId) !== Number(sessionId)) return;
+
+      if (payload.type === "hangup") {
+        cleanupMedia();
+        return;
+      }
+      if (payload.type === "session-ended") {
+        closeForEveryone();
+        load().catch(() => {});
+        return;
+      }
+
+      if (endedRef.current || !paidRef.current) return;
+
       if (payload.type === "offer") {
+        if (pcRef.current) {
+          cleanupMedia();
+        }
         setIncoming(payload.payload);
         setCallState("incoming");
-      }
-      if (payload.type === "answer" && pcRef.current) {
-        await pcRef.current.setRemoteDescription(JSON.parse(payload.payload));
-        setCallState("live");
-      }
-      if (payload.type === "ice" && pcRef.current) {
+        setCallStatus("Có cuộc gọi đến...");
+      } else if (payload.type === "answer" && pcRef.current) {
         try {
-          await pcRef.current.addIceCandidate(JSON.parse(payload.payload));
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(JSON.parse(payload.payload)));
+          await flushIceQueue(pcRef.current);
+          setCallState("live");
+          setCallStatus("Đang thiết lập âm thanh...");
+          if (remoteAudioRef.current) {
+            remoteAudioRef.current.muted = false;
+            remoteAudioRef.current.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
+          }
+        } catch {
+          /* ignore */
+        }
+      } else if (payload.type === "ice") {
+        try {
+          const candidate = JSON.parse(payload.payload);
+          if (pcRef.current && pcRef.current.remoteDescription?.type) {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+          } else {
+            iceQueueRef.current.push(candidate);
+          }
         } catch {
           /* ignore */
         }
       }
-      if (payload.type === "hangup") hangup(false);
-      if (payload.type === "session-ended") {
-        closeForEveryone();
-        endSosSession(sessionId).then(setSession).catch(() => {});
-      }
     });
+
     const joinRooms = async () => {
       await hub.invoke("JoinSosSession", Number(sessionId));
+      hubJoinedRef.current = true;
       const data = await getSosSession(sessionId);
+      setSession((prev) => prev || data);
       if (data?.conversationId) {
         convRef.current = data.conversationId;
         await hub.invoke("JoinConversation", data.conversationId);
       }
     };
+
     hub.onreconnected(() => {
-      joinRooms().catch(() => {});
+      hubJoinedRef.current = false;
+      joinPromiseRef.current = joinRooms().finally(() => {
+        joinPromiseRef.current = null;
+      });
     });
-    hub.start()
+
+    joinPromiseRef.current = hub
+      .start()
       .then(joinRooms)
-      .catch(() => {});
-    const tick = setInterval(() => setNow(Date.now()), 1000);
+      .catch(() => {})
+      .finally(() => {
+        joinPromiseRef.current = null;
+      });
+
     return () => {
-      clearInterval(tick);
-      hangup(false);
+      hubJoinedRef.current = false;
+      if (pcRef.current && hub.state === "Connected") {
+        hub.invoke("SosCallSignal", Number(sessionId), "hangup", "{}").catch(() => {});
+      }
+      cleanupMedia();
       hub.stop();
     };
-  }, [sessionId]);
+  }, [sessionId, navigate, load, cleanupMedia, flushIceQueue]);
 
   useEffect(() => {
-    if (!hubRef.current || !conversationId) return;
+    if (ended) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [ended]);
+
+  useEffect(() => {
+    if (!hubRef.current || !hubJoinedRef.current || !conversationId) return;
     hubRef.current.invoke("JoinConversation", conversationId).catch(() => {});
   }, [conversationId]);
 
@@ -221,14 +453,24 @@ export default function SosSession() {
     const end = parseServerTime(session.endsAt);
     if (end && end.getTime() <= Date.now() && !autoEndedRef.current) {
       autoEndedRef.current = true;
-      hangup(true);
-      hubRef.current?.invoke("SosCallSignal", Number(sessionId), "session-ended", "{}").catch(() => {});
+      endedRef.current = true;
+      if (hubRef.current && hubJoinedRef.current) {
+        hubRef.current.invoke("SosCallSignal", Number(sessionId), "hangup", "{}").catch(() => {});
+        hubRef.current.invoke("SosCallSignal", Number(sessionId), "session-ended", "{}").catch(() => {});
+      }
+      cleanupMedia();
       setSession((current) =>
-        current ? { ...current, endedAt: current.endedAt || new Date().toISOString() } : current
+        current
+          ? {
+              ...current,
+              endedAt: current.endedAt || new Date().toISOString(),
+              endsAt: current.endedAt || current.endsAt,
+            }
+          : current
       );
       endSosSession(sessionId).then(setSession).catch(() => {});
     }
-  }, [now, session?.endsAt, session?.endedAt, sessionId]);
+  }, [now, session?.endsAt, session?.endedAt, sessionId, cleanupMedia]);
 
   const onSend = async ({ content, file }) => {
     if (!conversationId || ended) return;
@@ -250,9 +492,11 @@ export default function SosSession() {
     setError("");
     try {
       const data = await reviewSosSession(sessionId, { rating: stars, comment });
+      setReviewSubmitted(true);
       setSession((current) => ({
         ...(current || {}),
         ...data,
+        endedAt: data?.endedAt || current?.endedAt || new Date().toISOString(),
         canReview: false,
         myRating: data?.myRating || stars,
         studentName: data?.studentName || current?.studentName,
@@ -269,15 +513,20 @@ export default function SosSession() {
 
   const onEnd = async () => {
     autoEndedRef.current = true;
+    endedRef.current = true;
+    const endedIso = new Date().toISOString();
     setSession((current) =>
-      current ? { ...current, endedAt: current.endedAt || new Date().toISOString() } : current
+      current ? { ...current, endedAt: current.endedAt || endedIso, endsAt: endedIso } : current
     );
-    await hangup(true);
-    try {
-      await hubRef.current?.invoke("SosCallSignal", Number(sessionId), "session-ended", "{}");
-    } catch {
-      /* bên kia vẫn nhận SosSessionEnded từ server */
+    if (hubRef.current && hubJoinedRef.current) {
+      try {
+        await hubRef.current.invoke("SosCallSignal", Number(sessionId), "hangup", "{}");
+        await hubRef.current.invoke("SosCallSignal", Number(sessionId), "session-ended", "{}");
+      } catch {
+        /* bên kia vẫn nhận SosSessionEnded từ server */
+      }
     }
+    cleanupMedia();
     try {
       const data = await endSosSession(sessionId);
       setSession(data);
@@ -294,13 +543,16 @@ export default function SosSession() {
     setMuted(next);
   };
 
+  const hasSession = Boolean(session);
+  const isSessionPaid = Boolean(session?.paid);
+
   useEffect(() => {
-    if (!ended || myId !== session?.studentId || session?.paid) return;
+    if (!hasSession || isSessionPaid) return;
     const timer = setInterval(() => {
       getSosSession(sessionId).then(setSession).catch(() => {});
-    }, 5000);
+    }, 4000);
     return () => clearInterval(timer);
-  }, [ended, myId, session?.studentId, session?.paid, sessionId]);
+  }, [hasSession, isSessionPaid, sessionId]);
 
   useEffect(() => {
     if (!ended || myId !== session?.studentId || session?.paid || !session?.bookingId) return;
@@ -322,17 +574,24 @@ export default function SosSession() {
     <div className="min-h-screen bg-surface">
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 grid lg:grid-cols-[280px_1fr] gap-4">
         <aside className="bg-white rounded-2xl border border-slate-100 shadow-lg p-4 space-y-3 h-fit">
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full">
-            <Siren size={14} /> SOS {session?.durationMinutes || 15} phút
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full">
+              <Siren size={14} /> SOS {session?.durationMinutes || 15} phút
+            </p>
+            {ended && (
+              <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                Đã kết thúc
+              </span>
+            )}
+          </div>
           <h1 className="text-lg font-bold text-slate-900">{session?.subjectName || "Phiên cứu viện"}</h1>
           <p className="text-sm text-slate-500">Với {peerName || "đối phương"}</p>
-          <p className="text-3xl font-black tabular-nums text-rose-600">
-            {session?.endsAt ? remainLabel(session.endsAt) : "--:--"}
+          <p className={`text-3xl font-black tabular-nums ${ended ? "text-slate-400" : "text-rose-600"}`}>
+            {ended ? "00:00" : session?.endsAt ? remainLabel(session.endsAt) : "--:--"}
           </p>
           <p className="text-xs text-slate-500">
             Phí {formatVnd(session?.feeAmount)}
-            {session?.paid ? " · đã thanh toán" : ended ? " · chờ thanh toán" : ""}
+            {session?.paid ? " · đã thanh toán" : " · chưa thanh toán"}
           </p>
           {session?.imageUrl && (
             <a href={fileHref(session.imageUrl, API_ORIGIN)} target="_blank" rel="noreferrer">
@@ -340,12 +599,12 @@ export default function SosSession() {
             </a>
           )}
           {session?.questionNote && <MathText text={session.questionNote} className="text-sm text-slate-600" />}
-          <audio ref={remoteAudioRef} autoPlay />
+          <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
           
 {ended ? (
-  <>
+  <div className="space-y-3">
     <p className="text-sm text-verified-700 bg-verified-50 rounded-lg px-3 py-2">
-      Phiên đã hoàn thành. Cuộc trò chuyện đã đóng.
+      Phiên đã hoàn thành. Cuộc gọi và trò chuyện đã đóng.
     </p>
     {myId === session?.studentId && !session?.paid && (
       <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-center">
@@ -416,58 +675,115 @@ export default function SosSession() {
     )}
 
     {session?.myRating && (
-      <p className="text-sm text-slate-600">
-        Bạn đã đánh giá {session.myRating} sao.
-      </p>
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2">
+        <p className="text-sm font-semibold text-emerald-800 flex items-center gap-1.5">
+          <CheckCircle2 size={16} />
+          {reviewSubmitted
+            ? `Cảm ơn bạn! Đã gửi đánh giá ${session.myRating} sao.`
+            : `Bạn đã đánh giá ${session.myRating} sao.`}
+        </p>
+        <div className="flex flex-col gap-1.5 pt-1">
+          <Link
+            to="/"
+            className="w-full h-9 rounded-lg bg-white border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-center hover:bg-emerald-100/50"
+          >
+            Về trang chủ
+          </Link>
+          <Link
+            to="/bookings"
+            className="w-full h-9 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center hover:bg-slate-50"
+          >
+            Xem lịch sử học tập
+          </Link>
+        </div>
+      </div>
     )}
-  </>
+  </div>
 ) : (
   <div className="space-y-2">
-    {callState === "incoming" && (
-      <button
-        type="button"
-        onClick={() => answerCall(incoming)}
-        className="w-full h-10 rounded-lg bg-verified-600 text-white text-sm font-medium"
-      >
-        Trả lời gọi audio
-      </button>
-    )}
-
-    {callState === "idle" && (
-      <button
-        type="button"
-        onClick={startCall}
-        className="w-full h-10 rounded-lg bg-brand-600 text-white text-sm font-medium"
-      >
-        Gọi audio SOS
-      </button>
-    )}
-
-    {(callState === "live" || callState === "calling") && (
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={toggleMute}
-          className="flex-1 h-10 rounded-lg border border-slate-200 text-sm inline-flex items-center justify-center gap-1"
-        >
-          {muted ? <MicOff size={16} /> : <Mic size={16} />}
-          {muted ? "Bật mic" : "Tắt mic"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => hangup(true)}
-          className="h-10 px-3 rounded-lg bg-rose-600 text-white"
-        >
-          <PhoneOff size={16} />
-        </button>
+    {!session?.paid ? (
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
+        <p className="text-xs font-semibold text-amber-800">
+          Chưa hoàn tất thanh toán phí SOS
+        </p>
+        <p className="text-xs text-amber-700 leading-relaxed">
+          Học viên cần thanh toán xong phí SOS mới có thể bắt đầu cuộc gọi thoại với gia sư.
+        </p>
+        {myId === session?.studentId && (
+          <Link
+            to="/sos"
+            className="w-full h-9 rounded-lg bg-rose-600 text-white text-xs font-semibold flex items-center justify-center"
+          >
+            Quay lại thanh toán SOS
+          </Link>
+        )}
       </div>
+    ) : (
+      <>
+        {callStatus && (
+          <p className="text-xs font-medium text-brand-700 bg-brand-50 border border-brand-100 rounded-lg px-2.5 py-1.5">
+            {callStatus}
+          </p>
+        )}
+
+        {audioBlocked && (
+          <button
+            type="button"
+            onClick={unlockSpeaker}
+            className="w-full h-10 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+          >
+            <Volume2 size={15} /> Bật loa để nghe âm thanh
+          </button>
+        )}
+
+        {callState === "incoming" && (
+          <button
+            type="button"
+            onClick={() => answerCall(incoming)}
+            className="w-full h-10 rounded-lg bg-verified-600 hover:bg-verified-700 text-white text-sm font-medium inline-flex items-center justify-center gap-2"
+          >
+            <PhoneCall size={16} /> Trả lời gọi audio
+          </button>
+        )}
+
+        {callState === "idle" && (
+          <button
+            type="button"
+            onClick={startCall}
+            className="w-full h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium inline-flex items-center justify-center gap-2"
+          >
+            <PhoneCall size={16} /> Gọi audio SOS
+          </button>
+        )}
+
+        {(callState === "live" || callState === "calling") && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="flex-1 h-10 rounded-lg border border-slate-200 text-sm inline-flex items-center justify-center gap-1"
+            >
+              {muted ? <MicOff size={16} /> : <Mic size={16} />}
+              {muted ? "Bật mic" : "Tắt mic"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => hangup(true)}
+              className="h-10 px-3 rounded-lg bg-rose-600 text-white"
+              title="Tắt cuộc gọi"
+            >
+              <PhoneOff size={16} />
+            </button>
+          </div>
+        )}
+      </>
     )}
 
     <button
       type="button"
       onClick={onEnd}
-      className="w-full h-10 rounded-lg border border-slate-200 text-sm"
+      className="w-full h-10 rounded-lg border border-slate-200 hover:bg-slate-50 text-sm font-medium"
     >
       Kết thúc phiên
     </button>

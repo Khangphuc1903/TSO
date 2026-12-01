@@ -1,6 +1,8 @@
 using System.Data;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using PayOS;
+using PayOS.Models.V2.PaymentRequests;
 using TutorPlatform.Datas;
 using TutorPlatform.DTOs;
 using TutorPlatform.Hubs;
@@ -20,19 +22,25 @@ public sealed class SosService
     private readonly NotificationService _notifications;
     private readonly CloudinaryStorageService _storage;
     private readonly ILogger<SosService> _logger;
+    private readonly PayOSClient? _payOS;
+    private readonly IConfiguration? _config;
 
     public SosService(
         TutorPlatformDbContext db,
         IHubContext<AppHub> hub,
         NotificationService notifications,
         CloudinaryStorageService storage,
-        ILogger<SosService> logger)
+        ILogger<SosService> logger,
+        PayOSClient? payOS = null,
+        IConfiguration? config = null)
     {
         _db = db;
         _hub = hub;
         _notifications = notifications;
         _storage = storage;
         _logger = logger;
+        _payOS = payOS;
+        _config = config;
     }
 
     public async Task<SosRequestDto> CreateRequestAsync(
@@ -50,14 +58,15 @@ public sealed class SosService
         if (!IsSupportedImage(await ReadHeaderAsync(image, cancellationToken)))
             throw new InvalidOperationException("Nội dung tệp không phải là ảnh hợp lệ.");
 
-        var subjectExists = await _db.Subjects.AnyAsync(
-            s => s.SubjectId == dto.SubjectId && s.IsActive, cancellationToken);
-        if (!subjectExists)
-            throw new KeyNotFoundException("Môn học không tồn tại hoặc đã bị khóa.");
+        var subject = await _db.Subjects
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.SubjectId == dto.SubjectId && s.IsActive, cancellationToken)
+            ?? throw new KeyNotFoundException("Môn học không tồn tại hoặc đã bị khóa.");
 
         var fee = await GetSettingDecimalAsync("SosFeeAmount", cancellationToken);
         var now = DateTime.UtcNow;
         var relativePath = await SaveImageAsync(image, cancellationToken);
+        var requiresPayment = fee > 0m;
 
         var request = new SosRequest
         {
@@ -67,9 +76,11 @@ public sealed class SosService
             ImageUrl = relativePath,
             QuestionNote = string.IsNullOrWhiteSpace(dto.QuestionNote) ? null : dto.QuestionNote.Trim(),
             FeeAmount = fee,
-            Status = "Open",
+            Status = requiresPayment ? "AwaitingPayment" : "Open",
+            PaymentStatus = requiresPayment ? "Pending" : "Paid",
+            PaidAt = requiresPayment ? null : now,
             CreatedAt = now,
-            ExpiresAt = now.AddMinutes(10)
+            ExpiresAt = requiresPayment ? now.AddMinutes(15) : now.AddMinutes(10)
         };
 
         await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
@@ -86,12 +97,222 @@ public sealed class SosService
             throw;
         }
 
-        var tutorIds = await SubjectTutorIdsAsync(dto.SubjectId, cancellationToken);
+        if (requiresPayment)
+        {
+            if (_payOS == null)
+            {
+                request.Status = "Cancelled";
+                request.PaymentStatus = "Failed";
+                await _db.SaveChangesAsync(cancellationToken);
+                throw new InvalidOperationException("Cổng thanh toán PayOS chưa được cấu hình.");
+            }
 
-        var subjectName = await _db.Subjects
-            .Where(s => s.SubjectId == dto.SubjectId)
-            .Select(s => s.SubjectName)
-            .SingleAsync(cancellationToken);
+            long amountInt = Math.Max(10000L, (long)Math.Round(fee, 0));
+            long orderCode = long.Parse($"8{now:yyMMddHHmmss}{request.RequestId % 100:D2}");
+            var desc = $"TSG SOS {request.RequestId}";
+            if (desc.Length > 25) desc = $"SOS {request.RequestId}";
+
+            var returnBase = _config?["PayOS:ReturnUrl"] ?? "http://localhost:5173/payment/result";
+            var frontendOrigin = Uri.TryCreate(returnBase, UriKind.Absolute, out var uri)
+                ? uri.GetLeftPart(UriPartial.Authority)
+                : "http://localhost:5173";
+
+            var itemName = $"Cuu vien SOS {subject.SubjectName}";
+            if (itemName.Length > 50) itemName = itemName[..50];
+
+            var paymentReq = new CreatePaymentLinkRequest
+            {
+                OrderCode = orderCode,
+                Amount = amountInt,
+                Description = desc,
+                Items = new List<PaymentLinkItem>
+                {
+                    new PaymentLinkItem { Name = itemName, Quantity = 1, Price = amountInt }
+                },
+                ReturnUrl = $"{frontendOrigin}/sos?requestId={request.RequestId}&paid=1",
+                CancelUrl = $"{frontendOrigin}/sos?requestId={request.RequestId}&cancelled=1"
+            };
+
+            try
+            {
+                var payRes = await _payOS.PaymentRequests.CreateAsync(paymentReq);
+                var finalDesc = !string.IsNullOrEmpty(payRes.Description) ? payRes.Description : desc;
+                var qrImg = !string.IsNullOrEmpty(payRes.Bin) && !string.IsNullOrEmpty(payRes.AccountNumber)
+                    ? $"https://img.vietqr.io/image/{payRes.Bin}-{payRes.AccountNumber}-compact2.png?amount={amountInt}&addInfo={Uri.EscapeDataString(finalDesc)}&accountName={Uri.EscapeDataString(payRes.AccountName ?? "")}"
+                    : null;
+
+                request.PaymentOrderCode = orderCode.ToString();
+                request.PaymentUrl = TrimTo(payRes.CheckoutUrl, 1000);
+                request.PaymentQrCode = TrimTo(payRes.QrCode, 1000);
+                request.PaymentQrImageUrl = TrimTo(qrImg, 500);
+                request.GatewayTransactionId = TrimTo($"{payRes.Bin}|{payRes.AccountNumber}|{payRes.AccountName}|{finalDesc}", 100);
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Không tạo được link PayOS cho SOS request #{RequestId}", request.RequestId);
+                request.Status = "Cancelled";
+                request.PaymentStatus = "Failed";
+                await _db.SaveChangesAsync(cancellationToken);
+                throw new InvalidOperationException("Không tạo được mã thanh toán PayOS cho SOS: " + ex.Message);
+            }
+
+            return MapRequest(request, subject.SubjectName);
+        }
+
+        await BroadcastPaidRequestAsync(request, subject.SubjectName, cancellationToken);
+        return MapRequest(request, subject.SubjectName);
+    }
+
+    public async Task<SosRequestDto> CheckRequestPaymentStatusAsync(
+        int userId,
+        int requestId,
+        CancellationToken cancellationToken)
+    {
+        var request = await _db.SosRequests
+            .Include(r => r.Subject)
+            .SingleOrDefaultAsync(r => r.RequestId == requestId, cancellationToken)
+            ?? throw new KeyNotFoundException("Không tìm thấy yêu cầu SOS.");
+
+        if (request.StudentId != userId)
+            throw new UnauthorizedAccessException();
+
+        if (request.Status == "AwaitingPayment" &&
+            request.PaymentStatus == "Pending" &&
+            _payOS != null &&
+            long.TryParse(request.PaymentOrderCode, out var orderCode))
+        {
+            try
+            {
+                var info = await _payOS.PaymentRequests.GetAsync(orderCode);
+                if (info != null && (info.Status == PaymentLinkStatus.Paid || info.AmountPaid >= (long)Math.Round(request.FeeAmount, 0)))
+                {
+                    await MarkRequestPaidAndBroadcastAsync(request.RequestId, null, cancellationToken);
+                    request = await _db.SosRequests
+                        .AsNoTracking()
+                        .Include(r => r.Subject)
+                        .SingleAsync(r => r.RequestId == requestId, cancellationToken);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Không kiểm tra được trạng thái PayOS cho SOS #{RequestId}", requestId);
+            }
+        }
+
+        var sessionId = await _db.SosSessions.AsNoTracking()
+            .Where(s => s.RequestId == request.RequestId)
+            .Select(s => (int?)s.SessionId)
+            .FirstOrDefaultAsync(cancellationToken);
+        return MapRequest(request, request.Subject.SubjectName, sessionId);
+    }
+
+    public async Task MarkRequestPaidAndBroadcastAsync(
+        int requestId,
+        string? gatewayRef,
+        CancellationToken cancellationToken)
+    {
+        var request = await _db.SosRequests
+            .Include(r => r.Subject)
+            .SingleOrDefaultAsync(r => r.RequestId == requestId, cancellationToken);
+        if (request == null || request.PaymentStatus == "Paid")
+            return;
+        if (request.Status is not ("AwaitingPayment" or "Open"))
+            return;
+
+        var now = DateTime.UtcNow;
+        request.Status = "Open";
+        request.PaymentStatus = "Paid";
+        request.PaidAt = now;
+        request.ExpiresAt = now.AddMinutes(10);
+        if (!string.IsNullOrWhiteSpace(gatewayRef))
+            request.GatewayTransactionId = TrimTo(gatewayRef, 100);
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        await BroadcastPaidRequestAsync(request, request.Subject.SubjectName, cancellationToken);
+
+        try
+        {
+            await _notifications.NotifyAsync(
+                request.StudentId,
+                "SosRequestPaid",
+                "Đã thanh toán phí SOS",
+                $"Đã nhận {request.FeeAmount:N0} ₫. Tín hiệu SOS đang được phát tới các gia sư môn {request.Subject.SubjectName}.",
+                "SosRequest",
+                request.RequestId,
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Unable to notify student for paid SOS request {RequestId}", request.RequestId);
+        }
+
+        try
+        {
+            await _hub.Clients.User(request.StudentId.ToString())
+                .SendAsync("SosPaymentSucceeded", new
+                {
+                    requestId = request.RequestId,
+                    status = request.Status,
+                    paymentStatus = request.PaymentStatus
+                }, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Unable to push SosPaymentSucceeded for SOS request {RequestId}", request.RequestId);
+        }
+    }
+
+    public async Task<SosRequestDto> CancelRequestAsync(
+        int userId,
+        int requestId,
+        CancellationToken cancellationToken)
+    {
+        var request = await _db.SosRequests
+            .Include(r => r.Subject)
+            .SingleOrDefaultAsync(r => r.RequestId == requestId, cancellationToken)
+            ?? throw new KeyNotFoundException("Không tìm thấy yêu cầu SOS.");
+
+        if (request.StudentId != userId)
+            throw new UnauthorizedAccessException();
+        if (request.Status == "Claimed")
+            throw new InvalidOperationException("Yêu cầu đã được gia sư nhận, không thể hủy.");
+        if (request.Status is "Cancelled" or "Expired")
+            return MapRequest(request, request.Subject.SubjectName);
+
+        var wasPaid = request.PaymentStatus == "Paid";
+        request.Status = "Cancelled";
+        request.PaymentStatus = wasPaid ? "Refunded" : "Cancelled";
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (wasPaid)
+        {
+            await NotifyTutorAsync(
+                request.StudentId,
+                "SosRefunded",
+                "Đã hủy yêu cầu SOS & hoàn phí",
+                $"Yêu cầu SOS #{request.RequestId} đã được hủy trước khi có gia sư nhận. Phí {request.FeeAmount:N0} ₫ đã được đánh dấu hoàn trả 100%.",
+                request.RequestId,
+                cancellationToken);
+
+            var tutorIds = await SubjectTutorIdsAsync(request.SubjectId, cancellationToken);
+            if (tutorIds.Count > 0)
+            {
+                await _hub.Clients.Users(tutorIds.Select(id => id.ToString()).ToList())
+                    .SendAsync("SosRequestExpired", new { requestId = request.RequestId }, cancellationToken);
+            }
+        }
+
+        return MapRequest(request, request.Subject.SubjectName);
+    }
+
+    private async Task BroadcastPaidRequestAsync(
+        SosRequest request,
+        string subjectName,
+        CancellationToken cancellationToken)
+    {
+        var tutorIds = await SubjectTutorIdsAsync(request.SubjectId, cancellationToken);
         var notification = new
         {
             requestId = request.RequestId,
@@ -121,13 +342,11 @@ public sealed class SosService
             await NotifyTutorAsync(
                 tutorId,
                 "SosRequest",
-                "Có yêu cầu SOS mới",
+                "Có yêu cầu SOS mới (đã thanh toán)",
                 $"Có yêu cầu trợ giúp môn {subjectName}.",
                 request.RequestId,
                 cancellationToken);
         }
-
-        return MapRequest(request, subjectName);
     }
 
     public async Task<object> GetConfigAsync(CancellationToken cancellationToken)
@@ -145,7 +364,7 @@ public sealed class SosService
         var now = DateTime.UtcNow;
         var requests = await _db.SosRequests.AsNoTracking()
             .Include(r => r.Subject)
-            .Where(r => r.Status == "Open" && r.ExpiresAt > now &&
+            .Where(r => r.Status == "Open" && r.PaymentStatus == "Paid" && r.ExpiresAt > now &&
                         r.Subject.TutorSubjects.Any(ts => ts.TutorId == tutorId && ts.IsVerified))
             .OrderBy(r => r.CreatedAt)
             .ToListAsync(cancellationToken);
@@ -178,7 +397,7 @@ public sealed class SosService
         {
             var teaches = await TeachesSubjectAsync(userId, request.SubjectId, cancellationToken);
             allowed = await IsEligibleTutorAsync(userId, cancellationToken) &&
-                      ((request.Status == "Open" && teaches) || request.ClaimedByTutorId == userId);
+                      ((request.Status == "Open" && request.PaymentStatus == "Paid" && teaches) || request.ClaimedByTutorId == userId);
         }
 
         if (!allowed)
@@ -199,6 +418,8 @@ public sealed class SosService
             ?? throw new KeyNotFoundException("Không tìm thấy yêu cầu SOS.");
         if (!await TeachesSubjectAsync(tutorId, request.SubjectId, cancellationToken))
             throw new UnauthorizedAccessException("Bạn không dạy môn của yêu cầu SOS này.");
+        if (request.PaymentStatus != "Paid")
+            throw new InvalidOperationException("Học viên chưa thanh toán phí SOS này.");
 
         var now = DateTime.UtcNow;
         SosRequest claimed;
@@ -208,7 +429,7 @@ public sealed class SosService
         try
         {
         var changed = await _db.SosRequests
-            .Where(r => r.RequestId == requestId && r.Status == "Open" && r.ExpiresAt > now)
+            .Where(r => r.RequestId == requestId && r.Status == "Open" && r.PaymentStatus == "Paid" && r.ExpiresAt > now)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(r => r.Status, "Claimed")
                 .SetProperty(r => r.ClaimedByTutorId, tutorId)
@@ -245,6 +466,7 @@ public sealed class SosService
         if (conversationUpdated != 1)
             throw new InvalidOperationException("Không thể cập nhật yêu cầu SOS đã nhận.");
         claimed.ConversationId = conversation.ConversationId;
+        var sessionEndsAt = now.AddMinutes(duration);
         session = new SosSession
         {
             RequestId = claimed.RequestId,
@@ -252,12 +474,54 @@ public sealed class SosService
             TutorId = tutorId,
             ConversationId = conversation.ConversationId,
             StartedAt = now,
-            EndsAt = now.AddMinutes(duration),
+            EndsAt = sessionEndsAt,
             DurationMinutes = duration,
             FeeAmount = claimed.FeeAmount,
-            PayoutStatus = "Held"
+            PayoutStatus = "Paid",
+            GatewayTransactionId = TrimTo(claimed.GatewayTransactionId, 100)
         };
         _db.SosSessions.Add(session);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var localStart = now.AddHours(7);
+        var localEnd = sessionEndsAt.AddHours(7);
+        var booking = new Booking
+        {
+            StudentId = claimed.StudentId,
+            TutorId = tutorId,
+            SubjectId = claimed.SubjectId,
+            ScheduledDate = DateOnly.FromDateTime(localStart),
+            StartTime = TimeOnly.FromDateTime(localStart),
+            EndTime = TimeOnly.FromDateTime(localEnd),
+            TeachingMode = "Online",
+            Location = $"SOS:{session.SessionId}",
+            Price = claimed.FeeAmount,
+            PaymentType = "Online",
+            Status = "Confirmed",
+            CreatedAt = now,
+            ConfirmedAt = now
+        };
+        _db.Bookings.Add(booking);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (claimed.FeeAmount > 0m)
+        {
+            _db.Payments.Add(new Payment
+            {
+                BookingId = booking.BookingId,
+                PayerUserId = claimed.StudentId,
+                Amount = claimed.FeeAmount,
+                PaymentMethod = "PayOS",
+                TransactionCode = TrimTo(claimed.PaymentOrderCode, 100),
+                Status = "Success",
+                PaidAt = claimed.PaidAt ?? now,
+                CreatedAt = claimed.PaidAt ?? now,
+                GatewayTransactionId = TrimTo(claimed.GatewayTransactionId, 100),
+                GatewayResponseCode = "00"
+            });
+        }
+
+        session.BookingId = booking.BookingId;
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         }
@@ -267,8 +531,9 @@ public sealed class SosService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Unable to claim SOS request {RequestId} for tutor {TutorId}", requestId, tutorId);
-            throw new InvalidOperationException("Không nhận được đơn SOS. Hãy thử lại.");
+            var detail = ex.InnerException?.Message ?? ex.Message;
+            _logger.LogError(ex, "Unable to claim SOS request {RequestId} for tutor {TutorId}: {Detail}", requestId, tutorId, detail);
+            throw new InvalidOperationException($"Không nhận được đơn SOS: {detail}");
         }
 
         await _hub.Clients.User(claimed.StudentId.ToString()).SendAsync("SosRequestClaimed",
@@ -374,7 +639,8 @@ public sealed class SosService
         var endedAt = DateTime.UtcNow;
         var changed = await _db.SosSessions
             .Where(s => s.SessionId == sessionId && s.EndedAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.EndedAt, endedAt), cancellationToken);
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(s => s.EndedAt, endedAt), cancellationToken);
 
         var updated = await _db.SosSessions.AsNoTracking()
             .Include(s => s.Request).ThenInclude(r => r.Subject)
@@ -387,6 +653,16 @@ public sealed class SosService
         try
         {
             await EnsurePayableBookingAsync(updated, cancellationToken);
+            if (updated.BookingId is int linkedBookingId)
+            {
+                await _db.Bookings
+                    .Where(b => b.BookingId == linkedBookingId && b.Status != "Completed")
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(b => b.Status, "Completed")
+                        .SetProperty(b => b.CompletedAt, endedAt)
+                        .SetProperty(b => b.TutorCompleted, true)
+                        .SetProperty(b => b.StudentCompleted, true), cancellationToken);
+            }
         }
         catch (Exception ex)
         {
@@ -415,6 +691,7 @@ public sealed class SosService
             throw new InvalidOperationException("Số sao phải từ 1 đến 5.");
 
         var session = await _db.SosSessions
+            .Include(s => s.Request)
             .SingleOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
             ?? throw new KeyNotFoundException("Không tìm thấy phiên SOS.");
         if (session.StudentId != studentId)
@@ -422,16 +699,21 @@ public sealed class SosService
         if (session.EndedAt == null && (session.EndsAt == null || session.EndsAt > DateTime.UtcNow))
             throw new InvalidOperationException("Hãy đợi phiên kết thúc rồi mới đánh giá.");
         var paid = session.PayoutStatus == "Paid"
+            || session.Request?.PaymentStatus == "Paid"
             || (session.BookingId != null && await _db.Payments.AnyAsync(
                 p => p.BookingId == session.BookingId && p.Status == "Success", cancellationToken));
         if (!paid)
             throw new InvalidOperationException("Hãy thanh toán phí SOS trước khi đánh giá gia sư.");
-        if (await _db.Reviews.AnyAsync(r => r.SosSessionId == sessionId, cancellationToken))
+        var alreadyReviewed = await _db.Reviews.AnyAsync(
+            r => r.SosSessionId == sessionId || (session.BookingId != null && r.BookingId == session.BookingId),
+            cancellationToken);
+        if (alreadyReviewed)
             throw new InvalidOperationException("Bạn đã đánh giá phiên này.");
 
         _db.Reviews.Add(new Review
         {
             SosSessionId = sessionId,
+            BookingId = session.BookingId,
             StudentId = studentId,
             TutorId = session.TutorId,
             Rating = rating,
@@ -461,23 +743,44 @@ public sealed class SosService
     public async Task EndExpiredAsync(CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
+
+        await _db.SosRequests
+            .Where(r => r.Status == "AwaitingPayment" && r.ExpiresAt <= now)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Status, "Expired")
+                .SetProperty(r => r.PaymentStatus, "Cancelled"), cancellationToken);
+
         var expiredRequests = await _db.SosRequests
             .Where(r => r.Status == "Open" && r.ExpiresAt <= now)
-            .Select(r => r.RequestId)
+            .Select(r => new { r.RequestId, r.PaymentStatus, r.FeeAmount })
             .ToListAsync(cancellationToken);
-        foreach (var requestId in expiredRequests)
+        foreach (var item in expiredRequests)
         {
+            var requestId = item.RequestId;
+            var wasPaid = item.PaymentStatus == "Paid";
             var changed = await _db.SosRequests
                 .Where(r => r.RequestId == requestId && r.Status == "Open" && r.ExpiresAt <= now)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "Expired"), cancellationToken);
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.Status, "Expired")
+                    .SetProperty(r => r.PaymentStatus, wasPaid ? "Refunded" : item.PaymentStatus), cancellationToken);
             if (changed == 1)
             {
                 var row = await _db.SosRequests
                     .Where(r => r.RequestId == requestId)
                     .Select(r => new { r.StudentId, r.SubjectId })
                     .SingleAsync(cancellationToken);
+                if (wasPaid)
+                {
+                    await NotifyTutorAsync(
+                        row.StudentId,
+                        "SosRefunded",
+                        "Yêu cầu SOS hết hạn — đã hoàn phí",
+                        $"Không có gia sư nhận yêu cầu SOS #{requestId} trong thời gian quy định. Phí {item.FeeAmount:N0} ₫ đã được hoàn trả 100%.",
+                        requestId,
+                        cancellationToken);
+                }
                 await _hub.Clients.User(row.StudentId.ToString()).SendAsync(
-                    "SosRequestExpired", new { requestId }, cancellationToken);
+                    "SosRequestExpired", new { requestId, refunded = wasPaid }, cancellationToken);
                 var tutorIds = await SubjectTutorIdsAsync(row.SubjectId, cancellationToken);
                 if (tutorIds.Count > 0)
                 {
@@ -501,6 +804,16 @@ public sealed class SosService
             {
                 var session = await _db.SosSessions.AsNoTracking()
                     .SingleAsync(s => s.SessionId == sessionId, cancellationToken);
+                if (session.BookingId is int linkedBookingId)
+                {
+                    await _db.Bookings
+                        .Where(b => b.BookingId == linkedBookingId && b.Status != "Completed")
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(b => b.Status, "Completed")
+                            .SetProperty(b => b.CompletedAt, now)
+                            .SetProperty(b => b.TutorCompleted, true)
+                            .SetProperty(b => b.StudentCompleted, true), cancellationToken);
+                }
                 await PublishSessionEndedAsync(session, cancellationToken);
             }
         }
@@ -636,33 +949,41 @@ public sealed class SosService
     {
         RequestId = request.RequestId, StudentId = request.StudentId, SubjectId = request.SubjectId,
         SubjectName = subjectName, ImageUrl = request.ImageUrl, QuestionNote = request.QuestionNote,
-        FeeAmount = request.FeeAmount, Status = request.Status, ClaimedByTutorId = request.ClaimedByTutorId,
+        FeeAmount = request.FeeAmount, Status = request.Status,
+        PaymentStatus = request.PaymentStatus,
+        PaymentOrderCode = request.PaymentOrderCode,
+        PaymentUrl = request.PaymentUrl,
+        QrCode = request.PaymentQrCode,
+        QrImageUrl = request.PaymentQrImageUrl,
+        PaidAt = AsUtc(request.PaidAt),
+        ClaimedByTutorId = request.ClaimedByTutorId,
         ConversationId = request.ConversationId, SessionId = sessionId,
-        CreatedAt = request.CreatedAt, ExpiresAt = request.ExpiresAt,
-        ClaimedAt = request.ClaimedAt
+        CreatedAt = AsUtc(request.CreatedAt), ExpiresAt = AsUtc(request.ExpiresAt),
+        ClaimedAt = AsUtc(request.ClaimedAt)
     };
 
     private async Task<SosSessionDto> WithReviewAsync(SosSession session, int viewerId, CancellationToken cancellationToken)
     {
         var dto = MapSession(session);
         var rating = await _db.Reviews.AsNoTracking()
-            .Where(r => r.SosSessionId == session.SessionId)
+            .Where(r => r.SosSessionId == session.SessionId ||
+                        (session.BookingId != null && r.BookingId == session.BookingId))
             .Select(r => (byte?)r.Rating)
             .FirstOrDefaultAsync(cancellationToken);
         var ended = session.EndedAt != null || (session.EndsAt != null && session.EndsAt <= DateTime.UtcNow);
-        var paid = session.PayoutStatus == "Paid";
+        var paid = session.PayoutStatus == "Paid" || session.Request?.PaymentStatus == "Paid";
         if (!paid && session.BookingId != null)
         {
             paid = await _db.Payments.AnyAsync(
                 p => p.BookingId == session.BookingId && p.Status == "Success", cancellationToken);
-            if (paid)
-            {
-                await _db.SosSessions
-                    .Where(s => s.SessionId == session.SessionId && s.PayoutStatus != "Paid")
-                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.PayoutStatus, "Paid"), cancellationToken);
-                session.PayoutStatus = "Paid";
-                dto.PayoutStatus = "Paid";
-            }
+        }
+        if (paid && session.PayoutStatus != "Paid")
+        {
+            await _db.SosSessions
+                .Where(s => s.SessionId == session.SessionId && s.PayoutStatus != "Paid")
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.PayoutStatus, "Paid"), cancellationToken);
+            session.PayoutStatus = "Paid";
+            dto.PayoutStatus = "Paid";
         }
         dto.BookingId = session.BookingId;
         dto.Paid = paid;
@@ -741,6 +1062,12 @@ public sealed class SosService
         tutor.AverageRating = summary == null ? 0 : Math.Round(summary.Average, 2);
         tutor.TotalReviews = summary?.Count ?? 0;
         await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    private static string? TrimTo(string? value, int max)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length <= max) return value;
+        return value[..max];
     }
 
     private static DateTime AsUtc(DateTime value) =>
