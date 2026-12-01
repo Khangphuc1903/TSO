@@ -32,6 +32,12 @@ import { useCart } from "../context/CartContext";
 import EmptyState from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
 import ConfirmModal from "../components/ui/ConfirmModal";
+import {
+  ATTENDANCE_OPTIONS,
+  PERFORMANCE_OPTIONS,
+  getAttendanceMeta,
+  getPerformanceMeta,
+} from "../utils/learningReportLabels";
 
 const DAYS = ["", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 
@@ -75,6 +81,8 @@ export default function MyBookings() {
   const [reviewError, setReviewError] = useState("");
 
   // Báo cáo buổi học cho phụ huynh (LessonReportPanel)
+  const [reportAttendance, setReportAttendance] = useState("Present");
+  const [reportPerformance, setReportPerformance] = useState("Good");
   const [reportContent, setReportContent] = useState("");
   const [reportHomework, setReportHomework] = useState("");
   const [reportSaving, setReportSaving] = useState(false);
@@ -320,6 +328,8 @@ export default function MyBookings() {
                   setReviewRating(b.reviewRating || 5);
                   setReviewComment(b.reviewComment || "");
                   setReviewError("");
+                  setReportAttendance(b.lessonAttendanceStatus || "Present");
+                  setReportPerformance(b.lessonPerformanceLevel || "Good");
                   setReportContent(b.lessonReport || "");
                   setReportHomework(b.lessonHomework || "");
                   setReportError("");
@@ -537,34 +547,28 @@ export default function MyBookings() {
                     subInfo={`Buổi học môn ${popupBooking.subjectName} (${popupBooking.scheduledDate})`}
                   />
 
-                  {/* Báo cáo buổi học cho phụ huynh (chỉ tutor, đã hoàn thành) */}
-                  {popupBooking.status === "Completed" && isTutor && (
+                  {/* Báo cáo học tập & điểm danh cho phụ huynh */}
+                  {(popupBooking.status === "Completed" || popupBooking.status === "Confirmed") &&
+                    popupBooking.learnerIsParent && (
                     <div className="mt-6">
-                      <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Báo cáo buổi học cho phụ huynh</h4>
-                      {popupBooking.lessonReport ? (
-                        <div className="rounded-xl border border-brand-100 bg-brand-50/60 p-4">
-                          <p className="text-xs font-semibold text-brand-700 mb-2">Đánh giá từ gia sư</p>
-                          <p className="mt-2 text-sm text-slate-700 whitespace-pre-wrap">{popupBooking.lessonReport}</p>
-                          {popupBooking.lessonHomework && (
-                            <p className="mt-2 text-sm text-slate-600">
-                              <span className="font-medium">Bài về nhà: </span>
-                              {popupBooking.lessonHomework}
-                            </p>
-                          )}
-                          {popupBooking.lessonReportAt && (
-                            <p className="mt-2 text-[11px] text-slate-400">Gửi lúc {popupBooking.lessonReportAt}</p>
-                          )}
-                        </div>
-                      ) : (
+                      <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
+                        Báo cáo học tập &amp; điểm danh
+                      </h4>
+                      {isTutor ? (
                         <form
-                          className="mt-4 rounded-xl border border-slate-200 p-4 space-y-3"
+                          className="mt-2 rounded-xl border border-slate-200 p-4 space-y-3"
                           onSubmit={async (e) => {
                             e.preventDefault();
                             setReportSaving(true);
                             setReportError("");
                             try {
-                              await saveLessonReport(popupBooking.bookingId, { content: reportContent, homework: reportHomework });
-                              setInfo("Đã gửi báo cáo cho phụ huynh.");
+                              await saveLessonReport(popupBooking.bookingId, {
+                                attendanceStatus: reportAttendance,
+                                performanceLevel: reportPerformance,
+                                content: reportContent,
+                                homework: reportHomework,
+                              });
+                              setInfo("Đã lưu báo cáo học tập & điểm danh cho phụ huynh.");
                               await load();
                               setPopupOpen(false);
                             } catch (err) {
@@ -574,14 +578,39 @@ export default function MyBookings() {
                             }
                           }}
                         >
-                          <p className="text-xs font-semibold text-slate-700">Viết đánh giá cho phụ huynh</p>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Điểm danh</label>
+                              <select
+                                value={reportAttendance}
+                                onChange={(e) => setReportAttendance(e.target.value)}
+                                className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
+                              >
+                                {ATTENDANCE_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Đánh giá buổi học</label>
+                              <select
+                                value={reportPerformance}
+                                onChange={(e) => setReportPerformance(e.target.value)}
+                                className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
+                              >
+                                {PERFORMANCE_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
                           <textarea
                             required
                             minLength={10}
-                            rows={4}
+                            rows={3}
                             value={reportContent}
                             onChange={(e) => setReportContent(e.target.value)}
-                            placeholder="Con học những gì, mức độ hiểu bài, điểm cần luyện thêm..."
+                            placeholder="Hôm nay con đã học gì, mức độ tiếp thu thế nào..."
                             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                           />
                           <input
@@ -596,9 +625,34 @@ export default function MyBookings() {
                             disabled={reportSaving}
                             className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium disabled:opacity-60"
                           >
-                            {reportSaving ? "Đang gửi..." : popupBooking.lessonReport ? "Cập nhật đánh giá" : "Gửi cho phụ huynh"}
+                            {reportSaving ? "Đang lưu..." : popupBooking.lessonReport ? "Cập nhật báo cáo" : "Gửi cho phụ huynh"}
                           </button>
                         </form>
+                      ) : popupBooking.lessonReport ? (
+                        <div className="rounded-xl border border-brand-100 bg-brand-50/60 p-4">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                            <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${getAttendanceMeta(popupBooking.lessonAttendanceStatus).badgeClass}`}>
+                              {getAttendanceMeta(popupBooking.lessonAttendanceStatus).label}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${getPerformanceMeta(popupBooking.lessonPerformanceLevel).badgeClass}`}>
+                              {getPerformanceMeta(popupBooking.lessonPerformanceLevel).label}
+                            </span>
+                          </div>
+                          <p className="text-sm text-slate-700 whitespace-pre-wrap">{popupBooking.lessonReport}</p>
+                          {popupBooking.lessonHomework && (
+                            <p className="mt-2 text-sm text-slate-600">
+                              <span className="font-medium">Bài về nhà: </span>
+                              {popupBooking.lessonHomework}
+                            </p>
+                          )}
+                          {popupBooking.lessonReportAt && (
+                            <p className="mt-2 text-[11px] text-slate-400">Gửi lúc {popupBooking.lessonReportAt}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
+                          Gia sư chưa gửi báo cáo học tập &amp; điểm danh cho buổi này.
+                        </p>
                       )}
                     </div>
                   )}

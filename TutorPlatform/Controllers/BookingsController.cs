@@ -114,4 +114,16 @@ public class BookingsController : ControllerBase
             ? Ok(new { message = result.Message })
             : StatusCode(result.StatusCode, new { message = result.Message });
     }
+
+    [Authorize(Roles = "Parent,Tutor")]
+    [HttpGet("learning-reports")]
+    public async Task<IActionResult> LearningReports(CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var role = User.IsInRole("Tutor") ? "Tutor" : "Parent";
+        var result = await _bookingService.GetLearningReportsAsync(userId, role, cancellationToken);
+        return Ok(result);
+    }
 }

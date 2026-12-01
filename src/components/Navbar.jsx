@@ -36,6 +36,7 @@ export default function Navbar() {
   const user = getUser();
   const { cartCount } = useCart();
   const isTutor = (user?.role || "").toLowerCase() === "tutor";
+  const isParent = (user?.role || "").toLowerCase() === "parent";
   const isAdmin = (user?.role || "").toLowerCase() === "admin";
   const isPending =
     (user?.role || "").toLowerCase() === "pending" ||
@@ -204,6 +205,7 @@ export default function Navbar() {
                   { label: "Nhóm", to: "/study-groups" },
                   { label: "Nhóm của tôi", to: "/study-groups/mine" },
                   { label: "Lịch dạy", to: "/bookings" },
+                  { label: "Báo cáo học tập", to: "/learning-reports" },
                 ]
               : []),
           ]
@@ -216,6 +218,7 @@ export default function Navbar() {
             { label: "SOS", to: "/sos" },
             { label: "Hỏi đáp", to: "/faq" },
             ...(loggedIn ? [{ label: "Lịch học", to: "/bookings" }] : []),
+            ...(loggedIn && isParent ? [{ label: "Báo cáo học tập", to: "/learning-reports" }] : []),
           ];
 
   const handleLogout = async () => {

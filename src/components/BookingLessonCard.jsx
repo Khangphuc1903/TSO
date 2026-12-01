@@ -2,6 +2,12 @@ import { Calendar, Clock, MapPin, MessageCircle, Wallet, Flag } from "lucide-rea
 import { useState } from "react";
 import { createTutorReview } from "../api/study";
 import ReportModal from "./ReportModal";
+import {
+  ATTENDANCE_OPTIONS,
+  PERFORMANCE_OPTIONS,
+  getAttendanceMeta,
+  getPerformanceMeta,
+} from "../utils/learningReportLabels";
 
 const STATUS = {
   AwaitingTutor: { label: "Chờ gia sư xác nhận", className: "bg-orange-50 text-orange-700 border border-orange-200" },
@@ -136,7 +142,7 @@ export default function BookingLessonCard({
       {booking.status === "Completed" && (
         <LessonReview booking={booking} isTutor={canWriteReport} onReviewed={onReviewed} />
       )}
-      {booking.status === "Completed" && booking.learnerIsParent && (
+      {(booking.status === "Completed" || booking.status === "Confirmed") && booking.learnerIsParent && (
         <LessonReportPanel booking={booking} canWrite={canWriteReport} onSave={onSaveReport} />
       )}
 
@@ -238,15 +244,31 @@ function LessonReview({ booking, isTutor, onReviewed }) {
 }
 
 function LessonReportPanel({ booking, canWrite, onSave }) {
+  const [attendanceStatus, setAttendanceStatus] = useState(booking.lessonAttendanceStatus || "Present");
+  const [performanceLevel, setPerformanceLevel] = useState(booking.lessonPerformanceLevel || "Good");
   const [content, setContent] = useState(booking.lessonReport || "");
   const [homework, setHomework] = useState(booking.lessonHomework || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const attendanceMeta = getAttendanceMeta(booking.lessonAttendanceStatus);
+  const performanceMeta = getPerformanceMeta(booking.lessonPerformanceLevel);
 
   if (!canWrite) {
     return (
       <div className="mt-4 rounded-xl border border-brand-100 bg-brand-50/60 p-4">
-        <p className="text-xs font-semibold text-brand-700">Đánh giá buổi học từ gia sư</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-brand-700">Báo cáo học tập & điểm danh từ gia sư</p>
+          {booking.lessonReport && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${attendanceMeta.badgeClass}`}>
+                {attendanceMeta.label}
+              </span>
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${performanceMeta.badgeClass}`}>
+                {performanceMeta.label}
+              </span>
+            </div>
+          )}
+        </div>
         {booking.lessonReport ? (
           <>
             <p className="mt-2 text-sm text-slate-700 whitespace-pre-wrap">{booking.lessonReport}</p>
@@ -261,7 +283,7 @@ function LessonReportPanel({ booking, canWrite, onSave }) {
             )}
           </>
         ) : (
-          <p className="mt-2 text-sm text-slate-500">Gia sư chưa gửi đánh giá. Khi có nhận xét, bạn sẽ thấy con đã học những gì ở đây.</p>
+          <p className="mt-2 text-sm text-slate-500">Gia sư chưa gửi báo cáo & điểm danh. Khi có nhận xét, bạn sẽ thấy con đã học những gì ở đây.</p>
         )}
       </div>
     );
@@ -276,22 +298,48 @@ function LessonReportPanel({ booking, canWrite, onSave }) {
         setSaving(true);
         setError("");
         try {
-          await onSave({ content, homework });
+          await onSave({ attendanceStatus, performanceLevel, content, homework });
         } catch (err) {
-          setError(err.response?.data?.message || "Không gửi được đánh giá.");
+          setError(err.response?.data?.message || "Không gửi được báo cáo.");
         } finally {
           setSaving(false);
         }
       }}
     >
-      <p className="text-xs font-semibold text-slate-700">Đánh giá buổi học cho phụ huynh</p>
+      <p className="text-xs font-semibold text-slate-700">Báo cáo học tập & điểm danh cho phụ huynh</p>
+      <div className="grid sm:grid-cols-2 gap-2.5">
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Điểm danh</label>
+          <select
+            value={attendanceStatus}
+            onChange={(e) => setAttendanceStatus(e.target.value)}
+            className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
+          >
+            {ATTENDANCE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Đánh giá buổi học</label>
+          <select
+            value={performanceLevel}
+            onChange={(e) => setPerformanceLevel(e.target.value)}
+            className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
+          >
+            {PERFORMANCE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </div>
+      </div>
       <textarea
         required
         minLength={10}
-        rows={4}
+        rows={3}
         value={content}
         onChange={(e) => setContent(e.target.value)}
-        placeholder="Con học những gì, mức độ hiểu bài, điểm cần luyện thêm..."
+        placeholder="Hôm nay con đã học gì, làm bài tập thế nào, điểm cần cải thiện..."
         className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
       />
       <input
@@ -306,7 +354,7 @@ function LessonReportPanel({ booking, canWrite, onSave }) {
         disabled={saving}
         className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium disabled:opacity-60"
       >
-        {saving ? "Đang gửi..." : booking.lessonReport ? "Cập nhật đánh giá" : "Gửi cho phụ huynh"}
+        {saving ? "Đang lưu..." : booking.lessonReport ? "Cập nhật báo cáo" : "Gửi cho phụ huynh"}
       </button>
     </form>
   );

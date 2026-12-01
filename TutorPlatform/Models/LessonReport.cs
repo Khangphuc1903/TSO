@@ -8,6 +8,10 @@ public class LessonReport
 
     public int TutorId { get; set; }
 
+    public string AttendanceStatus { get; set; } = "Present";
+
+    public string PerformanceLevel { get; set; } = "Good";
+
     public string Content { get; set; } = null!;
 
     public string? Homework { get; set; }
