@@ -212,8 +212,44 @@ public class InviteTutorDto
 
 public class LessonReportDto
 {
+    public string AttendanceStatus { get; set; } = "Present";
+    public string PerformanceLevel { get; set; } = "Good";
     public string Content { get; set; } = null!;
     public string? Homework { get; set; }
+}
+
+public class LearningReportRowDto
+{
+    public int BookingId { get; set; }
+    public int StudentId { get; set; }
+    public int TutorId { get; set; }
+    public string StudentName { get; set; } = null!;
+    public string TutorName { get; set; } = null!;
+    public string SubjectName { get; set; } = null!;
+    public string ScheduledDate { get; set; } = null!;
+    public string StartTime { get; set; } = null!;
+    public string EndTime { get; set; } = null!;
+    public string BookingStatus { get; set; } = null!;
+    public string TeachingMode { get; set; } = null!;
+    public bool HasReport { get; set; }
+    public string? AttendanceStatus { get; set; }
+    public string? PerformanceLevel { get; set; }
+    public string? Content { get; set; }
+    public string? Homework { get; set; }
+    public string? ReportedAt { get; set; }
+}
+
+public class LearningReportSummaryDto
+{
+    public int TotalLessons { get; set; }
+    public int ReportedCount { get; set; }
+    public int PresentCount { get; set; }
+    public int LateCount { get; set; }
+    public int AbsentCount { get; set; }
+    public int GoodCount { get; set; }
+    public int FairCount { get; set; }
+    public int NeedsImprovementCount { get; set; }
+    public List<LearningReportRowDto> Items { get; set; } = new();
 }
 
 public class BookingListItemDto
@@ -245,6 +281,8 @@ public class BookingListItemDto
     public string? LessonReport { get; set; }
     public string? LessonHomework { get; set; }
     public string? LessonReportAt { get; set; }
+    public string? LessonAttendanceStatus { get; set; }
+    public string? LessonPerformanceLevel { get; set; }
 }
 
 public class UserProfileDto

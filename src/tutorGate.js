@@ -66,7 +66,7 @@ export function tutorPathAllowed(pathname, ready) {
   if (path === "/sos" || path.startsWith("/sos/")) return true;
   if (!ready) return false;
   if (path === "/study-groups" || path.startsWith("/study-groups/")) return true;
-  if (["/bookings", "/study-groups/bids", "/sos", "/payments", "/faq", "/about", "/contact", "/help"].includes(path)) {
+  if (["/bookings", "/learning-reports", "/study-groups/bids", "/sos", "/payments", "/faq", "/about", "/contact", "/help"].includes(path)) {
     return true;
   }
   if (/^\/study-groups\/\d+$/.test(path)) return true;

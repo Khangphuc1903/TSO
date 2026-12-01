@@ -185,6 +185,8 @@ public partial class TutorPlatformDbContext : DbContext
         modelBuilder.Entity<LessonReport>(entity =>
         {
             entity.HasKey(e => e.LessonReportId);
+            entity.Property(e => e.AttendanceStatus).HasMaxLength(20).HasDefaultValue("Present");
+            entity.Property(e => e.PerformanceLevel).HasMaxLength(30).HasDefaultValue("Good");
             entity.Property(e => e.Content).HasMaxLength(2000);
             entity.Property(e => e.Homework).HasMaxLength(500);
             entity.Property(e => e.CreatedAt).HasColumnType("datetime");

@@ -279,7 +279,9 @@ public class BookingService
                 IsCustomRequest = b.SlotId == null,
                 LessonReport = b.LessonReport?.Content,
                 LessonHomework = b.LessonReport?.Homework,
-                LessonReportAt = (b.LessonReport?.UpdatedAt ?? b.LessonReport?.CreatedAt)?.ToString("yyyy-MM-dd HH:mm")
+                LessonReportAt = (b.LessonReport?.UpdatedAt ?? b.LessonReport?.CreatedAt)?.ToString("yyyy-MM-dd HH:mm"),
+                LessonAttendanceStatus = b.LessonReport?.AttendanceStatus,
+                LessonPerformanceLevel = b.LessonReport?.PerformanceLevel
             };
         }).ToList();
     }
@@ -539,12 +541,20 @@ public class BookingService
     public async Task<(bool Success, int StatusCode, string Message)> SaveLessonReportAsync(
         int tutorId, int bookingId, LessonReportDto dto, CancellationToken cancellationToken)
     {
+        var attendance = (dto.AttendanceStatus ?? "Present").Trim();
+        if (attendance is not ("Present" or "Late" or "Absent" or "Excused"))
+            return (false, 400, "Trạng thái điểm danh không hợp lệ.");
+
+        var performance = (dto.PerformanceLevel ?? "Good").Trim();
+        if (performance is not ("Good" or "Fair" or "NeedsImprovement"))
+            return (false, 400, "Mức độ đánh giá học tập không hợp lệ.");
+
         var content = (dto.Content ?? "").Trim();
         var homework = string.IsNullOrWhiteSpace(dto.Homework) ? null : dto.Homework.Trim();
         if (content.Length < 10)
-            return (false, 400, "Nhận xét cần ít nhất 10 ký tự.");
+            return (false, 400, "Nội dung báo cáo cần ít nhất 10 ký tự.");
         if (content.Length > 2000)
-            return (false, 400, "Nhận xét tối đa 2000 ký tự.");
+            return (false, 400, "Nội dung báo cáo tối đa 2000 ký tự.");
         if (homework != null && homework.Length > 500)
             return (false, 400, "Bài tập về nhà tối đa 500 ký tự.");
 
@@ -554,10 +564,10 @@ public class BookingService
             .FirstOrDefaultAsync(b => b.BookingId == bookingId && b.TutorId == tutorId, cancellationToken);
         if (booking == null)
             return (false, 404, "Không tìm thấy buổi học.");
-        if (booking.Status != "Completed")
-            return (false, 400, "Chỉ gửi đánh giá khi buổi học đã hoàn thành.");
+        if (booking.Status is not ("Confirmed" or "Completed"))
+            return (false, 400, "Chỉ lập báo cáo cho buổi học đã xác nhận hoặc đã hoàn thành.");
         if (booking.Student.Role?.RoleName != "Parent")
-            return (false, 400, "Đánh giá buổi học gửi cho phụ huynh khi người đặt lịch là phụ huynh.");
+            return (false, 400, "Báo cáo học tập & điểm danh áp dụng cho lịch học do phụ huynh đặt.");
 
         var now = DateTime.Now;
         if (booking.LessonReport == null)
@@ -566,6 +576,8 @@ public class BookingService
             {
                 BookingId = booking.BookingId,
                 TutorId = tutorId,
+                AttendanceStatus = attendance,
+                PerformanceLevel = performance,
                 Content = content,
                 Homework = homework,
                 CreatedAt = now
@@ -573,22 +585,99 @@ public class BookingService
         }
         else
         {
+            booking.LessonReport.AttendanceStatus = attendance;
+            booking.LessonReport.PerformanceLevel = performance;
             booking.LessonReport.Content = content;
             booking.LessonReport.Homework = homework;
             booking.LessonReport.UpdatedAt = now;
         }
         await _db.SaveChangesAsync(cancellationToken);
 
+        var attendanceLabel = attendance switch
+        {
+            "Present" => "Có mặt",
+            "Late" => "Đi muộn",
+            "Absent" => "Vắng mặt",
+            "Excused" => "Nghỉ có phép",
+            _ => attendance
+        };
+        var performanceLabel = performance switch
+        {
+            "Good" => "Học tốt",
+            "Fair" => "Khá",
+            "NeedsImprovement" => "Cần cố gắng",
+            _ => performance
+        };
+
         await _notifications.NotifyAsync(
             booking.StudentId,
             "LessonReport",
-            "Gia sư đã gửi đánh giá buổi học",
-            $"Có nhận xét mới cho buổi {booking.ScheduledDate:dd/MM/yyyy}. Mở lịch học để xem con đã học thế nào.",
+            "Gia sư đã cập nhật báo cáo học tập & điểm danh",
+            $"Buổi {booking.ScheduledDate:dd/MM/yyyy}: {attendanceLabel} • {performanceLabel}. Mở bảng báo cáo học tập để xem chi tiết.",
             "Booking",
             booking.BookingId,
             cancellationToken);
 
-        return (true, 200, "Đã gửi đánh giá buổi học cho phụ huynh.");
+        return (true, 200, "Đã lưu báo cáo học tập & điểm danh cho phụ huynh.");
+    }
+
+    public async Task<LearningReportSummaryDto> GetLearningReportsAsync(
+        int userId, string role, CancellationToken cancellationToken)
+    {
+        var isTutor = role.Equals("Tutor", StringComparison.OrdinalIgnoreCase);
+
+        var query = _db.Bookings
+            .AsNoTracking()
+            .Include(b => b.Student).ThenInclude(s => s.Role)
+            .Include(b => b.Tutor).ThenInclude(t => t.Tutor)
+            .Include(b => b.Subject)
+            .Include(b => b.LessonReport)
+            .Where(b => (b.Status == "Confirmed" || b.Status == "Completed")
+                        && b.Student.Role != null
+                        && b.Student.Role.RoleName == "Parent");
+
+        query = isTutor
+            ? query.Where(b => b.TutorId == userId)
+            : query.Where(b => b.StudentId == userId);
+
+        var bookings = await query
+            .OrderByDescending(b => b.ScheduledDate)
+            .ThenByDescending(b => b.StartTime)
+            .ToListAsync(cancellationToken);
+
+        var rows = bookings.Select(b => new LearningReportRowDto
+        {
+            BookingId = b.BookingId,
+            StudentId = b.StudentId,
+            TutorId = b.TutorId,
+            StudentName = b.Student.FullName,
+            TutorName = b.Tutor.Tutor.FullName,
+            SubjectName = b.Subject.SubjectName,
+            ScheduledDate = b.ScheduledDate.ToString("yyyy-MM-dd"),
+            StartTime = b.StartTime.ToString("HH:mm"),
+            EndTime = b.EndTime.ToString("HH:mm"),
+            BookingStatus = b.Status,
+            TeachingMode = b.TeachingMode,
+            HasReport = b.LessonReport != null,
+            AttendanceStatus = b.LessonReport?.AttendanceStatus,
+            PerformanceLevel = b.LessonReport?.PerformanceLevel,
+            Content = b.LessonReport?.Content,
+            Homework = b.LessonReport?.Homework,
+            ReportedAt = (b.LessonReport?.UpdatedAt ?? b.LessonReport?.CreatedAt)?.ToString("yyyy-MM-dd HH:mm")
+        }).ToList();
+
+        return new LearningReportSummaryDto
+        {
+            TotalLessons = rows.Count,
+            ReportedCount = rows.Count(r => r.HasReport),
+            PresentCount = rows.Count(r => r.AttendanceStatus == "Present"),
+            LateCount = rows.Count(r => r.AttendanceStatus == "Late"),
+            AbsentCount = rows.Count(r => r.AttendanceStatus is "Absent" or "Excused"),
+            GoodCount = rows.Count(r => r.PerformanceLevel == "Good"),
+            FairCount = rows.Count(r => r.PerformanceLevel == "Fair"),
+            NeedsImprovementCount = rows.Count(r => r.PerformanceLevel == "NeedsImprovement"),
+            Items = rows
+        };
     }
 
     private static bool MatchesDay(byte slotDay, DateOnly date)

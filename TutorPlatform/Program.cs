@@ -428,29 +428,6 @@ BEGIN
     );
 END
 
-IF OBJECT_ID(N'dbo.NaturalSearchQueries', N'U') IS NULL
-    AND OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL
-    AND OBJECT_ID(N'dbo.Subjects', N'U') IS NOT NULL
-BEGIN
-    CREATE TABLE dbo.NaturalSearchQueries (
-        QueryId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-        UserId INT NULL,
-        PromptText NVARCHAR(1000) NOT NULL,
-        ParsedJson NVARCHAR(MAX) NULL,
-        SubjectId INT NULL,
-        GradeLevel NVARCHAR(50) NULL,
-        Gender NVARCHAR(10) NULL,
-        TeachingMode NVARCHAR(20) NULL,
-        PreferredDays NVARCHAR(50) NULL,
-        PreferredTime NVARCHAR(50) NULL,
-        MinPrice DECIMAL(10, 0) NULL,
-        MaxPrice DECIMAL(10, 0) NULL,
-        CreatedAt DATETIME NOT NULL CONSTRAINT DF_NSQ_CreatedAt DEFAULT (GETDATE()),
-        CONSTRAINT FK_NSQ_User FOREIGN KEY (UserId) REFERENCES dbo.Users(UserId),
-        CONSTRAINT FK_NSQ_Subject FOREIGN KEY (SubjectId) REFERENCES dbo.Subjects(SubjectId)
-    );
-END
-
 IF OBJECT_ID(N'dbo.StudyGroups', N'U') IS NOT NULL AND COL_LENGTH('StudyGroups','HiringMode') IS NULL
     EXEC(N'ALTER TABLE StudyGroups ADD HiringMode NVARCHAR(20) NOT NULL CONSTRAINT DF_StudyGroups_HiringMode2 DEFAULT (N''Standard'')');
 IF OBJECT_ID(N'dbo.StudyGroups', N'U') IS NOT NULL AND COL_LENGTH('StudyGroups','BudgetPerSession') IS NULL

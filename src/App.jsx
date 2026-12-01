@@ -40,6 +40,7 @@ import PaymentHistory from "./pages/PaymentHistory";
 import AiDiagnosis from "./pages/AiDiagnosis";
 import SosSession from "./pages/SosSession";
 import TutorDashboard from "./pages/TutorDashboard";
+import LearningReports from "./pages/LearningReports";
 
 function RoleRoute({ role, children }) {
   const user = getUser();
@@ -176,6 +177,7 @@ function App() {
             <Route path="/study-groups/mine" element={<MyStudyGroups />} />
             <Route path="/study-groups/:groupId" element={<StudyGroupDetail />} />
             <Route path="/bookings" element={<MyBookings />} />
+            <Route path="/learning-reports" element={<LearningReports />} />
             <Route path="/cart" element={<Cart />} />
             <Route path="/wishlist" element={<Wishlist />} />
             <Route path="/payments" element={<PaymentHistory />} />

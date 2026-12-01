@@ -89,6 +89,11 @@ export async function saveLessonReport(id, payload) {
   return res.data;
 }
 
+export async function getLearningReports() {
+  const res = await axiosClient.get("/bookings/learning-reports");
+  return res.data;
+}
+
 export async function getMyProfile() {
   const res = await axiosClient.get("/auth/me");
   return res.data;
