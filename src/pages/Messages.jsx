@@ -314,6 +314,10 @@ export default function Messages() {
                   groupId={groupId}
                   title={activeGroup?.title}
                   members={[]}
+                  onLeftGroup={(leftId) => {
+                    setGroups((prev) => prev.filter((g) => Number(g.groupId) !== Number(leftId)));
+                    setSearchParams({ tab: "groups" });
+                  }}
                   className="h-full min-h-0"
                 />
               ) : (

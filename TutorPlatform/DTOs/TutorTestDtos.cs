@@ -83,10 +83,17 @@ public class RegisterTestCombinationDto
     public string GradeLevel { get; set; } = null!;
 }
 
+public class CommitTeachingCombinationDto
+{
+    public int SubjectId { get; set; }
+    public string GradeLevel { get; set; } = null!;
+}
+
 public class CommitTeachingSubjectsDto
 {
     public List<int> SubjectIds { get; set; } = new();
     public string? GradeLevel { get; set; }
+    public List<CommitTeachingCombinationDto>? Combinations { get; set; }
 }
 
 public class TutorTestStatusDto

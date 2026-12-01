@@ -6,7 +6,6 @@ import {
   CalendarClock,
   CreditCard,
   Camera,
-  GraduationCap,
   Eye,
   EyeOff,
   Lock,
@@ -19,12 +18,11 @@ import {
   UserRound,
 } from "lucide-react";
 import BookingLessonCard from "../components/BookingLessonCard";
-import { avatarUrl, getUser, isLoggedIn, saveSession, updateStoredUser } from "../auth";
+import { avatarUrl, getUser, isLoggedIn, updateStoredUser } from "../auth";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref } from "../utils/format";
 import {
   changePassword,
-  becomeTutor,
   completeBooking,
   confirmBooking,
   getMyBookings,
@@ -40,7 +38,6 @@ import LocationFields from "../components/LocationFields";
 import BankAccountManager from "../components/BankAccountManager";
 import { loadTutorGate } from "../tutorGate";
 import { normalizeLocation, phoneError, regionError } from "../data/locations";
-import ConfirmModal from "../components/ui/ConfirmModal";
 
 const TABS = [
   { id: "info", label: "Thông tin", icon: UserRound },
@@ -81,9 +78,6 @@ export default function Profile() {
   });
   const [pwd, setPwd] = useState({ currentPassword: "", newPassword: "", confirm: "" });
   const [avatarBusy, setAvatarBusy] = useState(false);
-  const [becomeBusy, setBecomeBusy] = useState(false);
-  // Confirm modal state (thay thế window.confirm)
-  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const load = async () => {
     const [p, b, n] = await Promise.all([
@@ -138,28 +132,6 @@ export default function Profile() {
     const other = asTutorOn(b) ? b.studentId : b.tutorId;
     const id = await openConversation(other, b.bookingId);
     navigate(`/messages?c=${id}`);
-  };
-
-  const handleSwitchToTutor = () => {
-    setConfirmOpen(true);
-  };
-
-  const handleConfirmSwitchToTutor = async () => {
-    setConfirmOpen(false);
-    setError("");
-    setInfo("");
-    setBecomeBusy(true);
-    try {
-      const res = await becomeTutor();
-      const remember = Boolean(localStorage.getItem("token"));
-      if (res.token) saveSession(res.token, remember, res.refreshToken);
-      setInfo(res.message);
-      navigate("/tutor");
-    } catch (err) {
-      setError(err.response?.data?.message || "Không chuyển được thành gia sư.");
-    } finally {
-      setBecomeBusy(false);
-    }
   };
 
   const tutorActions = (b) => {
@@ -324,17 +296,6 @@ export default function Profile() {
                 : "Chỉ hồ sơ, tài khoản nhận tiền và mật khẩu. Lịch dạy mở sau khi xác thực CCCD và đạt bài test."
               : "Quản lý hồ sơ, đổi mật khẩu, theo dõi lịch học và đơn chờ xác nhận trong một nơi."}
           </p>
-          {!isTutor && (session?.role || "").toLowerCase() !== "admin" && (
-            <button
-              type="button"
-              disabled={becomeBusy}
-              onClick={handleSwitchToTutor}
-              className="inline-flex mt-4 h-10 items-center gap-2 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-medium"
-            >
-              <GraduationCap size={16} />
-              {becomeBusy ? "Đang chuyển..." : "Trở thành gia sư"}
-            </button>
-          )}
           {isTutor && (
             <>
             {tutorGateLoaded && !tutorReady && (
@@ -671,17 +632,6 @@ export default function Profile() {
           </Link>
           )}
         </div>
-        {/* Confirm modal chuyển tài khoản gia sư */}
-        <ConfirmModal
-          isOpen={confirmOpen}
-          onClose={() => setConfirmOpen(false)}
-          title="Chuyển tài khoản thành gia sư"
-          message="Bạn sẽ vào bảng làm việc để xác thực CCCD, làm bài test và mở lịch dạy. Lịch học cũ vẫn giữ."
-          confirmLabel="Chuyển ngay"
-          cancelLabel="Hủy"
-          onConfirm={handleConfirmSwitchToTutor}
-          confirmVariant="default"
-        />
       </main>
     </div>
   );

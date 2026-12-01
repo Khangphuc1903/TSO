@@ -113,9 +113,10 @@ public class TutorWorkspaceService
                 .AnyAsync(a => a.TutorId == tutorId && a.IsPassed && a.TestType == "Pedagogical", cancellationToken);
             var professionalPassed = await _db.TutorTestAttempts.AsNoTracking()
                 .AnyAsync(a => a.TutorId == tutorId && a.IsPassed && a.TestType == "Professional", cancellationToken);
+            var allSubjectsVerified = dto.Subjects.Count > 0 && dto.Subjects.All(s => s.IsVerified);
             dto.IdentityCompleted = identityDone;
             dto.PassedTestCount = (pedagogyPassed ? 1 : 0) + (professionalPassed ? 1 : 0);
-            dto.CanOpenSchedule = identityDone && pedagogyPassed && professionalPassed;
+            dto.CanOpenSchedule = identityDone && pedagogyPassed && professionalPassed && allSubjectsVerified;
         }
         catch
         {

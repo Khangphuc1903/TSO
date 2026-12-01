@@ -55,7 +55,7 @@ function levelLabel(value) {
     HighSchool: "THPT",
     THCS: "THCS",
     THPT: "THPT",
-    "Tiểu học": "Cấp 1",
+    "Tiểu học": "Tiểu học",
   };
   return map[value] || value || "Khác";
 }
@@ -195,11 +195,11 @@ export default function TutorTests() {
   const [identityCompleted, setIdentityCompleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [level, setLevel] = useState("");
+  const [selectedLevels, setSelectedLevels] = useState([]);
   const [subjectId, setSubjectId] = useState(null);
   const [subjectsLocked, setSubjectsLocked] = useState(false);
   const [chosenSubjects, setChosenSubjects] = useState([]);
-  const [pickedIds, setPickedIds] = useState([]);
+  const [pickedCombos, setPickedCombos] = useState([]);
   const [committing, setCommitting] = useState(false);
   const [session, setSession] = useState(null);
   const [answers, setAnswers] = useState({});
@@ -228,8 +228,9 @@ export default function TutorTests() {
     const chosen = [];
     const seen = new Set();
     for (const subject of ws?.subjects || []) {
-      if (seen.has(subject.subjectId)) continue;
-      seen.add(subject.subjectId);
+      const key = `${subject.subjectId}:${subject.gradeLevel || ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       chosen.push(subject);
     }
     setChosenSubjects(chosen);
@@ -281,29 +282,55 @@ export default function TutorTests() {
     () => [{ educationLevel: "Tiểu học" }, { educationLevel: "THCS" }, { educationLevel: "THPT" }],
     []
   );
-  const levelSubjects = useMemo(() => {
-    if (level === "Tiểu học") {
+  const subjectsForLevel = (lv) => {
+    if (lv === "Tiểu học") {
       return sharedSubjects.filter((subject) => PRIMARY_KEYS.includes(subjectKey(subject.subjectName)));
     }
     return sharedSubjects.filter((subject) => subjectKey(subject.subjectName) !== "tieng viet");
-  }, [sharedSubjects, level]);
+  };
+  const toggleLevel = (lv) => {
+    setSelectedLevels((prev) => {
+      if (prev.includes(lv)) {
+        setPickedCombos((combos) => combos.filter((c) => c.gradeLevel !== lv));
+        return prev.filter((x) => x !== lv);
+      }
+      return ["Tiểu học", "THCS", "THPT"].filter((x) => x === lv || prev.includes(x));
+    });
+  };
+  const toggleCombo = (subject, gradeLevel) => {
+    setPickedCombos((prev) => {
+      const exists = prev.some((c) => c.subjectId === subject.subjectId && c.gradeLevel === gradeLevel);
+      if (exists) {
+        return prev.filter((c) => !(c.subjectId === subject.subjectId && c.gradeLevel === gradeLevel));
+      }
+      return [...prev, { subjectId: subject.subjectId, gradeLevel, subjectName: subject.subjectName }];
+    });
+  };
   const agreeSubjects = async () => {
     setError("");
     setCommitting(true);
     try {
-      if (!level) {
-        setError("Chọn cấp học trước.");
+      if (selectedLevels.length === 0) {
+        setError("Chọn ít nhất một cấp học trước.");
         return;
       }
-      await commitTeachingSubjects(pickedIds, level);
-      setPickedIds([]);
+      if (pickedCombos.length === 0) {
+        setError("Chọn ít nhất một môn học ở cấp đã chọn.");
+        return;
+      }
+      await commitTeachingSubjects(
+        null,
+        null,
+        pickedCombos.map((c) => ({ subjectId: c.subjectId, gradeLevel: c.gradeLevel }))
+      );
+      setPickedCombos([]);
       await load();
     } catch (err) {
       const status = err.response?.status;
       setError(
         err.response?.data?.message
         || (status === 404
-          ? "Backend chưa có bước khóa môn. Dừng debug và bấm F5 lại trong Visual Studio."
+          ? "Backend chưa có bước khóa môn. Khởi động lại Backend để cập nhật."
           : "Không khóa được môn dạy.")
       );
     } finally {
@@ -316,7 +343,7 @@ export default function TutorTests() {
     setSubmitting(true);
     submittedRef.current = false;
     try {
-      const band = gradeLevel || bandOfLevel(educationLevel || level);
+      const band = gradeLevel || bandOfLevel(educationLevel || selectedLevels[0]);
       if (testType === "Professional" || !testType) {
         await registerTutorTest({ subjectId: sid, gradeLevel: band });
       }
@@ -393,7 +420,7 @@ export default function TutorTests() {
             Bài kiểm tra <span className="text-brand-600">gia sư</span>
           </h1>
           <p className="text-slate-500 mt-2 max-w-2xl">
-            Chọn cấp học trước (cấp 1, THCS hoặc THPT), rồi chọn môn trong cấp đó. Đồng ý xong mới có bài test đúng cấp. Sau khi đồng ý không đổi môn được nữa.
+            Chọn cấp học (Tiểu học, THCS hoặc THPT) và các môn muốn dạy. Bạn có thể chọn nhiều cấp và nhiều môn — hệ thống sẽ tạo bài test riêng cho từng tổ hợp (Môn · Cấp) đã chọn.
           </p>
           <div className="mt-6">
             <TutorSetupSteps passedTestCount={passedCount} identityCompleted={identityCompleted} current="tests" />
@@ -451,14 +478,11 @@ export default function TutorTests() {
             subjectsLocked={subjectsLocked}
             chosenSubjects={chosenSubjects}
             levels={levels}
-            level={level}
-            setLevel={(value) => {
-              setLevel(value);
-              setPickedIds([]);
-            }}
-            levelSubjects={levelSubjects}
-            pickedIds={pickedIds}
-            setPickedIds={setPickedIds}
+            selectedLevels={selectedLevels}
+            toggleLevel={toggleLevel}
+            subjectsForLevel={subjectsForLevel}
+            pickedCombos={pickedCombos}
+            toggleCombo={toggleCombo}
             committing={committing}
             onAgree={agreeSubjects}
             submitting={submitting}
@@ -909,11 +933,11 @@ function WizardView({
   subjectsLocked,
   chosenSubjects,
   levels,
-  level,
-  setLevel,
-  levelSubjects,
-  pickedIds,
-  setPickedIds,
+  selectedLevels,
+  toggleLevel,
+  subjectsForLevel,
+  pickedCombos,
+  toggleCombo,
   committing,
   onAgree,
   submitting,
@@ -933,69 +957,100 @@ function WizardView({
         educationLevel: chosen.gradeLevel || chosen.educationLevel,
       }))
     : [];
+  const passedLockedCount = tests.filter((t) => statusFromHistory(t, history).status === "Đạt").length;
 
   return (
     <div className="space-y-6">
       {!subjectsLocked ? (
         <>
           <div className="bg-white rounded-2xl border border-slate-100 p-6">
-            <h2 className="text-sm font-bold text-slate-800 mb-1">1. Chọn cấp học</h2>
-            <p className="text-xs text-slate-500 mb-3">Chọn cấp 1, THCS hoặc THPT. Cấp 1 chỉ có Toán và Tiếng Việt.</p>
+            <h2 className="text-sm font-bold text-slate-800 mb-1">1. Chọn cấp học (có thể chọn nhiều cấp)</h2>
+            <p className="text-xs text-slate-500 mb-3">
+              Chọn Tiểu học, THCS hoặc THPT. Tiểu học chỉ có Toán và Tiếng Việt. Nếu dạy nhiều cấp, bạn sẽ làm bài test cho từng cấp đã chọn.
+            </p>
             <div className="flex flex-wrap gap-3">
-              {(levels.length ? levels : [{ educationLevel: "Tiểu học" }, { educationLevel: "THCS" }, { educationLevel: "THPT" }]).map((lv) => (
-                <button
-                  key={lv.educationLevel}
-                  type="button"
-                  onClick={() => setLevel(lv.educationLevel)}
-                  className={`rounded-xl border px-5 py-3 text-sm font-medium ${
-                    level === lv.educationLevel
-                      ? "border-brand-500 bg-brand-50 text-brand-700"
-                      : "border-slate-200 text-slate-600"
-                  }`}
-                >
-                  {levelLabel(lv.educationLevel)}
-                </button>
-              ))}
+              {levels.map((lv) => {
+                const active = selectedLevels.includes(lv.educationLevel);
+                return (
+                  <button
+                    key={lv.educationLevel}
+                    type="button"
+                    onClick={() => toggleLevel(lv.educationLevel)}
+                    className={`rounded-xl border px-5 py-3 text-sm font-medium transition-colors ${
+                      active
+                        ? "border-brand-500 bg-brand-50 text-brand-700"
+                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {levelLabel(lv.educationLevel)}
+                  </button>
+                );
+              })}
             </div>
           </div>
-          {level && (
-            <div className="bg-white rounded-2xl border border-slate-100 p-6">
-              <h2 className="text-sm font-bold text-slate-800 mb-1">2. Bạn muốn dạy môn gì ở {levelLabel(level)}?</h2>
-              <p className="text-xs text-slate-500 mb-3">Cấp 2 và cấp 3 có cùng các môn. Chọn 1 hoặc 2 môn, rồi đồng ý. Bài test sẽ theo đúng cấp vừa chọn.</p>
-              {levelSubjects.length === 0 ? (
-                <p className="text-sm text-slate-500">Cấp này chưa có môn có đề.</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {levelSubjects.map((subject) => {
-                    const on = pickedIds.includes(subject.subjectId);
-                    return (
-                      <button
-                        key={subject.subjectId}
-                        type="button"
-                        onClick={() =>
-                          setPickedIds((current) => {
-                            if (current.includes(subject.subjectId)) return current.filter((id) => id !== subject.subjectId);
-                            if (current.length >= 2) return current;
-                            return [...current, subject.subjectId];
-                          })
-                        }
-                        className={`rounded-full border px-4 py-2 text-sm font-medium ${
-                          on ? "border-brand-500 bg-brand-50 text-brand-700" : "border-slate-200 text-slate-600"
-                        }`}
-                      >
-                        {subject.subjectName}
-                      </button>
-                    );
-                  })}
+          {selectedLevels.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
+              <div>
+                <h2 className="text-sm font-bold text-slate-800 mb-1">2. Chọn môn muốn dạy theo từng cấp</h2>
+                <p className="text-xs text-slate-500">
+                  Có thể chọn nhiều môn ở nhiều cấp khác nhau. Mỗi tổ hợp (Môn · Cấp) tương ứng 1 bài test chuyên môn và bạn cần đạt tất cả để được duyệt giảng dạy.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                {selectedLevels.map((lv) => {
+                  const list = subjectsForLevel(lv);
+                  return (
+                    <div key={lv} className="rounded-xl border border-slate-100 bg-slate-50/70 p-4 space-y-2.5">
+                      <p className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                        Môn dạy ở {levelLabel(lv)}
+                      </p>
+                      {list.length === 0 ? (
+                        <p className="text-sm text-slate-500">Cấp này chưa có môn có đề.</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {list.map((subject) => {
+                            const on = pickedCombos.some(
+                              (c) => c.subjectId === subject.subjectId && c.gradeLevel === lv
+                            );
+                            return (
+                              <button
+                                key={`${lv}-${subject.subjectId}`}
+                                type="button"
+                                onClick={() => toggleCombo(subject, lv)}
+                                className={`rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
+                                  on
+                                    ? "border-brand-500 bg-brand-50 text-brand-700"
+                                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                }`}
+                              >
+                                {subject.subjectName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {pickedCombos.length > 0 && (
+                <div className="rounded-xl bg-brand-50/70 border border-brand-100 px-4 py-3 text-xs text-brand-800">
+                  <span className="font-semibold">Đã chọn {pickedCombos.length} bài test: </span>
+                  {pickedCombos.map((c) => `${c.subjectName} (${levelLabel(c.gradeLevel)})`).join(", ")}
                 </div>
               )}
+
               <button
                 type="button"
-                disabled={committing || pickedIds.length < 1}
+                disabled={committing || pickedCombos.length < 1}
                 onClick={onAgree}
-                className="mt-4 h-10 px-4 rounded-lg bg-brand-600 text-white text-sm font-medium disabled:opacity-50"
+                className="h-10 px-5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium disabled:opacity-50"
               >
-                {committing ? "Đang lưu..." : "Đồng ý và làm bài test"}
+                {committing
+                  ? "Đang lưu..."
+                  : `Đồng ý và làm ${pickedCombos.length || 0} bài test`}
               </button>
             </div>
           )}
@@ -1005,17 +1060,18 @@ function WizardView({
           <div className="px-6 py-4 border-b border-slate-100">
             <h2 className="text-sm font-bold text-slate-800">Bài test chuyên môn</h2>
             <p className="text-xs text-slate-500 mt-1">
-              Môn đã chọn: {chosenSubjects.map((s) => s.subjectName).join(", ")}. Không đổi môn dạy nữa.
-              {tests.length === 2 ? " Bạn có 2 bài test chuyên môn." : " Bạn có 1 bài test chuyên môn."}
+              Tổ hợp đã chọn ({passedLockedCount}/{tests.length} bài đã đạt):{" "}
+              {tests.map((s) => `${s.subjectName} (${levelLabel(s.educationLevel)})`).join(", ")}.
+              {" "}Bạn cần đạt tất cả {tests.length} bài test chuyên môn để mở khóa giảng dạy.
             </p>
           </div>
           <div className="divide-y divide-slate-100">
-            {tests.map((subj) => {
+            {tests.map((subj, idx) => {
               const info = statusFromHistory(subj, history);
               const wait = retryLeft(info.grade?.retryAvailableAt);
               const blocked = info.status === "Không đạt" && wait > 0;
               return (
-                <div key={subj.subjectId} className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
+                <div key={`${subj.subjectId}-${subj.gradeLevel || idx}`} className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
                   <div>
                     <p className="font-semibold text-slate-900">{subj.subjectName}</p>
                     <p className="text-xs text-slate-400">

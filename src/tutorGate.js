@@ -1,5 +1,5 @@
 import { getUser, isLoggedIn } from "./auth";
-import { getTutorIdentity, getTutorTestCommon, getTutorTestHistory } from "./api/study";
+import { getTutorIdentity, getTutorTestCommon, getTutorTestHistory, getTutorWorkspace } from "./api/study";
 
 let cache = null;
 let inflight = null;
@@ -20,13 +20,18 @@ export function loadTutorGate(force = false) {
     getTutorIdentity().catch(() => null),
     getTutorTestCommon().catch(() => []),
     getTutorTestHistory().catch(() => []),
+    getTutorWorkspace().catch(() => null),
   ])
-    .then(([identity, common, history]) => {
+    .then(([identity, common, history, ws]) => {
       const identityCompleted = Boolean(identity?.identityCompleted);
       const pedagogyPassed = (common || []).some((item) => item.status === "Đạt");
-      const professionalPassed = (history || []).some(
-        (item) => item.isPassed && (item.testType === "Professional" || item.subjectId)
-      );
+      const registeredSubjects = Array.isArray(ws?.subjects) ? ws.subjects : [];
+      const professionalPassed =
+        registeredSubjects.length > 0
+          ? registeredSubjects.every((s) => Boolean(s.isVerified))
+          : (history || []).some(
+              (item) => item.isPassed && (item.testType === "Professional" || item.subjectId)
+            );
       cache = {
         ready: identityCompleted && pedagogyPassed && professionalPassed,
         identityCompleted,
@@ -59,8 +64,8 @@ export function tutorPathAllowed(pathname, ready) {
   if (!ready && SETUP_PATHS.includes(path)) return true;
   if (BASIC_PATHS.includes(path)) return true;
   if (path === "/sos" || path.startsWith("/sos/")) return true;
-  if (path === "/study-groups" || path.startsWith("/study-groups/")) return true;
   if (!ready) return false;
+  if (path === "/study-groups" || path.startsWith("/study-groups/")) return true;
   if (["/bookings", "/study-groups/bids", "/sos", "/payments", "/faq", "/about", "/contact", "/help"].includes(path)) {
     return true;
   }

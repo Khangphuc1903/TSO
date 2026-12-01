@@ -97,15 +97,15 @@ public class TutorTestService
 
     public async Task<List<TutorTestListItemDto>> ListTestsAsync(int tutorId, CancellationToken cancellationToken)
     {
-        var subjectIds = await _db.TutorSubjects
+        var tutorSubjects = await _db.TutorSubjects
             .AsNoTracking()
             .Where(ts => ts.TutorId == tutorId)
-            .Select(ts => ts.SubjectId)
-            .Distinct()
+            .Select(ts => new { ts.SubjectId, ts.GradeLevel })
             .ToListAsync(cancellationToken);
 
-        if (subjectIds.Count == 0) return new List<TutorTestListItemDto>();
+        if (tutorSubjects.Count == 0) return new List<TutorTestListItemDto>();
 
+        var subjectIds = tutorSubjects.Select(ts => ts.SubjectId).Distinct().ToList();
         var subjects = await _db.Subjects
             .AsNoTracking()
             .Where(subject => subject.IsActive && subjectIds.Contains(subject.SubjectId))
@@ -119,7 +119,19 @@ public class TutorTestService
         var names = subjects.ToDictionary(subject => subject.SubjectId, subject => subject);
         var tests = new List<TutorTestListItemDto>();
 
-        foreach (var entry in questionCounts.Where(entry => entry.GradeLevel != null && names.ContainsKey(entry.SubjectId)))
+        bool MatchesTutorSelection(int subjectId, string grade)
+        {
+            var entryBand = NormalizeComboBand(grade) ?? grade;
+            return tutorSubjects.Any(ts =>
+                ts.SubjectId == subjectId &&
+                (string.IsNullOrWhiteSpace(ts.GradeLevel) ||
+                 string.Equals(NormalizeComboBand(ts.GradeLevel) ?? ts.GradeLevel, entryBand, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        foreach (var entry in questionCounts.Where(entry =>
+            entry.GradeLevel != null &&
+            names.ContainsKey(entry.SubjectId) &&
+            MatchesTutorSelection(entry.SubjectId, entry.GradeLevel)))
         {
             var subject = names[entry.SubjectId];
             var grade = entry.GradeLevel!;
@@ -816,23 +828,45 @@ public class TutorTestService
     public async Task<(bool Success, int StatusCode, string Message)> CommitTeachingSubjectsAsync(
         int tutorId, CommitTeachingSubjectsDto? dto, CancellationToken cancellationToken)
     {
-        var ids = (dto?.SubjectIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
-        var band = dto?.GradeLevel?.Trim();
-        if (band is not ("Tiểu học" or "THCS" or "THPT"))
-            return (false, 400, "Chọn cấp 1, THCS hoặc THPT trước.");
-        if (ids.Count is < 1 or > 2)
-            return (false, 400, "Chọn 1 hoặc 2 môn bạn muốn dạy.");
+        var combos = new List<(int SubjectId, string GradeLevel)>();
 
-        var subjects = await _db.Subjects
-            .Where(s => ids.Contains(s.SubjectId) && s.IsActive)
-            .ToListAsync(cancellationToken);
-        if (subjects.Count != ids.Count)
-            return (false, 400, "Có môn học không hợp lệ.");
-        foreach (var subject in subjects)
+        if (dto?.Combinations is { Count: > 0 })
         {
-            var pool = await LoadQuestionsAsync(subject.SubjectId, band, cancellationToken);
+            foreach (var item in dto.Combinations)
+            {
+                if (item.SubjectId <= 0) continue;
+                var band = NormalizeComboBand(item.GradeLevel);
+                if (band == null)
+                    return (false, 400, "Chọn Tiểu học, THCS hoặc THPT cho từng môn học.");
+                if (!combos.Contains((item.SubjectId, band)))
+                    combos.Add((item.SubjectId, band));
+            }
+        }
+        else
+        {
+            var ids = (dto?.SubjectIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
+            var band = NormalizeComboBand(dto?.GradeLevel);
+            if (band == null)
+                return (false, 400, "Chọn Tiểu học, THCS hoặc THPT trước.");
+            foreach (var id in ids)
+                combos.Add((id, band));
+        }
+
+        if (combos.Count == 0)
+            return (false, 400, "Chọn ít nhất 1 môn học và cấp học bạn muốn dạy.");
+
+        var distinctIds = combos.Select(c => c.SubjectId).Distinct().ToList();
+        var subjects = await _db.Subjects
+            .Where(s => distinctIds.Contains(s.SubjectId) && s.IsActive)
+            .ToDictionaryAsync(s => s.SubjectId, cancellationToken);
+        if (subjects.Count != distinctIds.Count)
+            return (false, 400, "Có môn học không hợp lệ.");
+
+        foreach (var (subjectId, band) in combos)
+        {
+            var pool = await LoadQuestionsAsync(subjectId, band, cancellationToken);
             if (pool.Count == 0)
-                return (false, 409, $"Chưa có bài test {band} cho {subject.SubjectName}.");
+                return (false, 409, $"Chưa có bài test {band} cho {subjects[subjectId].SubjectName}.");
         }
 
         var profile = await _db.TutorProfiles.FirstOrDefaultAsync(t => t.TutorId == tutorId, cancellationToken);
@@ -840,23 +874,30 @@ public class TutorTestService
             return (false, 400, "Hồ sơ gia sư chưa có.");
 
         var existing = await _db.TutorSubjects.Where(ts => ts.TutorId == tutorId).ToListAsync(cancellationToken);
-        var currentIds = existing.Select(ts => ts.SubjectId).Distinct().OrderBy(id => id).ToList();
-        var wantedIds = ids.OrderBy(id => id).ToList();
+        var currentSet = existing
+            .Select(ts => $"{ts.SubjectId}:{ts.GradeLevel ?? ""}")
+            .OrderBy(k => k)
+            .ToList();
+        var wantedSet = combos
+            .Select(c => $"{c.SubjectId}:{c.GradeLevel}")
+            .OrderBy(k => k)
+            .ToList();
+
         if (profile.SubjectsLocked)
         {
-            if (!wantedIds.SequenceEqual(currentIds))
+            if (!wantedSet.SequenceEqual(currentSet))
                 return (false, 400, "Bạn đã chọn môn dạy và không sửa lại được.");
             return (true, 200, "Môn dạy đã được khóa.");
         }
 
         _db.TutorSubjects.RemoveRange(existing);
         await _db.SaveChangesAsync(cancellationToken);
-        foreach (var subject in subjects)
+        foreach (var (subjectId, band) in combos)
         {
             _db.TutorSubjects.Add(new TutorSubject
             {
                 TutorId = tutorId,
-                SubjectId = subject.SubjectId,
+                SubjectId = subjectId,
                 GradeLevel = band,
                 IsVerified = false
             });
@@ -864,8 +905,27 @@ public class TutorTestService
         profile.SubjectsLocked = true;
         profile.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
-        var names = string.Join(", ", subjects.Select(s => s.SubjectName));
-        return (true, 200, $"Đã khóa môn dạy: {names}. Mỗi môn có một bài test chuyên môn.");
+
+        var summary = string.Join(", ", combos.Select(c => $"{subjects[c.SubjectId].SubjectName} ({c.GradeLevel})"));
+        return (true, 200, $"Đã khóa {combos.Count} tổ hợp dạy: {summary}. Bạn cần vượt qua tất cả bài test tương ứng.");
+    }
+
+    private static string? NormalizeComboBand(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return null;
+        if (trimmed.Equals("Cấp 1", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Tiểu học", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Primary", StringComparison.OrdinalIgnoreCase))
+            return "Tiểu học";
+        if (trimmed.Equals("THCS", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("Secondary", StringComparison.OrdinalIgnoreCase))
+            return "THCS";
+        if (trimmed.Equals("THPT", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("High", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("HighSchool", StringComparison.OrdinalIgnoreCase))
+            return "THPT";
+        return null;
     }
 
     public async Task<(bool Success, int StatusCode, string Message)> RegisterCombinationAsync(
@@ -883,9 +943,10 @@ public class TutorTestService
         if (profile?.SubjectsLocked == true)
         {
             var allowed = await _db.TutorSubjects.AnyAsync(
-                ts => ts.TutorId == tutorId && ts.SubjectId == dto.SubjectId, cancellationToken);
+                ts => ts.TutorId == tutorId && ts.SubjectId == dto.SubjectId &&
+                      (ts.GradeLevel == null || ts.GradeLevel == normalizedGrade), cancellationToken);
             if (!allowed)
-                return (false, 403, "Môn này không nằm trong môn bạn đã chọn.");
+                return (false, 403, "Tổ hợp môn và cấp này không nằm trong danh sách bạn đã chọn.");
         }
 
         var pool = await LoadQuestionsAsync(dto.SubjectId, normalizedGrade, cancellationToken);

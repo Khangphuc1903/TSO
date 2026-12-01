@@ -143,6 +143,10 @@ export default function MyBookings() {
     return items;
   }, [items, filter, selectedDate]);
 
+  const popupTeaching = popupBooking
+    ? Number(popupBooking.tutorId) === Number(user?.userId)
+    : false;
+
   const handleConfirmRejectBooking = async () => {
     setRejectConfirmOpen(false);
     try {
@@ -305,6 +309,13 @@ export default function MyBookings() {
                 onSelectDate={(d) => setSelectedDate(d)}
                 onSelectBooking={(b) => {
                   setPopupBooking(b);
+                  setReviewSent(Boolean(b.hasReview));
+                  setReviewRating(b.reviewRating || 5);
+                  setReviewComment(b.reviewComment || "");
+                  setReviewError("");
+                  setReportContent(b.lessonReport || "");
+                  setReportHomework(b.lessonHomework || "");
+                  setReportError("");
                   setPopupOpen(true);
                   // Xác định nội dung popup tùy theo trạng thái
                   const teaching = Number(b.tutorId) === Number(user?.userId);
@@ -425,7 +436,7 @@ export default function MyBookings() {
                       <button
                         type="button"
                         onClick={async () => {
-                          const other = teaching ? popupBooking.studentId : popupBooking.tutorId;
+                          const other = popupTeaching ? popupBooking.studentId : popupBooking.tutorId;
                           const id = await openConversation(other, popupBooking.bookingId);
                           setPopupOpen(false);
                           navigate(`/messages?c=${id}`);
@@ -434,7 +445,7 @@ export default function MyBookings() {
                       >
                         <MessageCircle size={14} /> Nhắn tin
                       </button>
-                      {teaching && (
+                      {popupTeaching && (
                         <button
                           type="button"
                           onClick={() => {
@@ -595,6 +606,73 @@ export default function MyBookings() {
 
 
 
+
+            {(viewMode === "list" || selectedDate) && (
+              <div className="mt-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <CalendarClock size={18} className="text-brand-600" />
+                    {selectedDate
+                      ? `Chi tiết ${isTutor ? "ca dạy" : "buổi học"} ngày ${selectedDate} (${visible.length} buổi)`
+                      : `${isTutor ? "Danh sách ca dạy" : "Danh sách buổi học"} (${visible.length})`}
+                  </h3>
+                  {selectedDate && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDate(null)}
+                      className="text-xs font-bold text-brand-600 hover:text-brand-800"
+                    >
+                      Xem tất cả các ca trong danh sách
+                    </button>
+                  )}
+                </div>
+
+                {visible.length === 0 ? (
+                  <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center shadow-xs">
+                    <EmptyState
+                      icon={<CalendarClock size={28} className="text-slate-400" />}
+                      title={
+                        selectedDate
+                          ? `Không có ca dạy nào trong ngày ${selectedDate}`
+                          : "Chưa có buổi học nào"
+                      }
+                      description={
+                        selectedDate
+                          ? "Bấm vào ngày khác trên cuốn lịch tháng hoặc chọn 'Xem tất cả'."
+                          : isTutor
+                            ? "Khi học viên đặt lịch, đơn sẽ hiện tại đây."
+                            : "Khi bạn đặt lịch, buổi học sẽ hiện tại đây."
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="grid gap-4">
+                    {visible.map((b) => {
+                      const teaching = Number(b.tutorId) === Number(user?.userId);
+                      return (
+                        <BookingLessonCard
+                          key={b.bookingId}
+                          booking={b}
+                          counterpartName={teaching ? b.studentName : b.tutorName}
+                          canWriteReport={teaching}
+                          onSaveReport={async (payload) => {
+                            const res = await saveLessonReport(b.bookingId, payload);
+                            setInfo(res.message);
+                            await load();
+                          }}
+                          onReviewed={load}
+                          onChat={async () => {
+                            const other = teaching ? b.studentId : b.tutorId;
+                            const id = await openConversation(other, b.bookingId);
+                            navigate(`/messages?c=${id}`);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
         {cancelBookingId && (
           <CancelRefundModal

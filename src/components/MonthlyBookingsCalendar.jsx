@@ -305,7 +305,10 @@ export default function MonthlyBookingsCalendar({
                   return (
                     <div
                       key={b.bookingId}
-                      onClick={() => onSelectBooking(b)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectBooking(b);
+                      }}
                       className={`p-1 sm:p-1.5 rounded-lg border text-left shadow-xs transition-all cursor-pointer ${
                         isConfirmed
                           ? "bg-emerald-50/90 border-emerald-200 text-emerald-950 hover:border-emerald-300"

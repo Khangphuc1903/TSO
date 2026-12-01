@@ -80,13 +80,18 @@ const ROLE_LABELS = {
 
 function HoldImage({ id, side, label }) {
   const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let url = "";
     let alive = true;
+    setFailed(false);
+    setSrc("");
     adminApi.identityImage(id, side).then((blob) => {
       url = URL.createObjectURL(blob);
       if (alive) setSrc(url);
-    }).catch(() => {});
+    }).catch(() => {
+      if (alive) setFailed(true);
+    });
     return () => {
       alive = false;
       if (url) URL.revokeObjectURL(url);
@@ -95,7 +100,13 @@ function HoldImage({ id, side, label }) {
   return (
     <figure>
       <figcaption className="text-[11px] text-slate-500 mb-1">{label}</figcaption>
-      {src ? <img src={src} alt={label} className="h-56 w-full object-contain rounded-lg border bg-slate-50" /> : <div className="h-56 rounded-lg border bg-slate-50" />}
+      {src ? (
+        <img src={src} alt={label} className="h-56 w-full object-contain rounded-lg border bg-slate-50" />
+      ) : (
+        <div className="h-56 rounded-lg border bg-slate-50 flex items-center justify-center text-xs text-slate-400">
+          {failed ? "Không tải được ảnh" : "Đang tải ảnh..."}
+        </div>
+      )}
     </figure>
   );
 }

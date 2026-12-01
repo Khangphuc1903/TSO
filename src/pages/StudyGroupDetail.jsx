@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Flag, ImagePlus, MessageCircle, Send, Users } from "lucide-react";
+import { Flag, ImagePlus, LogOut, MessageCircle, Send, Users } from "lucide-react";
 import {
   getGroupFeed,
   getStudyGroup,
   joinStudyGroup,
+  leaveStudyGroup,
   moderateGroupJoin,
   publishGroupComment,
   publishGroupPost,
@@ -14,6 +15,7 @@ import {
   requestGroupJoin,
   respondJoinRequest,
 } from "../api/studyGroups";
+import ConfirmModal from "../components/ui/ConfirmModal";
 import { API_ORIGIN } from "../api/axiosClient";
 import { avatarUrl, getUser, isLoggedIn, loginPath } from "../auth";
 
@@ -170,6 +172,8 @@ export default function StudyGroupDetail() {
   const [joinNote, setJoinNote] = useState("");
   const [replyTo, setReplyTo] = useState(null);
   const [report, setReport] = useState(null);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const me = getUser();
   const mineId = String(me?.userId || "");
 
@@ -320,6 +324,18 @@ export default function StudyGroupDetail() {
             <Users size={14} /> {group.memberCount} thành viên · Chủ nhóm {group.ownerName}
             <RoleMark role={group.ownerRole} />
           </p>
+          {(group.isMember || group.isOwner) && (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => setLeaveOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+              >
+                <LogOut size={14} />
+                Thoát nhóm
+              </button>
+            </div>
+          )}
           {!group.isMember && (
             <div className="mt-4">
               {group.myStatus === "Pending" ? (
@@ -520,6 +536,28 @@ export default function StudyGroupDetail() {
           </div>
         </aside>
       </div>
+      <ConfirmModal
+        isOpen={leaveOpen}
+        onClose={() => !leaving && setLeaveOpen(false)}
+        title="Thoát khỏi nhóm học"
+        message={`Bạn có chắc muốn thoát khỏi nhóm "${group?.title || ""}"? Bạn cũng sẽ rời khỏi phòng chat của nhóm này.`}
+        confirmLabel={leaving ? "Đang thoát..." : "Thoát nhóm"}
+        cancelLabel="Hủy"
+        confirmVariant="danger"
+        onConfirm={async () => {
+          setLeaving(true);
+          setError("");
+          try {
+            await leaveStudyGroup(groupId);
+            setLeaveOpen(false);
+            navigate("/study-groups/mine");
+          } catch (err) {
+            setError(err.response?.data?.message || "Không thoát được nhóm.");
+          } finally {
+            setLeaving(false);
+          }
+        }}
+      />
     </div>
   );
 }

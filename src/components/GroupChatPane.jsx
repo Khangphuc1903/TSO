@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, Users, X } from "lucide-react";
+import { ChevronRight, LogOut, Users, X } from "lucide-react";
 import { avatarUrl, getUser, isLoggedIn, loginPath } from "../auth";
 import { createAppHub } from "../api/hub";
-import { getStudyGroup, getStudyGroupMessages, sendStudyGroupAttachment, sendStudyGroupMessage } from "../api/studyGroups";
+import { getStudyGroup, getStudyGroupMessages, leaveStudyGroup, sendStudyGroupAttachment, sendStudyGroupMessage } from "../api/studyGroups";
 import { openConversation } from "../api/study";
 import { ChatComposer, ChatMessageBody } from "./ChatMedia";
+import ConfirmModal from "./ui/ConfirmModal";
 
-export default function GroupChatPane({ groupId, title, members: membersProp = [], className = "" }) {
+export default function GroupChatPane({ groupId, title, members: membersProp = [], onLeftGroup, className = "" }) {
   const navigate = useNavigate();
   const me = getUser();
   const myId = Number(me?.userId || 0);
@@ -15,6 +16,8 @@ export default function GroupChatPane({ groupId, title, members: membersProp = [
   const [members, setMembers] = useState(membersProp);
   const [groupTitle, setGroupTitle] = useState(title || "Chat nhóm");
   const [showMembers, setShowMembers] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
   const bottomRef = useRef(null);
   const hubRef = useRef(null);
@@ -84,22 +87,33 @@ export default function GroupChatPane({ groupId, title, members: membersProp = [
   return (
     <div className={`bg-white rounded-2xl shadow-lg border border-slate-100 flex overflow-hidden relative ${className}`}>
       <div className="flex-1 flex flex-col min-w-0">
-        <button
-          type="button"
-          onClick={() => setShowMembers((v) => !v)}
-          className="px-5 py-3 border-b border-slate-100 flex items-center gap-3 text-left hover:bg-slate-50 transition-colors"
-        >
-          <span className="h-10 w-10 rounded-full bg-brand-50 text-brand-600 grid place-items-center">
-            <Users size={18} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold text-slate-900 truncate">{groupTitle}</p>
-            <p className="text-xs text-verified-600">
-              {members.length} thành viên • bấm để xem danh sách
-            </p>
-          </div>
-          <ChevronRight size={18} className={`text-slate-400 transition-transform ${showMembers ? "rotate-90" : ""}`} />
-        </button>
+        <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowMembers((v) => !v)}
+            className="flex flex-1 min-w-0 items-center gap-3 text-left hover:opacity-85 transition-opacity"
+          >
+            <span className="h-10 w-10 shrink-0 rounded-full bg-brand-50 text-brand-600 grid place-items-center">
+              <Users size={18} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-slate-900 truncate">{groupTitle}</p>
+              <p className="text-xs text-verified-600">
+                {members.length} thành viên • bấm để xem danh sách
+              </p>
+            </div>
+            <ChevronRight size={18} className={`text-slate-400 transition-transform ${showMembers ? "rotate-90" : ""}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setLeaveOpen(true)}
+            className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+            title="Thoát nhóm và phòng chat"
+          >
+            <LogOut size={13} />
+            Thoát nhóm
+          </button>
+        </div>
 
         {error && (
           <div className="mx-4 mt-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
@@ -179,6 +193,33 @@ export default function GroupChatPane({ groupId, title, members: membersProp = [
           </ul>
         </aside>
       )}
+      <ConfirmModal
+        isOpen={leaveOpen}
+        onClose={() => !leaving && setLeaveOpen(false)}
+        title="Thoát khỏi nhóm học"
+        message={`Bạn có chắc muốn thoát khỏi nhóm "${groupTitle}"? Bạn sẽ rời khỏi cả nhóm học và phòng chat này.`}
+        confirmLabel={leaving ? "Đang thoát..." : "Thoát nhóm"}
+        cancelLabel="Hủy"
+        confirmVariant="danger"
+        onConfirm={async () => {
+          setLeaving(true);
+          setError("");
+          try {
+            await leaveStudyGroup(groupId);
+            await hubRef.current?.invoke("LeaveGroupChat", Number(groupId)).catch(() => {});
+            setLeaveOpen(false);
+            if (onLeftGroup) {
+              onLeftGroup(groupId);
+            } else {
+              navigate("/study-groups/mine");
+            }
+          } catch (err) {
+            setError(err.response?.data?.message || "Không thoát được nhóm.");
+          } finally {
+            setLeaving(false);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -9,7 +9,6 @@ import {
   MapPin,
   ShieldCheck,
   ShoppingCart,
-  Tag,
   Trash2,
   User,
   Sparkles,
@@ -40,35 +39,11 @@ export default function Cart() {
   useEffect(() => {
     refreshCart();
   }, [refreshCart]);
-  const [couponCode, setCouponCode] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const [couponError, setCouponError] = useState("");
-  const [couponSuccess, setCouponSuccess] = useState("");
 
   const payableItems = cartItems.filter((item) => item.status !== "AwaitingTutor");
   const selectedItems = payableItems.filter((item) => selectedIds.includes(item.bookingId));
   const subtotal = selectedItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
-  const total = Math.max(0, subtotal - discount);
-
-  const handleApplyCoupon = (e) => {
-    e.preventDefault();
-    setCouponError("");
-    setCouponSuccess("");
-    const code = couponCode.trim().toUpperCase();
-    if (!code) return;
-
-    if (code === "TSG50K") {
-      setDiscount(50000);
-      setCouponSuccess("Áp dụng mã TSG50K thành công! Giảm 50.000 ₫.");
-    } else if (code === "TSGNEW" || code === "HOCVIENMOI") {
-      const disc = Math.round(subtotal * 0.1);
-      setDiscount(disc);
-      setCouponSuccess(`Áp dụng mã ${code} thành công! Giảm 10% (${disc.toLocaleString("vi-VN")} ₫).`);
-    } else {
-      setCouponError("Mã ưu đãi không hợp lệ hoặc đã hết lượt dùng.");
-      setDiscount(0);
-    }
-  };
+  const total = subtotal;
 
   const handleRemoveItem = (bookingId) => {
     setConfirmBookingId(bookingId);
@@ -330,36 +305,6 @@ export default function Cart() {
                   </span>
                 </h3>
 
-                {/* Form nhập Coupon */}
-                <div>
-                  <form onSubmit={handleApplyCoupon} className="flex gap-2">
-                    <div className="relative flex-1">
-                      <Tag size={16} className="absolute left-3 top-3 text-slate-400" />
-                      <input
-                        type="text"
-                        placeholder="Mã ưu đãi (TSG50K, TSGNEW)"
-                        value={couponCode}
-                        onChange={(e) => setCouponCode(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs uppercase font-medium focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 outline-none"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition"
-                    >
-                      Áp dụng
-                    </button>
-                  </form>
-                  {couponSuccess && (
-                    <p className="text-xs text-emerald-600 mt-2 flex items-center gap-1 font-medium">
-                      <CheckCircle2 size={13} /> {couponSuccess}
-                    </p>
-                  )}
-                  {couponError && (
-                    <p className="text-xs text-red-600 mt-2 font-medium">{couponError}</p>
-                  )}
-                </div>
-
                 {/* Chi tiết chi phí */}
                 <div className="space-y-3 text-sm">
                   <div className="flex justify-between text-slate-600">
@@ -368,13 +313,6 @@ export default function Cart() {
                       {subtotal.toLocaleString("vi-VN")} ₫
                     </span>
                   </div>
-
-                  {discount > 0 && (
-                    <div className="flex justify-between text-emerald-600 font-medium">
-                      <span>Ưu đãi giảm giá:</span>
-                      <span>-{discount.toLocaleString("vi-VN")} ₫</span>
-                    </div>
-                  )}
 
                   <div className="flex justify-between text-slate-600">
                     <span>Phí bảo đảm Escrow:</span>

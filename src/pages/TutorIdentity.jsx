@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CheckCircle2, IdCard, Loader2, Sparkles, X } from "lucide-react";
+import { Camera, CheckCircle2, IdCard, Loader2, Sparkles, X } from "lucide-react";
 import TutorSetupSteps from "../components/TutorSetupSteps";
 import { getUser, isLoggedIn } from "../auth";
 import { applyEkycResult, getEkycConfig, getTutorIdentity, getTutorWorkspace, submitManualIdentity } from "../api/study";
@@ -93,7 +93,8 @@ export default function TutorIdentity() {
         return;
       }
       if (data.type === "VNPT_TIMEOUT" || data.type === "VNPT_ERROR") {
-        failToManual();
+        window.clearTimeout(failTimer.current);
+        openManual(data.message || AI_OVERLOAD);
         return;
       }
       if (data.type === "VNPT_RESULT") {
@@ -119,17 +120,16 @@ export default function TutorIdentity() {
     window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
 
-  const failToManual = () => {
-    const elapsed = Date.now() - (scanStarted.current || Date.now());
-    const remain = Math.max(0, 20000 - elapsed);
-    window.clearTimeout(failTimer.current);
-    setWaitingAi(true);
-    setInfo("Đang chờ AI đọc căn cước và đối chiếu khuôn mặt...");
-    failTimer.current = window.setTimeout(() => openManual(AI_OVERLOAD), remain);
-  };
-
   const submitManual = async (e) => {
     e.preventDefault();
+    if (!manual.front) {
+      setError("Hãy chọn hoặc chụp ảnh mặt trước CCCD.");
+      return;
+    }
+    if (!manual.selfie) {
+      setError("Hãy chọn hoặc chụp ảnh khuôn mặt đối chiếu.");
+      return;
+    }
     setBusy(true);
     setError("");
     setInfo("");
@@ -172,7 +172,9 @@ export default function TutorIdentity() {
       const cfg = await getEkycConfig();
       scanStarted.current = Date.now();
       if (!cfg.configured) {
-        failToManual();
+        openManual(
+          "Máy quét VNPT eKYC chưa được cấu hình trên máy chủ. Hãy chụp trực tiếp bằng camera hoặc tải ảnh CCCD & ảnh mặt bên dưới để admin duyệt."
+        );
         return;
       }
       configRef.current = {
@@ -190,9 +192,8 @@ export default function TutorIdentity() {
       setSdkOpen(true);
       window.clearTimeout(failTimer.current);
       failTimer.current = window.setTimeout(() => openManual(AI_OVERLOAD), 20000);
-    } catch (err) {
-      scanStarted.current = scanStarted.current || Date.now();
-      failToManual();
+    } catch {
+      openManual(AI_OVERLOAD);
     } finally {
       setBusy(false);
     }
@@ -366,6 +367,10 @@ export default function TutorIdentity() {
 
 function PhotoPick({ label, hint, file, capture, onFile }) {
   const [url, setUrl] = useState("");
+  const [camOpen, setCamOpen] = useState(false);
+  const [camError, setCamError] = useState("");
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
 
   useEffect(() => {
     if (!file) {
@@ -377,25 +382,118 @@ function PhotoPick({ label, hint, file, capture, onFile }) {
     return () => URL.revokeObjectURL(next);
   }, [file]);
 
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCamOpen(false);
+  };
+
+  useEffect(() => () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+    }
+  }, []);
+
+  const startCamera = async () => {
+    setCamError("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCamError("Trình duyệt không hỗ trợ mở camera trực tiếp. Hãy chọn ảnh từ thiết bị.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: capture === "environment" ? "environment" : "user" },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCamOpen(true);
+      window.setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 30);
+    } catch {
+      setCamError("Không mở được camera. Hãy cấp quyền camera hoặc chọn ảnh từ thiết bị.");
+    }
+  };
+
+  const snapPhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const captured = new File([blob], `${capture === "environment" ? "cccd" : "selfie"}_${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        });
+        onFile(captured);
+        stopCamera();
+      },
+      "image/jpeg",
+      0.92
+    );
+  };
+
   return (
-    <label className="block text-sm">
+    <div className="block text-sm">
       <span className="font-medium text-slate-800">{label}</span>
       <span className="mt-0.5 block text-xs text-slate-500">{hint}</span>
-      <span className="mt-2 flex h-40 items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50">
-        {url ? (
+      <div className="mt-2 flex h-44 items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50">
+        {camOpen ? (
+          <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+        ) : url ? (
           <img src={url} alt="" className="h-full w-full object-contain" />
         ) : (
           <span className="px-3 text-center text-xs text-slate-400">Chưa có ảnh</span>
         )}
-      </span>
-      <input
-        required
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        capture={capture}
-        className="mt-2 block w-full text-sm"
-        onChange={(e) => onFile(e.target.files?.[0] || null)}
-      />
-    </label>
+      </div>
+      {camError && <p className="mt-1 text-xs text-red-600">{camError}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {camOpen ? (
+          <>
+            <button
+              type="button"
+              onClick={snapPhoto}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-medium text-white"
+            >
+              <Camera size={14} /> Chụp ảnh
+            </button>
+            <button
+              type="button"
+              onClick={stopCamera}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs text-slate-600"
+            >
+              Hủy
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={startCamera}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 text-xs font-medium text-brand-700 hover:bg-brand-100"
+          >
+            <Camera size={14} /> Mở camera chụp
+          </button>
+        )}
+        <input
+          required={!file}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          capture={capture}
+          className="block flex-1 min-w-[160px] text-xs"
+          onChange={(e) => {
+            stopCamera();
+            onFile(e.target.files?.[0] || null);
+          }}
+        />
+      </div>
+    </div>
   );
 }

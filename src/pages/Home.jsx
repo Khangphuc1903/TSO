@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Search,
@@ -10,17 +10,18 @@ import {
   ArrowRight,
   Star,
   BadgeCheck,
+  ChevronLeft,
   ChevronRight,
-  BookOpen,
   Globe,
   MessageCircle,
   Heart,
-  CheckCircle2,
   Play,
   Lock,
-  Siren
+  Siren,
+  Sparkles
 } from "lucide-react";
 import Footer from "../components/Footer";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 import { getUser } from "../auth";
 import Button from "../components/ui/Button";
 import { SkeletonTutorCard } from "../components/ui/Skeleton";
@@ -37,11 +38,205 @@ export default function Home() {
   const [loadingTutors, setLoadingTutors] = useState(true);
   const [homeStats, setHomeStats] = useState(null);
   const [phrase, setPhrase] = useState(0);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [sosIndex, setSosIndex] = useState(0);
+  const [groupAiIndex, setGroupAiIndex] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
   const phrases = [
     "Gia sư đã xác thực CCCD",
     "Nhóm học cùng cấp",
     "Cứu viện bài tập 15 phút",
   ];
+
+  const mainSlides = useMemo(() => {
+    const base = [
+      {
+        key: "one-on-one-home",
+        image: "/images/hero-tutor-student.jpg",
+        imgPos: "object-center",
+        alt: "Gia sư hướng dẫn học sinh học 1 kèm 1",
+        to: "/tutors",
+        badge: "1 kèm 1 tận tâm",
+        badgeTone: "bg-slate-950/65 text-amber-300 border-white/15",
+        chipTone: "bg-emerald-500/30 text-emerald-200 border-emerald-300/30",
+        pill: "Tìm gia sư",
+        title: "Kèm cặp 1-kèm-1 hiệu quả",
+        subtitle: "Gia sư xác thực CCCD · Học tại nhà hoặc online",
+      },
+      {
+        key: "one-on-one-board",
+        image: "/images/hero-teacher-board.jpg",
+        imgPos: "object-top",
+        alt: "Gia sư giảng bài tận tâm trước bảng lớp",
+        to: "/tutors",
+        badge: "Chuẩn sư phạm",
+        badgeTone: "bg-slate-950/65 text-teal-200 border-white/15",
+        chipTone: "bg-emerald-500/30 text-emerald-200 border-emerald-300/30",
+        pill: "Tìm gia sư",
+        title: "Gia sư giỏi giàu kinh nghiệm",
+        subtitle: "Vượt qua bài kiểm tra chuyên môn & sư phạm TSG",
+      },
+      {
+        key: "one-on-one-math",
+        image: "/images/hero-classroom-math.jpg",
+        imgPos: "object-top",
+        alt: "Thầy giáo và học sinh học Toán tương tác",
+        to: "/tutors",
+        badge: "Mọi cấp học",
+        badgeTone: "bg-slate-950/65 text-sky-200 border-white/15",
+        chipTone: "bg-emerald-500/30 text-emerald-200 border-emerald-300/30",
+        pill: "Tiểu học · THCS · THPT",
+        title: "Lấy lại gốc & Bứt phá điểm số",
+        subtitle: "Toán, Lý, Hóa, Tiếng Anh, Văn kèm sát lộ trình",
+      },
+      {
+        key: "one-on-one-chalk",
+        image: "/images/hero-chalkboard-tutor.webp",
+        imgPos: "object-top",
+        alt: "Cô giáo TSG hướng dẫn kiến thức chi tiết",
+        to: "/tutors",
+        badge: "Xác thực 100%",
+        badgeTone: "bg-slate-950/65 text-emerald-200 border-white/15",
+        chipTone: "bg-emerald-500/30 text-emerald-200 border-emerald-300/30",
+        pill: "Gia sư uy tín",
+        title: "Minh bạch học phí ký quỹ",
+        subtitle: "Thanh toán an toàn PayOS – hoàn tiền theo chính sách",
+      },
+    ];
+
+    const usedInOtherSlots = new Set([
+      "minh-hoang.jpg",
+      "nhat-nam.jpg",
+      "quynh-chi.jpg",
+      "ngoc-mai.webp",
+      "phuong-thao.jpg",
+      "lan-anh.jpg",
+      "gia-minh.jpg",
+      "hoang-long.jpg",
+    ]);
+
+    const extraTutors = featured
+      .filter((t) => {
+        if (!t?.photoUrl) return false;
+        const file = String(t.photoUrl).split("/").pop()?.split("?")[0]?.toLowerCase() || "";
+        return !usedInOtherSlots.has(file);
+      })
+      .slice(0, 2)
+      .map((t, idx) => ({
+        key: `tutor-${t.id || idx}`,
+        image: t.photoUrl,
+        imgPos: "object-top",
+        alt: `Gia sư ${t.name}`,
+        to: t.id ? `/tutors/${t.id}` : "/tutors",
+        badge: `${Number(t.rating || 5).toFixed(1)}★ Nổi bật`,
+        badgeTone: "bg-slate-950/70 text-amber-300 border-white/20",
+        chipTone: "bg-amber-500/30 text-amber-200 border-amber-300/35",
+        pill: "Gia sư nổi bật",
+        title: t.name,
+        subtitle: t.tags?.length ? t.tags.slice(0, 3).join(" · ") : t.university || "Gia sư đã xác thực",
+        state: { tutor: t },
+      }));
+
+    return [...base, ...extraTutors];
+  }, [featured]);
+
+  const sosSlides = useMemo(
+    () => [
+      {
+        key: "sos-online",
+        image: "/images/hero-online-student.jpg",
+        imgPos: "object-center",
+        alt: "Học sinh học trực tuyến gọi SOS giải bài tập",
+        to: "/sos",
+        chipTone: "bg-rose-500/35 text-rose-200 border-rose-300/35",
+        pill: "SOS 15 phút",
+        title: "Chụp đề, gọi SOS ngay",
+      },
+      {
+        key: "sos-notes",
+        image: "/images/hero-student-notes.jpg",
+        imgPos: "object-top",
+        alt: "Học sinh ôn tập và giải bài khó",
+        to: "/sos",
+        chipTone: "bg-rose-500/35 text-rose-200 border-rose-300/35",
+        pill: "SOS tức thì",
+        title: "Kẹt bài khó? Có gia sư trực",
+      },
+      {
+        key: "sos-board",
+        image: "/images/hero-board-student.jpg",
+        imgPos: "object-top",
+        alt: "Trao đổi nhanh lời giải bài tập",
+        to: "/sos",
+        chipTone: "bg-rose-500/35 text-rose-200 border-rose-300/35",
+        pill: "Chat & Audio 15p",
+        title: "Giải đáp trực tiếp 1-1",
+      },
+    ],
+    []
+  );
+
+  const groupAiSlides = useMemo(
+    () => [
+      {
+        key: "group-study",
+        image: "/images/hero-study-group.jpg",
+        imgPos: "object-center",
+        alt: "Nhóm học sinh học cùng gia sư mentor",
+        to: "/study-groups",
+        chipTone: "bg-teal-500/30 text-teal-200 border-teal-300/35",
+        icon: "group",
+        pill: "Nhóm cùng cấp",
+        title: "Học nhóm có Mentor",
+      },
+      {
+        key: "group-english",
+        image: "/images/hero-classroom-english.jpg",
+        imgPos: "object-top",
+        alt: "Thảo luận Tiếng Anh và bài tập nhóm cùng bạn",
+        to: "/study-groups",
+        chipTone: "bg-teal-500/30 text-teal-200 border-teal-300/35",
+        icon: "group",
+        pill: "Cộng đồng học tập",
+        title: "Hỏi bài & Chat nhóm free",
+      },
+      {
+        key: "ai-primary",
+        image: "/images/hero-primary-tutor.jpg",
+        imgPos: "object-top",
+        alt: "Chẩn đoán năng lực và lộ trình học tập AI",
+        to: "/ai-diagnosis",
+        chipTone: "bg-sky-500/30 text-sky-200 border-sky-300/35",
+        icon: "ai",
+        pill: "Chẩn đoán AI",
+        title: "Tìm lỗ hổng kiến thức",
+      },
+      {
+        key: "ai-mentor",
+        image: "/images/hero-mentor-suit.jpg",
+        imgPos: "object-top",
+        alt: "AI gợi ý gia sư phù hợp trình độ",
+        to: "/ai-diagnosis",
+        chipTone: "bg-sky-500/30 text-sky-200 border-sky-300/35",
+        icon: "ai",
+        pill: "Lộ trình AI",
+        title: "Gợi ý gia sư chuẩn gu",
+      },
+    ],
+    []
+  );
+
+  useEffect(() => {
+    if (heroPaused) return undefined;
+    const t1 = setInterval(() => setHeroIndex((i) => (i + 1) % mainSlides.length), 3800);
+    const t2 = setInterval(() => setSosIndex((i) => (i + 1) % sosSlides.length), 4400);
+    const t3 = setInterval(() => setGroupAiIndex((i) => (i + 1) % groupAiSlides.length), 5000);
+    return () => {
+      clearInterval(t1);
+      clearInterval(t2);
+      clearInterval(t3);
+    };
+  }, [heroPaused, mainSlides.length, sosSlides.length, groupAiSlides.length]);
 
   useEffect(() => {
     const timer = setInterval(() => setPhrase((p) => (p + 1) % phrases.length), 3200);
@@ -76,60 +271,202 @@ export default function Home() {
 
       {/* ═══════════════════ HERO ═══════════════════ */}
       <section className="relative overflow-hidden">
-        {/* Background */}
+        {/* Background + Animated Starfield */}
         <div className="absolute inset-0 bg-hero" />
-        <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-teal-300/10 blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-10 h-72 w-72 rounded-full bg-blue-300/10 blur-3xl pointer-events-none" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full" starCount={135} shootingStars />
+        <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-teal-300/15 blur-3xl pointer-events-none animate-drift" />
+        <div className="absolute bottom-0 left-10 h-72 w-72 rounded-full bg-sky-400/15 blur-3xl pointer-events-none animate-drift-slow" />
 
-        <div className="relative z-10 max-w-7xl mx-auto px-6 pt-16 sm:pt-20 lg:pt-24 pb-32 sm:pb-36 lg:pb-40">
-          <div className="max-w-3xl">
-            {/* Badge */}
-            <div className="flex flex-wrap items-center gap-2.5 mb-6 animate-fade-up">
-              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-white/10 text-teal-100 border border-white/20 backdrop-blur-md">
-                <span className="h-2 w-2 rounded-full bg-teal-300 animate-pulse" />
-                100% gia sư xác thực CCCD, bằng cấp và bài test
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-400/15 text-emerald-200 border border-emerald-300/25 backdrop-blur-md">
-                <ShieldCheck size={13} className="text-emerald-300" />
-                Xác thực 100%
-              </span>
+        <div className="relative z-10 max-w-7xl mx-auto px-6 pt-12 sm:pt-16 lg:pt-20 pb-28 sm:pb-32 lg:pb-36">
+          <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Left content */}
+            <div className="lg:col-span-6">
+              {/* Badge */}
+              <div className="flex flex-wrap items-center gap-2.5 mb-6 animate-fade-up">
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-white/10 text-teal-100 border border-white/20 backdrop-blur-md">
+                  <span className="h-2 w-2 rounded-full bg-teal-300 animate-pulse" />
+                  100% gia sư xác thực CCCD, bằng cấp và bài test
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-400/15 text-emerald-200 border border-emerald-300/25 backdrop-blur-md">
+                  <ShieldCheck size={13} className="text-emerald-300" />
+                  Xác thực 100%
+                </span>
+              </div>
+
+              {/* Headline */}
+              <h1 className="text-4xl sm:text-5xl lg:text-[50px] font-extrabold text-white tracking-tight leading-[1.15] animate-fade-up" style={{ animationDelay: "80ms" }}>
+                Kết nối đúng <span className="bg-gradient-to-r from-teal-200 to-emerald-200 bg-clip-text text-transparent">gia sư giỏi</span>
+                <br />
+                và nhóm học cùng cấp
+              </h1>
+              <p key={phrase} className="mt-4 text-lg sm:text-xl font-semibold text-teal-100 animate-phrase">
+                {phrases[phrase]}
+              </p>
+
+              <p className="text-sm sm:text-base lg:text-lg text-white/75 mt-4 max-w-xl leading-relaxed animate-fade-up" style={{ animationDelay: "160ms" }}>
+                Kết nối gia sư đã xác thực CCCD với học viên trên toàn quốc. Thanh toán ký quỹ PayOS – hoàn tiền theo chính sách hủy.
+              </p>
+
+              {/* Stats row */}
+              <div className="flex flex-wrap gap-8 mt-8 pt-6 border-t border-white/15 animate-fade-up" style={{ animationDelay: "240ms" }}>
+                <div>
+                  <p className="text-2xl sm:text-3xl font-black text-white">{homeStats?.tutorCount ?? "—"}</p>
+                  <p className="text-[11px] text-white/60 font-medium mt-0.5">Gia sư đang mở lớp</p>
+                </div>
+                <div>
+                  <p className="text-2xl sm:text-3xl font-black text-white">{homeStats?.studentCount ?? "—"}</p>
+                  <p className="text-[11px] text-white/60 font-medium mt-0.5">Học viên</p>
+                </div>
+                <div>
+                  <p className="text-2xl sm:text-3xl font-black text-white">
+                    {homeStats?.averageRating ? Number(homeStats.averageRating).toFixed(1) : "—"}
+                    <span className="text-lg text-amber-300">★</span>
+                  </p>
+                  <p className="text-[11px] text-white/60 font-medium mt-0.5">Đánh giá trung bình</p>
+                </div>
+                <div>
+                  <p className="text-2xl sm:text-3xl font-black text-emerald-300">{homeStats?.reviewCount ?? 0}</p>
+                  <p className="text-[11px] text-white/60 font-medium mt-0.5">Lượt đánh giá</p>
+                </div>
+              </div>
             </div>
 
-            {/* Headline */}
-            <h1 className="text-4xl sm:text-5xl lg:text-[52px] font-extrabold text-white tracking-tight leading-[1.15] animate-fade-up" style={{ animationDelay: "80ms" }}>
-              Kết nối đúng <span className="bg-gradient-to-r from-teal-200 to-emerald-200 bg-clip-text text-transparent">gia sư giỏi</span>
-              <br />
-              và nhóm học cùng cấp
-            </h1>
-            <p key={phrase} className="mt-4 text-lg sm:text-xl font-semibold text-teal-100 animate-phrase">
-              {phrases[phrase]}
-            </p>
+            {/* Right visual bento: Dynamic rotating Tutors & Features */}
+            <div
+              className="lg:col-span-6 animate-fade-up"
+              style={{ animationDelay: "180ms" }}
+              onMouseEnter={() => setHeroPaused(true)}
+              onMouseLeave={() => setHeroPaused(false)}
+            >
+              {(() => {
+                const activeSlide = mainSlides[heroIndex % mainSlides.length];
+                const sosItem = sosSlides[sosIndex % sosSlides.length];
+                const groupAiItem = groupAiSlides[groupAiIndex % groupAiSlides.length];
+                return (
+                  <div className="relative space-y-4">
+                    {/* Main Spotlight Card (Clickable, controls hidden until hover) */}
+                    <Link
+                      to={activeSlide.to}
+                      state={activeSlide.state}
+                      className="group relative block h-60 sm:h-68 rounded-3xl overflow-hidden border border-white/20 hover:border-teal-300/60 ring-1 ring-white/10 shadow-2xl shadow-slate-950/60 bg-slate-900 transition-all"
+                    >
+                      <img
+                        key={activeSlide.key}
+                        src={activeSlide.image}
+                        alt={activeSlide.alt}
+                        className={`w-full h-full object-cover ${activeSlide.imgPos || "object-center"} animate-ken-burns group-hover:scale-105 transition-transform duration-700`}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-slate-950/10" />
 
-            <p className="text-sm sm:text-base lg:text-lg text-white/70 mt-4 max-w-xl leading-relaxed animate-fade-up" style={{ animationDelay: "160ms" }}>
-              Kết nối gia sư đã xác thực CCCD với học viên trên toàn quốc. Thanh toán ký quỹ PayOS – hoàn tiền theo chính sách hủy.
-            </p>
+                      {/* Invisible by default ("tàng hình"), softly shown only on hover */}
+                      <div className="absolute top-3.5 left-4 right-4 flex items-center justify-between gap-2">
+                        <div className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity duration-300 flex items-center gap-1.5 bg-slate-950/45 backdrop-blur-md px-2 py-1 rounded-full border border-white/15">
+                          <button
+                            type="button"
+                            aria-label="Ảnh trước"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setHeroIndex((i) => (i - 1 + mainSlides.length) % mainSlides.length);
+                            }}
+                            className="text-white/80 hover:text-white cursor-pointer"
+                          >
+                            <ChevronLeft size={14} />
+                          </button>
+                          <div className="flex items-center gap-1">
+                            {mainSlides.map((s, i) => (
+                              <button
+                                key={s.key}
+                                type="button"
+                                aria-label={`Xem ${s.title}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setHeroIndex(i);
+                                }}
+                                className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                                  i === heroIndex % mainSlides.length ? "w-4 bg-teal-300" : "w-1.5 bg-white/40 hover:bg-white/70"
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            aria-label="Ảnh tiếp theo"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setHeroIndex((i) => (i + 1) % mainSlides.length);
+                            }}
+                            className="text-white/80 hover:text-white cursor-pointer"
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                        </div>
 
-            {/* Stats row */}
-            <div className="flex flex-wrap gap-8 mt-8 pt-6 border-t border-white/10 animate-fade-up" style={{ animationDelay: "240ms" }}>
-              <div>
-                <p className="text-2xl sm:text-3xl font-black text-white">{homeStats?.tutorCount ?? "—"}</p>
-                <p className="text-[11px] text-white/50 font-medium mt-0.5">Gia sư đang mở lớp</p>
-              </div>
-              <div>
-                <p className="text-2xl sm:text-3xl font-black text-white">{homeStats?.studentCount ?? "—"}</p>
-                <p className="text-[11px] text-white/50 font-medium mt-0.5">Học viên</p>
-              </div>
-              <div>
-                <p className="text-2xl sm:text-3xl font-black text-white">
-                  {homeStats?.averageRating ? Number(homeStats.averageRating).toFixed(1) : "—"}
-                  <span className="text-lg text-amber-300">★</span>
-                </p>
-                <p className="text-[11px] text-white/50 font-medium mt-0.5">Đánh giá trung bình</p>
-              </div>
-              <div>
-                <p className="text-2xl sm:text-3xl font-black text-emerald-300">{homeStats?.reviewCount ?? 0}</p>
-                <p className="text-[11px] text-white/50 font-medium mt-0.5">Lượt đánh giá</p>
-              </div>
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border backdrop-blur-md ${activeSlide.badgeTone}`}>
+                          <Star size={12} className="fill-current" />
+                          {activeSlide.badge}
+                        </span>
+                      </div>
+
+                      {/* Bottom title & CTA */}
+                      <div className="absolute bottom-3.5 left-4 right-4 flex items-end justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full border backdrop-blur-sm mb-1.5 ${activeSlide.chipTone}`}>
+                            <BadgeCheck size={11} />
+                            {activeSlide.pill}
+                          </span>
+                          <p className="text-base sm:text-lg font-extrabold text-white truncate">{activeSlide.title}</p>
+                          <p className="text-xs text-teal-100/90 truncate">{activeSlide.subtitle}</p>
+                        </div>
+                        <span className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/95 group-hover:bg-teal-300 text-slate-900 text-xs font-bold shadow-lg transition-colors">
+                          Mở ngay
+                          <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
+                        </span>
+                      </div>
+                    </Link>
+
+                    {/* Bottom duo rotating feature cards (Distinct galleries, zero duplicate images) */}
+                    <div className="grid grid-cols-2 gap-4">
+                      {[
+                        { item: sosItem, kind: "sos" },
+                        { item: groupAiItem, kind: "groupAi" },
+                      ].map(({ item, kind }) => (
+                        <Link
+                          key={kind}
+                          to={item.to}
+                          className="group relative block h-40 sm:h-44 rounded-2xl overflow-hidden border border-white/20 hover:border-teal-300/60 ring-1 ring-white/10 shadow-xl shadow-slate-950/50 bg-slate-900 transition-all"
+                        >
+                          <img
+                            key={item.key}
+                            src={item.image}
+                            alt={item.alt}
+                            className={`w-full h-full object-cover ${item.imgPos || "object-center"} animate-ken-burns group-hover:scale-105 transition-transform duration-700`}
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent" />
+                          <span className="opacity-0 group-hover:opacity-100 absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-teal-400 px-2.5 py-0.5 text-[10px] font-bold text-slate-950 shadow transition-opacity duration-300">
+                            Đi tới <ArrowRight size={10} />
+                          </span>
+                          <div className="absolute bottom-2.5 left-3 right-3">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border backdrop-blur-sm ${item.chipTone}`}>
+                              {kind === "sos" ? (
+                                <Siren size={10} />
+                              ) : item.icon === "ai" ? (
+                                <Sparkles size={10} />
+                              ) : (
+                                <Users size={10} />
+                              )}
+                              {item.pill}
+                            </span>
+                            <p className="text-xs sm:text-sm font-bold text-white mt-1 truncate">{item.title}</p>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -376,6 +713,7 @@ export default function Home() {
       {/* ═══════════════════ CTA: NHÓM HỌC ═══════════════════ */}
       <section className="max-w-7xl mx-auto px-6 pb-16">
         <div className="relative overflow-hidden rounded-3xl bg-hero p-8 sm:p-12 lg:p-16">
+          <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={65} shootingStars={false} />
           <div className="absolute -right-20 -top-20 w-72 h-72 rounded-full bg-teal-300/15 blur-3xl pointer-events-none" />
           <div className="absolute -left-20 -bottom-20 w-72 h-72 rounded-full bg-blue-400/10 blur-3xl pointer-events-none" />
 

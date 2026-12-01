@@ -67,8 +67,27 @@ public class IdentityVerificationService
     {
         var profile = await _db.TutorProfiles.Include(t => t.Tutor)
             .FirstOrDefaultAsync(t => t.TutorId == tutorId, ct);
-        if (profile?.Tutor == null)
-            return (false, 400, "Hồ sơ gia sư chưa có. Hãy lưu hồ sơ dạy học trước.", null);
+        if (profile == null)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == tutorId, ct);
+            if (user == null)
+                return (false, 400, "Không tìm thấy tài khoản gia sư.", null);
+            profile = new TutorProfile
+            {
+                TutorId = tutorId,
+                TeachingMode = "Both",
+                VerificationStatus = "Pending",
+                IsPublished = false,
+                AverageRating = 0,
+                TotalReviews = 0,
+                CreatedAt = DateTime.UtcNow,
+                Tutor = user
+            };
+            _db.TutorProfiles.Add(profile);
+            await _db.SaveChangesAsync(ct);
+        }
+        if (profile.Tutor == null)
+            return (false, 400, "Không tìm thấy tài khoản gia sư.", null);
 
         var ocr = Child(Child(result, "ocr"), "object");
         if (ocr.ValueKind != JsonValueKind.Object) ocr = Child(result, "ocr");
@@ -144,6 +163,7 @@ public class IdentityVerificationService
         else
         {
             await HoldVnptImagesAsync(doc, result, ct);
+            await NotifyAdminsPendingIdentityAsync(profile.Tutor.FullName, doc.DocumentId, ct);
             await _db.SaveChangesAsync(ct);
             message = "VNPT chưa đủ chắc để tự duyệt. Admin đối chiếu trong 24 giờ, sau đó ảnh bị xóa.";
         }
@@ -164,8 +184,27 @@ public class IdentityVerificationService
     {
         var profile = await _db.TutorProfiles.Include(t => t.Tutor)
             .FirstOrDefaultAsync(t => t.TutorId == tutorId, ct);
-        if (profile?.Tutor == null)
-            return (false, 400, "Hồ sơ gia sư chưa có. Hãy lưu hồ sơ dạy học trước.", null);
+        if (profile == null)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == tutorId, ct);
+            if (user == null)
+                return (false, 400, "Không tìm thấy tài khoản gia sư.", null);
+            profile = new TutorProfile
+            {
+                TutorId = tutorId,
+                TeachingMode = "Both",
+                VerificationStatus = "Pending",
+                IsPublished = false,
+                AverageRating = 0,
+                TotalReviews = 0,
+                CreatedAt = DateTime.UtcNow,
+                Tutor = user
+            };
+            _db.TutorProfiles.Add(profile);
+            await _db.SaveChangesAsync(ct);
+        }
+        if (profile.Tutor == null)
+            return (false, 400, "Không tìm thấy tài khoản gia sư.", null);
 
         var name = Clean(fullName, 150);
         var id = Digits(idNumber);
@@ -198,7 +237,8 @@ public class IdentityVerificationService
             Status = "Pending",
             SubmittedAt = DateTime.UtcNow
         };
-        if (doc.DocumentId == 0) _db.IdentityDocuments.Add(doc);
+        var isNewDoc = doc.DocumentId == 0;
+        if (isNewDoc) _db.IdentityDocuments.Add(doc);
         doc.Status = "Pending";
         doc.SubmittedAt = DateTime.UtcNow;
         doc.ReviewedAt = null;
@@ -208,9 +248,23 @@ public class IdentityVerificationService
         profile.VerificationStatus = "Pending";
         await _db.SaveChangesAsync(ct);
 
-        doc.IdCardFrontUrl = await SaveFileAsync(doc.DocumentId, "front", frontBytes, frontMime, ct);
-        doc.IdCardBackUrl = "";
-        var selfieName = await SaveFileAsync(doc.DocumentId, "selfie", faceBytes, faceMime, ct);
+        string selfieName;
+        try
+        {
+            doc.IdCardFrontUrl = await SaveFileAsync(doc.DocumentId, "front", frontBytes, frontMime, ct);
+            doc.IdCardBackUrl = "";
+            selfieName = await SaveFileAsync(doc.DocumentId, "selfie", faceBytes, faceMime, ct);
+        }
+        catch (Exception ex)
+        {
+            await PurgeFilesAsync(doc);
+            if (isNewDoc)
+                _db.IdentityDocuments.Remove(doc);
+            else
+                doc.Status = "Expired";
+            await _db.SaveChangesAsync(ct);
+            return (false, 502, $"Không tải được ảnh lên hệ thống lưu trữ: {ex.Message}", null);
+        }
 
         _db.OcrExtractionResults.Add(new OcrExtractionResult
         {
@@ -241,6 +295,7 @@ public class IdentityVerificationService
             Status = "EscalatedToAdmin",
             CreatedAt = DateTime.UtcNow
         });
+        await NotifyAdminsPendingIdentityAsync(profile.Tutor.FullName, doc.DocumentId, ct);
         await _db.SaveChangesAsync(ct);
 
         return (true, 200,
@@ -387,6 +442,21 @@ public class IdentityVerificationService
             await _db.SaveChangesAsync(ct);
         }
 
+        _db.Notifications.Add(new Notification
+        {
+            UserId = doc.TutorId,
+            Type = "System",
+            Title = approve ? "CCCD đã được duyệt" : "CCCD cần gửi lại",
+            Content = approve
+                ? "Admin đã duyệt xác thực CCCD của bạn. Ảnh đã được xóa khỏi hệ thống."
+                : $"Admin chưa duyệt CCCD: {doc.RejectionReason}. Vui lòng chụp lại rõ nét.",
+            RelatedEntityType = "IdentityDocument",
+            RelatedEntityId = documentId,
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync(ct);
+
         if (adminId > 0)
         {
             _db.AdminActionLogs.Add(new AdminActionLog
@@ -425,6 +495,29 @@ public class IdentityVerificationService
             await PurgeFilesAsync(doc);
         }
         await _db.SaveChangesAsync(ct);
+    }
+
+    private async Task NotifyAdminsPendingIdentityAsync(string tutorName, int documentId, CancellationToken ct)
+    {
+        var adminIds = await _db.Users.AsNoTracking()
+            .Where(u => u.Role.RoleName == "Admin" && u.Status == "Active")
+            .Select(u => u.UserId)
+            .ToListAsync(ct);
+
+        foreach (var adminId in adminIds)
+        {
+            _db.Notifications.Add(new Notification
+            {
+                UserId = adminId,
+                Type = "System",
+                Title = "Có hồ sơ CCCD mới chờ duyệt",
+                Content = $"Gia sư {tutorName} vừa gửi ảnh CCCD để đối chiếu. Ảnh tự xóa sau 24 giờ hoặc sau khi duyệt.",
+                RelatedEntityType = "IdentityDocument",
+                RelatedEntityId = documentId,
+                IsRead = false,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
     }
 
     private async Task ApproveAndPurgeAsync(IdentityDocument doc, int? adminId, CancellationToken ct)

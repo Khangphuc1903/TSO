@@ -185,8 +185,11 @@ export async function getTutorTestHistory() {
   return Array.isArray(res.data) ? res.data : [];
 }
 
-export async function commitTeachingSubjects(subjectIds, gradeLevel) {
-  const res = await axiosClient.post("/tutor/me/tests/commit-subjects", { subjectIds, gradeLevel });
+export async function commitTeachingSubjects(subjectIds, gradeLevel, combinations = null) {
+  const payload = Array.isArray(combinations) && combinations.length > 0
+    ? { combinations }
+    : { subjectIds, gradeLevel };
+  const res = await axiosClient.post("/tutor/me/tests/commit-subjects", payload);
   return res.data;
 }
 
