@@ -22,15 +22,23 @@ public class AiGeminiService
     {
         get
         {
-            var configured = _config["Gemini:ApiKey"]?.Trim();
+            var configured = NormalizeApiKey(_config["Gemini:ApiKey"]);
             if (!string.IsNullOrWhiteSpace(configured) &&
                 !configured.Contains("YOUR_GEMINI_API_KEY", StringComparison.OrdinalIgnoreCase))
             {
                 return configured;
             }
 
-            return Environment.GetEnvironmentVariable("GEMINI_API_KEY")?.Trim() ?? "";
+            return NormalizeApiKey(Environment.GetEnvironmentVariable("GEMINI_API_KEY"))
+                ?? NormalizeApiKey(Environment.GetEnvironmentVariable("Gemini__ApiKey"))
+                ?? "";
         }
+    }
+
+    private static string? NormalizeApiKey(string? raw)
+    {
+        var cleaned = raw?.Trim().Trim('"', '\'').Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
     }
 
     private string ModelName
@@ -373,8 +381,13 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT ĐỊNH DẠNG JSON HỢP LỆ (KHÔNG THÊM 
 
     private IEnumerable<string> ModelCandidates()
     {
+        var isVertexExpressKey = ApiKey.StartsWith("AQ.", StringComparison.Ordinal);
+        var defaults = isVertexExpressKey
+            ? new[] { ModelName, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash" }
+            : new[] { ModelName, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-lite-latest", "gemini-flash-latest" };
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in new[] { ModelName, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-lite-latest", "gemini-flash-latest" })
+        foreach (var name in defaults)
         {
             if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
                 yield return name;
