@@ -366,6 +366,7 @@ public class IdentityVerificationService
 
     public async Task<(bool Success, string Message)> ReviewAsync(int documentId, int adminId, bool approve, string? reason, CancellationToken ct)
     {
+        await PurgeExpiredAsync(ct);
         var doc = await _db.IdentityDocuments.Include(d => d.Tutor).ThenInclude(t => t.Tutor)
             .Include(d => d.FaceVerificationLogs)
             .FirstOrDefaultAsync(d => d.DocumentId == documentId, ct);

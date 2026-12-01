@@ -52,6 +52,19 @@ public class TutorWorkspaceService
             .Include(t => t.AvailabilitySlots)
             .FirstAsync(t => t.TutorId == tutorId, cancellationToken);
 
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var activeSlotIds = (await _db.Bookings
+            .AsNoTracking()
+            .Where(b => b.TutorId == tutorId
+                && b.SlotId != null
+                && b.ScheduledDate >= today
+                && b.Status != "Cancelled"
+                && b.Status != "Rejected")
+            .Select(b => b.SlotId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
         var dto = new TutorWorkspaceDto
         {
             TutorId = tp.TutorId,
@@ -83,10 +96,11 @@ public class TutorWorkspaceService
                 .Select(MapCert)
                 .ToList(),
             Slots = tp.AvailabilitySlots
-                .OrderBy(s => s.DayOfWeek ?? 99)
+                .Where(s => s.IsRecurring || (s.SpecificDate != null && s.SpecificDate >= today))
+                .OrderBy(s => s.DayOfWeek ?? ResolveIsoDay(s.SpecificDate) ?? 99)
                 .ThenBy(s => s.SpecificDate)
                 .ThenBy(s => s.StartTime)
-                .Select(MapSlot)
+                .Select(s => MapSlot(s, activeSlotIds.Contains(s.SlotId)))
                 .ToList()
         };
 
@@ -282,27 +296,50 @@ public class TutorWorkspaceService
     {
         await EnsureProfileAsync(tutorId, cancellationToken);
 
-        if (!TimeOnly.TryParse(dto.StartTime, out var start) || !TimeOnly.TryParse(dto.EndTime, out var end))
-            return (false, 400, "Giờ bắt đầu/kết thúc không hợp lệ.", null);
-        if (end <= start)
-            return (false, 400, "Giờ kết thúc phải sau giờ bắt đầu.", null);
+        var (ok, status, err, normalized) = await ValidateSlotInputAsync(tutorId, null, dto, cancellationToken);
+        if (!ok || normalized == null)
+            return (false, status, err, null);
 
-        if (dto.DayOfWeek is not byte day || day is < 1 or > 7)
-            return (false, 400, "Chọn thứ trong tuần (1–7, thứ Hai đến Chủ nhật).", null);
-
+        var (day, specificDate, start, end, isRecurring) = normalized.Value;
         var slot = new AvailabilitySlot
         {
             TutorId = tutorId,
             DayOfWeek = day,
-            SpecificDate = null,
+            SpecificDate = specificDate,
             StartTime = start,
             EndTime = end,
-            IsRecurring = true,
+            IsRecurring = isRecurring,
             IsBooked = false
         };
         _db.AvailabilitySlots.Add(slot);
         await _db.SaveChangesAsync(cancellationToken);
-        return (true, 201, "Đã thêm lịch trống.", MapSlot(slot));
+        return (true, 201, "Đã thêm lịch trống.", MapSlot(slot, false));
+    }
+
+    public async Task<(bool Success, int Status, string Message, AvailabilitySlotDto? Data)> UpdateSlotAsync(
+        int tutorId, int slotId, CreateAvailabilitySlotDto dto, CancellationToken cancellationToken)
+    {
+        var slot = await _db.AvailabilitySlots
+            .Include(s => s.Bookings)
+            .FirstOrDefaultAsync(s => s.SlotId == slotId && s.TutorId == tutorId, cancellationToken);
+        if (slot == null)
+            return (false, 404, "Không tìm thấy khung giờ.", null);
+
+        if (slot.Bookings.Any(b => b.Status is "Pending" or "Confirmed"))
+            return (false, 400, "Khung giờ đang có lịch học chờ/đã xác nhận, không thể sửa.", null);
+
+        var (ok, status, err, normalized) = await ValidateSlotInputAsync(tutorId, slotId, dto, cancellationToken);
+        if (!ok || normalized == null)
+            return (false, status, err, null);
+
+        var (day, specificDate, start, end, isRecurring) = normalized.Value;
+        slot.DayOfWeek = day;
+        slot.SpecificDate = specificDate;
+        slot.StartTime = start;
+        slot.EndTime = end;
+        slot.IsRecurring = isRecurring;
+        await _db.SaveChangesAsync(cancellationToken);
+        return (true, 200, "Đã cập nhật khung giờ.", MapSlot(slot, slot.IsBooked));
     }
 
     public async Task<(bool Success, int Status, string Message)> DeleteSlotAsync(
@@ -318,9 +355,61 @@ public class TutorWorkspaceService
         if (active)
             return (false, 400, "Khung giờ đang có booking, không xóa được.");
 
+        // Detach historical bookings (snapshots remain in ScheduledDate/StartTime/EndTime) before removing slot row.
+        foreach (var booking in slot.Bookings)
+            booking.SlotId = null;
+
         _db.AvailabilitySlots.Remove(slot);
         await _db.SaveChangesAsync(cancellationToken);
         return (true, 200, "Đã xóa khung giờ.");
+    }
+
+    private async Task<(bool Ok, int Status, string Message, (byte? Day, DateOnly? SpecificDate, TimeOnly Start, TimeOnly End, bool IsRecurring)? Normalized)> ValidateSlotInputAsync(
+        int tutorId, int? excludeSlotId, CreateAvailabilitySlotDto dto, CancellationToken cancellationToken)
+    {
+        if (!TimeOnly.TryParse(dto.StartTime, out var start) || !TimeOnly.TryParse(dto.EndTime, out var end))
+            return (false, 400, "Giờ bắt đầu/kết thúc không hợp lệ.", null);
+        if (end <= start)
+            return (false, 400, "Giờ kết thúc phải sau giờ bắt đầu.", null);
+
+        var isRecurring = dto.IsRecurring || !dto.SpecificDate.HasValue;
+        byte? day = dto.DayOfWeek;
+        DateOnly? specificDate = isRecurring ? null : dto.SpecificDate;
+
+        if (isRecurring)
+        {
+            if (day is not byte d || d is < 1 or > 7)
+                return (false, 400, "Chọn thứ trong tuần (1–7, thứ Hai đến Chủ nhật).", null);
+        }
+        else
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+            if (specificDate == null || specificDate < today)
+                return (false, 400, "Ngày cụ thể phải từ hôm nay trở đi.", null);
+            day = ResolveIsoDay(specificDate);
+        }
+
+        var existingSlots = await _db.AvailabilitySlots
+            .AsNoTracking()
+            .Where(s => s.TutorId == tutorId && (excludeSlotId == null || s.SlotId != excludeSlotId.Value))
+            .ToListAsync(cancellationToken);
+
+        var hasOverlap = existingSlots.Any(s =>
+        {
+            if (s.StartTime >= end || s.EndTime <= start) return false;
+            if (isRecurring && s.IsRecurring)
+                return (s.DayOfWeek == 0 ? (byte)7 : s.DayOfWeek) == day;
+            if (!isRecurring && !s.IsRecurring)
+                return s.SpecificDate == specificDate;
+            if (isRecurring && !s.IsRecurring)
+                return ResolveIsoDay(s.SpecificDate) == day;
+            return (s.DayOfWeek == 0 ? (byte)7 : s.DayOfWeek) == ResolveIsoDay(specificDate);
+        });
+
+        if (hasOverlap)
+            return (false, 409, "Khung giờ này bị trùng hoặc chồng chéo với ca dạy đã có.", null);
+
+        return (true, 200, "", (day, specificDate, start, end, isRecurring));
     }
 
     private static List<(int SubjectId, string? gradeLevel)> BuildWantedRegistrations(UpdateTutorTeachingProfileDto dto)
@@ -352,24 +441,28 @@ public class TutorWorkspaceService
         FileUrl = c.FileUrl
     };
 
-    private static AvailabilitySlotDto MapSlot(AvailabilitySlot s)
+    private static byte? ResolveIsoDay(DateOnly? date)
     {
-        byte? dayOfWeek = s.DayOfWeek;
+        if (!date.HasValue) return null;
+        var dow = (int)date.Value.DayOfWeek;
+        return (byte)(dow == 0 ? 7 : dow);
+    }
+
+    private static AvailabilitySlotDto MapSlot(AvailabilitySlot s, bool hasActiveBooking = false)
+    {
+        var dayOfWeek = s.DayOfWeek == 0 ? (byte)7 : s.DayOfWeek;
         if ((!dayOfWeek.HasValue || dayOfWeek < 1 || dayOfWeek > 7) && s.SpecificDate.HasValue)
-        {
-            var dow = (int)s.SpecificDate.Value.DayOfWeek; // 0 = Sunday, 1 = Monday
-            dayOfWeek = (byte)(dow == 0 ? 7 : dow);
-        }
+            dayOfWeek = ResolveIsoDay(s.SpecificDate);
 
         return new()
         {
             SlotId = s.SlotId,
             DayOfWeek = dayOfWeek,
-            SpecificDate = null, // Khung giờ là lịch cố định theo thứ + giờ
+            SpecificDate = s.SpecificDate,
             StartTime = s.StartTime.ToString("HH:mm"),
             EndTime = s.EndTime.ToString("HH:mm"),
-            IsRecurring = true,
-            IsBooked = s.IsBooked
+            IsRecurring = s.IsRecurring,
+            IsBooked = (!s.IsRecurring && s.IsBooked) || hasActiveBooking
         };
     }
 }

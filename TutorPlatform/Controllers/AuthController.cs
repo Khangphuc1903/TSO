@@ -135,6 +135,20 @@ namespace TutorPlatform.API.Controllers
         }
 
         [Authorize]
+        [HttpPost("avatar")]
+        [ApiExplorerSettings(IgnoreApi = true)]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(6_000_000)]
+        public async Task<IActionResult> UploadAvatar(CancellationToken cancellationToken)
+        {
+            var id = GetUserId();
+            if (id == null) return Unauthorized(new { message = "Chưa đăng nhập." });
+            var file = Request.Form.Files.GetFile("file") ?? Request.Form.Files.FirstOrDefault();
+            var (success, message, data) = await _authService.UploadAvatarAsync(id.Value, file, cancellationToken);
+            return success ? Ok(new { message, profile = data }) : BadRequest(new { message });
+        }
+
+        [Authorize]
         [HttpPost("complete-onboarding")]
         public async Task<IActionResult> CompleteOnboarding(CompleteOnboardingDto dto)
         {

@@ -301,7 +301,34 @@ namespace TutorPlatform.Services
 
             if (tp == null) return null;
 
-            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+            var nowVn = DateTime.UtcNow.AddHours(7);
+            var today = DateOnly.FromDateTime(nowVn);
+            var nowTime = TimeOnly.FromDateTime(nowVn);
+            var activeBookings = await _db.Bookings
+                .AsNoTracking()
+                .Where(b => b.TutorId == tutorId
+                    && b.ScheduledDate >= today
+                    && b.Status != "Cancelled"
+                    && b.Status != "Rejected")
+                .Select(b => new { b.SlotId, b.ScheduledDate, b.StartTime, b.EndTime })
+                .ToListAsync(cancellationToken);
+
+            static byte ToIsoDay(DateOnly d)
+            {
+                var dow = (int)d.DayOfWeek;
+                return (byte)(dow == 0 ? 7 : dow);
+            }
+
+            static byte? NormalizeDay(byte? d) => d == 0 ? (byte)7 : d;
+
+            bool HasOverlapBooking(DateOnly date, TimeOnly start, TimeOnly end) =>
+                activeBookings.Any(b => b.ScheduledDate == date && b.StartTime < end && b.EndTime > start);
+
+            var recurringSignatures = tp.AvailabilitySlots
+                .Where(s => s.IsRecurring)
+                .Select(s => (Day: NormalizeDay(s.DayOfWeek), s.StartTime, s.EndTime))
+                .ToHashSet();
+
             var reviewSummary = await _db.Reviews
                 .AsNoTracking()
                 .Where(r => r.TutorId == tutorId && !r.IsHidden)
@@ -360,19 +387,44 @@ namespace TutorPlatform.Services
                     })
                     .ToList(),
                 AvailableSlots = tp.AvailabilitySlots
-                    .Where(s => s.IsRecurring || (!s.IsBooked && s.SpecificDate != null && s.SpecificDate >= today))
-                    .OrderBy(s => s.DayOfWeek)
+                    .Where(s =>
+                    {
+                        if (s.IsRecurring) return true;
+                        if (s.IsBooked || s.SpecificDate == null) return false;
+                        if (s.SpecificDate < today) return false;
+                        if (s.SpecificDate == today && s.StartTime <= nowTime) return false;
+                        if (HasOverlapBooking(s.SpecificDate.Value, s.StartTime, s.EndTime)) return false;
+                        if (recurringSignatures.Contains((ToIsoDay(s.SpecificDate.Value), s.StartTime, s.EndTime))) return false;
+                        return true;
+                    })
+                    .OrderBy(s => NormalizeDay(s.DayOfWeek) ?? (s.SpecificDate.HasValue ? ToIsoDay(s.SpecificDate.Value) : (byte)99))
                     .ThenBy(s => s.SpecificDate)
                     .ThenBy(s => s.StartTime)
-                    .Select(s => new AvailabilitySlotDto
+                    .Select(s =>
                     {
-                        SlotId = s.SlotId,
-                        DayOfWeek = s.DayOfWeek,
-                        SpecificDate = s.SpecificDate,
-                        StartTime = s.StartTime.ToString("HH:mm"),
-                        EndTime = s.EndTime.ToString("HH:mm"),
-                        IsRecurring = s.IsRecurring,
-                        IsBooked = s.IsBooked
+                        var normDay = NormalizeDay(s.DayOfWeek);
+                        var bookedDates = s.IsRecurring
+                            ? activeBookings
+                                .Where(b => b.SlotId == s.SlotId ||
+                                    ((normDay == null || ToIsoDay(b.ScheduledDate) == normDay)
+                                        && b.StartTime < s.EndTime && b.EndTime > s.StartTime))
+                                .Select(b => b.ScheduledDate.ToString("yyyy-MM-dd"))
+                                .Distinct()
+                                .OrderBy(d => d)
+                                .ToList()
+                            : new List<string>();
+
+                        return new AvailabilitySlotDto
+                        {
+                            SlotId = s.SlotId,
+                            DayOfWeek = normDay,
+                            SpecificDate = s.SpecificDate,
+                            StartTime = s.StartTime.ToString("HH:mm"),
+                            EndTime = s.EndTime.ToString("HH:mm"),
+                            IsRecurring = s.IsRecurring,
+                            IsBooked = s.IsBooked,
+                            BookedDates = bookedDates
+                        };
                     })
                     .ToList()
             };

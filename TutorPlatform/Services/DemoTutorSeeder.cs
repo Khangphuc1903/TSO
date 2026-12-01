@@ -354,7 +354,7 @@ public static class DemoTutorSeeder
             }
         }
 
-        if (!await db.AvailabilitySlots.AnyAsync(s => s.TutorId == tutorId && s.IsRecurring))
+        if (!await db.AvailabilitySlots.AnyAsync(s => s.TutorId == tutorId))
         {
             foreach (var slot in item.Slots)
             {
@@ -369,31 +369,6 @@ public static class DemoTutorSeeder
                     IsBooked = false
                 });
             }
-        }
-
-        var openDates = new (int Offset, TimeOnly Start, TimeOnly End)[]
-        {
-            (1, new TimeOnly(18, 0), new TimeOnly(20, 0)),
-            (2, new TimeOnly(19, 0), new TimeOnly(21, 0)),
-            (3, new TimeOnly(9, 0), new TimeOnly(11, 0)),
-            (4, new TimeOnly(14, 0), new TimeOnly(16, 0))
-        };
-        foreach (var open in openDates)
-        {
-            var date = DateOnly.FromDateTime(DateTime.Today.AddDays(open.Offset));
-            var exists = await db.AvailabilitySlots.AnyAsync(s =>
-                s.TutorId == tutorId && !s.IsRecurring && s.SpecificDate == date && s.StartTime == open.Start);
-            if (exists) continue;
-            db.AvailabilitySlots.Add(new AvailabilitySlot
-            {
-                TutorId = tutorId,
-                DayOfWeek = null,
-                SpecificDate = date,
-                StartTime = open.Start,
-                EndTime = open.End,
-                IsRecurring = false,
-                IsBooked = false
-            });
         }
 
         await db.SaveChangesAsync();

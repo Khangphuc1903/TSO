@@ -10,19 +10,32 @@ namespace TutorPlatform.API.Services
 {
     public class AuthService
     {
+        private static readonly HashSet<string> AllowedAvatarExt = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".jpg", ".jpeg", ".png", ".webp"
+        };
+
         private readonly TutorPlatformDbContext _db;
         private readonly JwtHelper _jwt;
         private readonly EmailService _email;
         private readonly IConfiguration _config;
         private readonly IHttpClientFactory _http;
+        private readonly CloudinaryStorageService _storage;
 
-        public AuthService(TutorPlatformDbContext db, JwtHelper jwt, EmailService email, IConfiguration config, IHttpClientFactory http)
+        public AuthService(
+            TutorPlatformDbContext db,
+            JwtHelper jwt,
+            EmailService email,
+            IConfiguration config,
+            IHttpClientFactory http,
+            CloudinaryStorageService storage)
         {
             _db = db;
             _jwt = jwt;
             _email = email;
             _config = config;
             _http = http;
+            _storage = storage;
         }
 
         public async Task<(bool Success, string Message)> RegisterAsync(RegisterDto dto)
@@ -234,6 +247,36 @@ namespace TutorPlatform.API.Services
             user.UpdatedAt = DateTime.Now;
             await _db.SaveChangesAsync();
             return (true, "Đã cập nhật thông tin.", MapProfile(user));
+        }
+
+        public async Task<(bool Success, string Message, UserProfileDto? Data)> UploadAvatarAsync(
+            int userId, IFormFile? file, CancellationToken cancellationToken = default)
+        {
+            if (file == null || file.Length == 0)
+                return (false, "Chọn ảnh đại diện.", null);
+            if (file.Length > 5 * 1024 * 1024)
+                return (false, "Ảnh đại diện tối đa 5MB.", null);
+
+            var ext = Path.GetExtension(file.FileName);
+            if (!AllowedAvatarExt.Contains(ext))
+                return (false, "Chỉ nhận ảnh JPG, PNG hoặc WEBP.", null);
+
+            var user = await _db.Users.Include(u => u.Role).FirstOrDefaultAsync(u => u.UserId == userId, cancellationToken);
+            if (user == null)
+                return (false, "Không tìm thấy tài khoản.", null);
+
+            var previousUrl = user.AvatarUrl;
+            var safeName = $"{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
+            var uploadedUrl = await _storage.UploadFormFileAsync(file, $"avatars/{userId}", safeName, cancellationToken);
+            if (uploadedUrl.Length > 500)
+                return (false, "Đường dẫn ảnh quá dài.", null);
+
+            user.AvatarUrl = uploadedUrl;
+            user.UpdatedAt = DateTime.Now;
+            await _db.SaveChangesAsync(cancellationToken);
+            _storage.TryDeleteLocalIfRelative(previousUrl);
+
+            return (true, "Đã cập nhật ảnh đại diện.", MapProfile(user));
         }
 
         public async Task<(bool Success, string Message)> ChangePasswordAsync(int userId, ChangePasswordDto dto)

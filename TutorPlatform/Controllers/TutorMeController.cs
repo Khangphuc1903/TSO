@@ -101,6 +101,16 @@ public class TutorMeController : ControllerBase
             : StatusCode(result.Status, new { message = result.Message });
     }
 
+    [HttpPut("slots/{slotId:int}")]
+    public async Task<IActionResult> UpdateSlot(int slotId, [FromBody] CreateAvailabilitySlotDto dto, CancellationToken cancellationToken)
+    {
+        if (UserId is not int id) return Unauthorized();
+        var result = await _workspace.UpdateSlotAsync(id, slotId, dto, cancellationToken);
+        return result.Success
+            ? Ok(new { message = result.Message, slot = result.Data })
+            : StatusCode(result.Status, new { message = result.Message });
+    }
+
     [HttpDelete("slots/{slotId:int}")]
     public async Task<IActionResult> DeleteSlot(int slotId, CancellationToken cancellationToken)
     {

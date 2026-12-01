@@ -451,6 +451,7 @@ public class AdminController : ControllerBase
     [HttpGet("metrics")]
     public async Task<IActionResult> GetMetrics(CancellationToken cancellationToken)
     {
+        await _identity.PurgeExpiredAsync(cancellationToken);
         var totalUsers = await _db.Users.CountAsync(cancellationToken);
         var totalTutors = await _db.Users.CountAsync(u => u.Role.RoleName == "Tutor", cancellationToken);
         var totalStudents = await _db.Users.CountAsync(u => u.Role.RoleName == "Student", cancellationToken);

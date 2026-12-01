@@ -57,14 +57,21 @@ public class BookingService
             return (false, StatusCodes.Status400BadRequest, "Vui lòng chọn ngày học cho khung giờ lặp lại.", null);
         }
 
-        if (scheduledDate < DateOnly.FromDateTime(DateTime.Today))
+        var nowVn = DateTime.UtcNow.AddHours(7);
+        var today = DateOnly.FromDateTime(nowVn);
+        var nowTime = TimeOnly.FromDateTime(nowVn);
+        if (scheduledDate < today)
             return (false, StatusCodes.Status400BadRequest, "Không thể đặt lịch trong quá khứ.", null);
+        if (scheduledDate == today && slot.StartTime <= nowTime)
+            return (false, StatusCodes.Status400BadRequest, "Khung giờ hôm nay đã qua.", null);
 
         var overlap = await _db.Bookings.AnyAsync(b =>
-            b.SlotId == slot.SlotId &&
+            b.TutorId == dto.TutorId &&
             b.ScheduledDate == scheduledDate &&
             b.Status != "Cancelled" &&
-            b.Status != "Rejected", cancellationToken);
+            b.Status != "Rejected" &&
+            b.StartTime < slot.EndTime &&
+            b.EndTime > slot.StartTime, cancellationToken);
 
         if (overlap)
             return (false, StatusCodes.Status409Conflict, "Khung giờ ngày này đã có người đặt.", null);
@@ -463,9 +470,8 @@ public class BookingService
 
     private static bool MatchesDay(byte slotDay, DateOnly date)
     {
-        var sundayZero = (int)date.DayOfWeek;
-        var mondayOne = sundayZero == 0 ? 7 : sundayZero;
-        var sundayOne = sundayZero + 1;
-        return slotDay == sundayZero || slotDay == mondayOne || slotDay == sundayOne;
+        var isoDay = date.DayOfWeek == DayOfWeek.Sunday ? (byte)7 : (byte)date.DayOfWeek;
+        var normalizedSlotDay = slotDay == 0 ? (byte)7 : slotDay;
+        return normalizedSlotDay == isoDay;
     }
 }

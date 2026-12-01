@@ -33,6 +33,7 @@ public class AvailabilitySlotDto
     public string EndTime { get; set; } = null!;
     public bool IsRecurring { get; set; }
     public bool IsBooked { get; set; }
+    public List<string> BookedDates { get; set; } = new();
 }
 
 public class TutorDetailDto

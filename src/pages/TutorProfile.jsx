@@ -44,15 +44,26 @@ const DAY_LABELS = {
 
 function formatDay(slot) {
   if (slot.specificDate) {
+    const parts = String(slot.specificDate).split("-");
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
     return new Date(slot.specificDate).toLocaleDateString("vi-VN");
   }
   if (slot.dayOfWeek == null) return "Lịch linh hoạt";
   return `${DAY_LABELS[slot.dayOfWeek] || `Thứ ${slot.dayOfWeek}`}${slot.isRecurring ? " (hàng tuần)" : ""}`;
 }
 
+function localTodayStr() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export function getUpcomingDatesForSlot(slot, count = 4) {
   if (!slot || !slot.isRecurring || slot.dayOfWeek == null) return [];
   const targetDay = slot.dayOfWeek === 7 ? 0 : Number(slot.dayOfWeek);
+  const bookedSet = new Set(Array.isArray(slot.bookedDates) ? slot.bookedDates : []);
   const results = [];
   const today = new Date();
   const currentDay = today.getDay();
@@ -76,10 +87,12 @@ export function getUpcomingDatesForSlot(slot, count = 4) {
     const yyyy = d.getFullYear();
     const mm = String(d.getMonth() + 1).padStart(2, "0");
     const dd = String(d.getDate()).padStart(2, "0");
+    const dateStr = `${yyyy}-${mm}-${dd}`;
     results.push({
-      dateStr: `${yyyy}-${mm}-${dd}`,
+      dateStr,
       displayStr: `${dd}/${mm}/${yyyy}`,
       dayLabel: DAY_LABELS[targetDay] || `Thứ ${targetDay}`,
+      isBooked: bookedSet.has(dateStr),
     });
   }
   return results;
@@ -252,21 +265,35 @@ export default function TutorProfile() {
     [selectedSlot]
   );
 
+  const firstOpenDateStr = useMemo(
+    () => upcomingDates.find((u) => !u.isBooked)?.dateStr || "",
+    [upcomingDates]
+  );
+
+  const selectedDateIsBooked = useMemo(() => {
+    if (!selectedSlot?.isRecurring || !scheduledDate) return false;
+    return Array.isArray(selectedSlot.bookedDates) && selectedSlot.bookedDates.includes(scheduledDate);
+  }, [selectedSlot, scheduledDate]);
+
   const handleSelectSlot = (slot) => {
     setSelectedSlot(slot);
     setBookingError("");
     setBookingOk("");
     if (slot.specificDate) {
-      const d = new Date(slot.specificDate);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const dd = String(d.getDate()).padStart(2, "0");
-      setScheduledDate(`${yyyy}-${mm}-${dd}`);
-    } else if (slot.isRecurring && slot.dayOfWeek != null) {
-      const list = getUpcomingDatesForSlot(slot, 1);
-      if (list.length > 0) {
-        setScheduledDate(list[0].dateStr);
+      const parts = String(slot.specificDate).split("-");
+      if (parts.length === 3) {
+        setScheduledDate(`${parts[0]}-${parts[1]}-${parts[2].slice(0, 2)}`);
+      } else {
+        const d = new Date(slot.specificDate);
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const dd = String(d.getDate()).padStart(2, "0");
+        setScheduledDate(`${yyyy}-${mm}-${dd}`);
       }
+    } else if (slot.isRecurring && slot.dayOfWeek != null) {
+      const list = getUpcomingDatesForSlot(slot, 6);
+      const firstOpen = list.find((item) => !item.isBooked) || list[0];
+      setScheduledDate(firstOpen ? firstOpen.dateStr : "");
     }
   };
 
@@ -301,6 +328,11 @@ export default function TutorProfile() {
           setBookingError(
             `Ngày đã chọn (${dateValidation.actualDayLabel}) không khớp với lịch (${dateValidation.expectedDayLabel}) của khung giờ này. Vui lòng chọn một ngày ${dateValidation.expectedDayLabel}.`
           );
+          setBookingLoading(false);
+          return;
+        }
+        if (selectedDateIsBooked) {
+          setBookingError("Khung giờ ngày này đã có người đặt. Vui lòng chọn ngày khác.");
           setBookingLoading(false);
           return;
         }
@@ -651,14 +683,14 @@ export default function TutorProfile() {
                             Ngày học
                             <input
                               type="date"
-                              min={new Date().toISOString().split("T")[0]}
+                              min={localTodayStr()}
                               value={scheduledDate}
                               onChange={(e) => {
                                 setScheduledDate(e.target.value);
                                 setBookingError("");
                               }}
                               className={`mt-1 w-full rounded-lg border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 ${
-                                !dateValidation.valid
+                                !dateValidation.valid || selectedDateIsBooked
                                   ? "border-amber-400 bg-amber-50/40 focus:ring-amber-400/40 text-amber-950 font-medium"
                                   : "border-slate-200 focus:ring-brand-500/40 focus:border-brand-500"
                               }`}
@@ -673,29 +705,50 @@ export default function TutorProfile() {
                                 <span>Gợi ý các ngày {upcomingDates[0].dayLabel} gần nhất:</span>
                               </p>
                               <div className="flex flex-wrap gap-1.5">
-                                {upcomingDates.map((item, idx) => (
+                                {upcomingDates.map((item) => (
                                   <button
                                     key={item.dateStr}
                                     type="button"
+                                    disabled={item.isBooked}
                                     onClick={() => {
                                       setScheduledDate(item.dateStr);
                                       setBookingError("");
                                     }}
                                     className={`px-2.5 py-1 text-xs rounded-lg border transition font-medium ${
-                                      scheduledDate === item.dateStr
+                                      item.isBooked
+                                        ? "bg-slate-100 text-slate-400 border-slate-200 line-through cursor-not-allowed"
+                                        : scheduledDate === item.dateStr
                                         ? "bg-brand-600 text-white border-brand-600 shadow-sm"
                                         : "bg-slate-50 text-slate-700 border-slate-200 hover:border-brand-400 hover:bg-white"
                                     }`}
                                   >
                                     {item.displayStr}
-                                    {idx === 0 && <span className="ml-1 text-[10px] opacity-80">(Gần nhất)</span>}
+                                    {item.isBooked ? (
+                                      <span className="ml-1 text-[10px]">(Đã đặt)</span>
+                                    ) : (
+                                      item.dateStr === firstOpenDateStr && (
+                                        <span className="ml-1 text-[10px] opacity-80">(Gần nhất)</span>
+                                      )
+                                    )}
                                   </button>
                                 ))}
                               </div>
                             </div>
                           )}
 
-                          {/* Cảnh báo ngày không khớp thứ */}
+                          {/* Cảnh báo ngày không khớp thứ hoặc đã có người đặt */}
+                          {selectedDateIsBooked && (
+                            <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start gap-2">
+                              <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                              <div>
+                                <p className="font-semibold text-red-900">Ngày này đã có người đặt!</p>
+                                <p className="mt-0.5 text-red-700 leading-relaxed">
+                                  Vui lòng chọn một ngày trống khác ở trên.
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
                           {!dateValidation.valid && scheduledDate && (
                             <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
                               <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
@@ -744,7 +797,7 @@ export default function TutorProfile() {
                         <button
                           type="button"
                           onClick={(e) => handleBook(e, true)}
-                          disabled={bookingLoading || slots.length === 0 || !dateValidation.valid}
+                          disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked}
                           className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
                         >
                           {bookingLoading ? (
@@ -759,7 +812,7 @@ export default function TutorProfile() {
                         <button
                           type="button"
                           onClick={(e) => handleBook(e, false)}
-                          disabled={bookingLoading || slots.length === 0 || !dateValidation.valid}
+                          disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked}
                           className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
                         >
                           <ShoppingCart size={16} />

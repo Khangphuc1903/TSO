@@ -138,6 +138,16 @@ export default function WeeklyScheduleManager({
       return;
     }
 
+    const dayList = slotsByDay[Number(formState.dayOfWeek)] || [];
+    const overlapsExisting = dayList.some((s) => {
+      if (modalMode === "edit" && s.slotId === editingSlot?.slotId) return false;
+      return (s.startTime || "") < formState.endTime && (s.endTime || "") > formState.startTime;
+    });
+    if (overlapsExisting) {
+      setModalError("Khung giờ này bị trùng hoặc chồng chéo với ca dạy đã có trong thứ này.");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       if (modalMode === "add") {
@@ -291,9 +301,14 @@ export default function WeeklyScheduleManager({
                             )}
                           </div>
 
-                          {/* Thời lượng */}
-                          <div className="text-[10px] text-slate-400 mt-0.5 font-medium">
-                            {calculateDuration(slot.startTime, slot.endTime)}
+                          {/* Thời lượng & loại lịch */}
+                          <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400 mt-0.5 font-medium">
+                            <span>{calculateDuration(slot.startTime, slot.endTime)}</span>
+                            {!slot.isRecurring && slot.specificDate ? (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                                {String(slot.specificDate).split("-").reverse().slice(0, 2).join("/")}
+                              </span>
+                            ) : null}
                           </div>
 
                           {/* Các nút sửa / xóa ca */}
@@ -301,9 +316,10 @@ export default function WeeklyScheduleManager({
                             <div className="flex items-center justify-end gap-1 mt-2 pt-1.5 border-t border-slate-100">
                               <button
                                 type="button"
+                                disabled={slot.isBooked}
                                 onClick={() => handleOpenEdit(slot)}
-                                className="px-2 py-0.5 rounded-lg text-[10px] font-semibold text-slate-600 hover:text-brand-700 hover:bg-brand-50 flex items-center gap-1 transition-colors"
-                                title="Chỉnh sửa giờ ca này"
+                                className="px-2 py-0.5 rounded-lg text-[10px] font-semibold text-slate-600 hover:text-brand-700 hover:bg-brand-50 disabled:opacity-30 flex items-center gap-1 transition-colors"
+                                title={slot.isBooked ? "Ca đang có booking, không thể sửa" : "Chỉnh sửa giờ ca này"}
                               >
                                 <Pencil size={11} />
                                 Sửa

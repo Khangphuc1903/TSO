@@ -33,9 +33,14 @@ lerna-debug.log*
 Thumbs.db
 
 # Uploaded test and user files
+TutorPlatform/wwwroot/uploads/certs/*
+!TutorPlatform/wwwroot/uploads/certs/.gitkeep
 TutorPlatform/wwwroot/uploads/diagnoses/*
 !TutorPlatform/wwwroot/uploads/diagnoses/.gitkeep
+TutorPlatform/wwwroot/uploads/group-feed/*
+TutorPlatform/wwwroot/uploads/qr/*
 TutorPlatform/wwwroot/uploads/reports/*
 !TutorPlatform/wwwroot/uploads/reports/.gitkeep
+TutorPlatform/wwwroot/uploads/sos/*
 test_homework.png
 *appsettings.Local.json
