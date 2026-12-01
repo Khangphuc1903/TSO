@@ -49,7 +49,12 @@ public class GroupChatService
             .Select(m => m.GroupId)
             .ToListAsync(cancellationToken);
 
-        var ids = groupIds.Concat(mentorGroupIds).Distinct().ToList();
+        var ownedGroupIds = await _db.StudyGroups
+            .Where(g => g.CreatedByUserId == userId)
+            .Select(g => g.GroupId)
+            .ToListAsync(cancellationToken);
+
+        var ids = groupIds.Concat(mentorGroupIds).Concat(ownedGroupIds).Distinct().ToList();
         if (ids.Count == 0) return new List<GroupChatListItemDto>();
 
         var groups = await _db.StudyGroups

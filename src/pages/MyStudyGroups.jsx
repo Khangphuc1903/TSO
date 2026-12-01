@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Flag, ImagePlus, Search, Send } from "lucide-react";
-import { getGroupFeed, getMyStudyDesk, listMyGroupFeed, moderateGroupJoin, publishGroupComment, publishGroupPost, reportGroupComment, reportGroupPost, respondJoinRequest, reviewGroupPost } from "../api/studyGroups";
+import { Flag, ImagePlus, LogOut, Search, Send } from "lucide-react";
+import { getGroupFeed, getMyStudyDesk, leaveStudyGroup, listMyGroupFeed, moderateGroupJoin, publishGroupComment, publishGroupPost, reportGroupComment, reportGroupPost, respondJoinRequest, reviewGroupPost } from "../api/studyGroups";
+import ConfirmModal from "../components/ui/ConfirmModal";
 import { avatarUrl, getUser, isLoggedIn, loginPath } from "../auth";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref } from "../utils/format";
@@ -36,6 +37,8 @@ export default function MyStudyGroups() {
   const [files, setFiles] = useState([]);
   const [posting, setPosting] = useState(false);
   const [openApprove, setOpenApprove] = useState("");
+  const [leaveTarget, setLeaveTarget] = useState(null);
+  const [leaving, setLeaving] = useState(false);
   const [params] = useSearchParams();
   const mineId = String(me?.userId || "");
 
@@ -79,7 +82,6 @@ export default function MyStudyGroups() {
     if (!id) return;
     setOpenApprove(id);
     setGroupId(id);
-    setFilter("group");
   }, [params]);
 
   const tutor = (me?.role || "").toLowerCase() === "tutor";
@@ -116,16 +118,45 @@ export default function MyStudyGroups() {
     }
   };
 
+  const selectedGroup = useMemo(
+    () => groups.find((group) => String(group.groupId) === groupId) || null,
+    [groups, groupId]
+  );
+
+  const selectGroup = (group) => {
+    const nextId = String(group.groupId);
+    setGroupId(nextId);
+    setOpenApprove(group.isOwner ? nextId : "");
+  };
+
+  const confirmLeaveGroup = async () => {
+    if (!leaveTarget) return;
+    setLeaving(true);
+    setError("");
+    try {
+      const data = await leaveStudyGroup(leaveTarget.groupId);
+      setNote(data?.message || "Đã thoát khỏi nhóm và phòng chat nhóm.");
+      setLeaveTarget(null);
+      setGroupId("");
+      setOpenApprove("");
+      load();
+    } catch (err) {
+      setError(err.response?.data?.message || "Không thoát được nhóm.");
+    } finally {
+      setLeaving(false);
+    }
+  };
+
   const visible = useMemo(() => items.filter((item) => {
     const post = item.post || {};
-    if (groupId && filter === "group" && String(item.groupId) !== groupId) return false;
+    if (groups.length > 0 && (!groupId || String(item.groupId) !== groupId)) return false;
     if (filter === "tutor") {
       const comments = post.comments || [];
       const answered = comments.some((comment) => comment.author?.role === "Gia sư" || (comment.replies || []).some((reply) => reply.author?.role === "Gia sư"));
       if (!answered) return false;
     }
     return true;
-  }), [items, filter, groupId]);
+  }), [items, filter, groupId, groups.length]);
 
   const sendPost = async () => {
     if (!groupId) {
@@ -170,7 +201,7 @@ export default function MyStudyGroups() {
               <span className="font-semibold text-slate-900">Nhóm của tôi</span>
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Nhóm của tôi</h1>
-            <p className="mt-0.5 text-sm text-slate-500">Bài đã được gia sư duyệt từ các nhóm bạn tham gia.</p>
+            <p className="mt-0.5 text-sm text-slate-500">Chọn nhóm bạn đã tham gia để xem bảng tin riêng của nhóm đó.</p>
           </div>
           <Link to="/study-groups" className="inline-flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100">
             <Search size={16} />
@@ -183,6 +214,57 @@ export default function MyStudyGroups() {
         <div className="space-y-5 lg:col-span-8">
           {(error || note) && (
             <p className={`rounded-xl px-3 py-2 text-sm ${error ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-700"}`}>{error || note}</p>
+          )}
+
+          {groups.length > 0 && (
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Chọn nhóm để xem bảng tin ({groups.length} nhóm)
+                </p>
+                {selectedGroup && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Link to={`/study-groups/${selectedGroup.groupId}`} className="text-xs font-semibold text-brand-700 hover:underline">
+                      Mở trang nhóm {selectedGroup.title} →
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setLeaveTarget(selectedGroup)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                    >
+                      <LogOut size={12} />
+                      Thoát nhóm
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {groups.map((group) => {
+                  const active = String(group.groupId) === groupId;
+                  return (
+                    <button
+                      key={group.groupId}
+                      type="button"
+                      onClick={() => selectGroup(group)}
+                      className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                        active
+                          ? "border-brand-600 bg-brand-600 text-white shadow-sm"
+                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-brand-300 hover:bg-brand-50/60"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-bold ${
+                          active ? "bg-white/20 text-white" : "bg-[#0B2241] text-white"
+                        }`}
+                      >
+                        {mark(group.title)}
+                      </span>
+                      <span>{group.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {tutor && approveGroups.map((group) => {
@@ -239,7 +321,15 @@ export default function MyStudyGroups() {
                   <span className="text-xs font-semibold text-slate-600">
                     {tutor ? "Đăng thông báo hoặc bài mẫu cho nhóm của bạn." : "Đăng bài hỏi. Gia sư duyệt rồi bài mới hiện trên nhóm."}
                   </span>
-                  <select value={groupId} onChange={(e) => setGroupId(e.target.value)} className="rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-semibold text-brand-700 outline-none">
+                  <select
+                    value={groupId}
+                    onChange={(e) => {
+                      const picked = groups.find((g) => String(g.groupId) === e.target.value);
+                      if (picked) selectGroup(picked);
+                      else setGroupId(e.target.value);
+                    }}
+                    className="rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-semibold text-brand-700 outline-none"
+                  >
                     {groups.length === 0 && <option value="">Chưa có nhóm</option>}
                     {groups.map((group) => (
                       <option key={group.groupId} value={group.groupId}>Nhóm: {group.title}</option>
@@ -392,16 +482,12 @@ export default function MyStudyGroups() {
                 <div
                   key={group.groupId}
                   className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${
-                    filter === "group" && String(group.groupId) === groupId ? "border-brand-200 bg-brand-50" : "border-slate-100 hover:bg-slate-50"
+                    String(group.groupId) === groupId ? "border-brand-200 bg-brand-50" : "border-slate-100 hover:bg-slate-50"
                   }`}
                 >
                   <button
                     type="button"
-                    onClick={() => {
-                      setGroupId(String(group.groupId));
-                      setFilter("group");
-                      setOpenApprove(group.isOwner ? String(group.groupId) : "");
-                    }}
+                    onClick={() => selectGroup(group)}
                     className="flex min-w-0 flex-1 items-center gap-3 text-left"
                   >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0B2241] text-xs font-bold text-white">{mark(group.title)}</span>
@@ -449,6 +535,16 @@ export default function MyStudyGroups() {
           </div>
         </aside>
       </section>
+      <ConfirmModal
+        isOpen={Boolean(leaveTarget)}
+        onClose={() => !leaving && setLeaveTarget(null)}
+        title="Thoát khỏi nhóm học"
+        message={`Bạn có chắc muốn thoát khỏi nhóm "${leaveTarget?.title || ""}"? Bạn cũng sẽ rời khỏi phòng chat của nhóm này.`}
+        confirmLabel={leaving ? "Đang thoát..." : "Thoát nhóm"}
+        cancelLabel="Hủy"
+        onConfirm={confirmLeaveGroup}
+        confirmVariant="danger"
+      />
     </div>
   );
 }

@@ -212,7 +212,7 @@ export default function FindTutors() {
                 {subjects.map((s) => (
                   <option key={s.subjectId} value={s.subjectId}>
                     {s.subjectName}
-                    {s.educationLevel ? ` (${s.educationLevel === "Primary" ? "Cấp 1" : s.educationLevel === "Secondary" ? "THCS" : s.educationLevel === "HighSchool" ? "THPT" : s.educationLevel})` : ""}
+                    {s.educationLevel ? ` (${s.educationLevel === "Primary" ? "Tiểu học" : s.educationLevel === "Secondary" ? "THCS" : s.educationLevel === "HighSchool" ? "THPT" : s.educationLevel})` : ""}
                   </option>
                 ))}
               </select>
@@ -226,7 +226,7 @@ export default function FindTutors() {
                 className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 bg-white"
               >
                 <option value="">Tất cả cấp học</option>
-                <option value="Primary">Tiểu học (Cấp 1)</option>
+                <option value="Primary">Tiểu học</option>
                 <option value="Secondary">THCS (Cấp 2)</option>
                 <option value="HighSchool">THPT (Cấp 3)</option>
                 <option value="University">Đại học</option>

@@ -12,6 +12,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { createTutorSlot, updateTutorSlot, deleteTutorSlot } from "../api/study";
+import ConfirmModal from "../components/ui/ConfirmModal";
 
 const WEEKDAYS = [
   { v: 1, label: "Thứ 2", short: "T2" },
@@ -55,6 +56,10 @@ export default function WeeklyScheduleManager({
   const [modalError, setModalError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
+  // Confirm modal state (thay thế window.confirm)
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSlotId, setConfirmSlotId] = useState(null);
+  const [confirmSlotLabel, setConfirmSlotLabel] = useState("");
 
   // Chuẩn hóa và gom nhóm các ca dạy theo từng Thứ (Thứ 2 đến Chủ nhật)
   const slotsByDay = useMemo(() => {
@@ -179,11 +184,17 @@ export default function WeeklyScheduleManager({
     }
   };
 
-  // Xóa một ca dạy
+  // Xóa một ca dạy (mở confirm modal thay vì window.confirm)
   const handleDeleteSlot = async (slotId, label) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa ca dạy (${label}) này?`)) return;
+    setConfirmSlotId(slotId);
+    setConfirmSlotLabel(label);
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmDeleteSlot = async () => {
+    setConfirmOpen(false);
     try {
-      await deleteTutorSlot(slotId);
+      await deleteTutorSlot(confirmSlotId);
       setToastMessage("Đã xóa khung giờ dạy.");
       await onChanged();
       setTimeout(() => setToastMessage(""), 4000);
@@ -485,6 +496,17 @@ export default function WeeklyScheduleManager({
           </div>
         </div>
       )}
+      {/* Confirm modal xóa ca dạy */}
+      <ConfirmModal
+        isOpen={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="Xác nhận xóa ca dạy"
+        message={`Bạn có chắc muốn xóa ca dạy (${confirmSlotLabel}) này?`}
+        confirmLabel="Xóa"
+        cancelLabel="Hủy"
+        onConfirm={handleConfirmDeleteSlot}
+        confirmVariant="destructive"
+      />
     </div>
   );
 }

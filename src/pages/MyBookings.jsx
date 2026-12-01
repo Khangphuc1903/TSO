@@ -9,11 +9,14 @@ import {
   ChevronUp,
   Clock,
   Filter,
+  MessageCircle,
+  Flag,
 } from "lucide-react";
 import BookingLessonCard from "../components/BookingLessonCard";
 import CancelRefundModal from "../components/CancelRefundModal";
 import MonthlyBookingsCalendar from "../components/MonthlyBookingsCalendar";
 import WeeklyScheduleManager from "../components/WeeklyScheduleManager";
+import ReportModal from "../components/ReportModal";
 import { getUser, isLoggedIn } from "../auth";
 import {
   completeBooking,
@@ -23,10 +26,12 @@ import {
   openConversation,
   rejectBooking,
   saveLessonReport,
+  createTutorReview,
 } from "../api/study";
 import { useCart } from "../context/CartContext";
 import EmptyState from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
+import ConfirmModal from "../components/ui/ConfirmModal";
 
 const DAYS = ["", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 
@@ -51,6 +56,29 @@ export default function MyBookings() {
   const [info, setInfo] = useState("");
   const [cancelBookingId, setCancelBookingId] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Popup chỉnh trạng thái ca dạy khi bấm vào lịch
+  const [popupBooking, setPopupBooking] = useState(null);
+  const [popupOpen, setPopupOpen] = useState(false);
+  const [popupContent, setPopupContent] = useState(null);
+  // Confirm modal từ chối ca dạy (thay thế window.confirm trong popup)
+  const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
+  const [rejectBookingId, setRejectBookingId] = useState(null);
+
+  // Báo cáo học viên vi phạm
+  const [reportStudentOpen, setReportStudentOpen] = useState(false);
+
+  // Đánh giá review (cho tutor xem review của học sinh)
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewSent, setReviewSent] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+
+  // Báo cáo buổi học cho phụ huynh (LessonReportPanel)
+  const [reportContent, setReportContent] = useState("");
+  const [reportHomework, setReportHomework] = useState("");
+  const [reportSaving, setReportSaving] = useState(false);
+  const [reportError, setReportError] = useState("");
 
   // Chế độ xem: "calendar" (Cuốn lịch tháng) hoặc "list" (Danh sách)
   const [viewMode, setViewMode] = useState("calendar");
@@ -114,6 +142,21 @@ export default function MyBookings() {
     if (filter === "completed") return items.filter((b) => b.status === "Completed");
     return items;
   }, [items, filter, selectedDate]);
+
+  const popupTeaching = popupBooking
+    ? Number(popupBooking.tutorId) === Number(user?.userId)
+    : false;
+
+  const handleConfirmRejectBooking = async () => {
+    setRejectConfirmOpen(false);
+    try {
+      const res = await rejectBooking(rejectBookingId);
+      setInfo(res.message);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || "Lỗi khi từ chối buổi học.");
+    }
+  };
 
   return (
     <div className="min-h-screen bg-surface">
@@ -264,209 +307,372 @@ export default function MyBookings() {
                 items={items}
                 selectedDate={selectedDate}
                 onSelectDate={(d) => setSelectedDate(d)}
+                onSelectBooking={(b) => {
+                  setPopupBooking(b);
+                  setReviewSent(Boolean(b.hasReview));
+                  setReviewRating(b.reviewRating || 5);
+                  setReviewComment(b.reviewComment || "");
+                  setReviewError("");
+                  setReportContent(b.lessonReport || "");
+                  setReportHomework(b.lessonHomework || "");
+                  setReportError("");
+                  setPopupOpen(true);
+                  // Xác định nội dung popup tùy theo trạng thái
+                  const teaching = Number(b.tutorId) === Number(user?.userId);
+                  if (teaching && (b.status === "Pending" || b.status === "AwaitingTutor")) {
+                    setPopupContent((
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await confirmBooking(b.bookingId);
+                              setInfo(res.message);
+                              await load();
+                              setPopupOpen(false);
+                            } catch (err) {
+                              setError(err.response?.data?.message || "Lỗi khi xác nhận buổi học.");
+                            }
+                          }}
+                          className="w-full h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors shadow-sm"
+                        >
+                          Xác nhận ca dạy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectBookingId(b.bookingId);
+                            setRejectConfirmOpen(true);
+                            setPopupOpen(false);
+                          }}
+                          className="w-full h-10 rounded-lg border border-red-200 text-red-600 text-sm font-medium hover:bg-red-50 transition-colors"
+                        >
+                          Từ chối ca dạy
+                        </button>
+                      </>
+                    ));
+                  } else if (teaching && b.status === "Confirmed") {
+                    setPopupContent((
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await completeBooking(b.bookingId);
+                              setInfo(res.message);
+                              await load();
+                              setPopupOpen(false);
+                            } catch (err) {
+                              setError(err.response?.data?.message || "Không xác nhận hoàn thành được.");
+                            }
+                          }}
+                          className="w-full h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors shadow-sm"
+                        >
+                          Xác nhận đã dạy xong
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelBookingId(b.bookingId);
+                            setPopupOpen(false);
+                          }}
+                          className="w-full h-10 rounded-lg border border-slate-200 text-slate-600 text-sm font-medium hover:bg-red-50/50 hover:border-red-200 hover:text-red-600 transition-colors"
+                        >
+                          Hủy buổi học
+                        </button>
+                      </>
+                    ));
+                  } else {
+                    setPopupContent(
+                      <p className="text-xs text-slate-500 text-center">Không thể thay đổi trạng thái cho ca dạy này.</p>
+                    );
+                  }
+                }}
                 isTutor={isTutor}
                 userId={user?.userId}
               />
             )}
+            {popupOpen && popupBooking && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm" onClick={(e) => {
+                if (e.target === e.currentTarget) setPopupOpen(false);
+              }}>
+                <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md mx-4">
+                  <div className="flex items-start justify-between mb-4">
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">Chi tiết ca dạy</h3>
+                      <p className="text-sm text-slate-500 mt-1">{popupBooking.subjectName || "Học kèm"}</p>
+                      <p className="text-xs text-slate-400">{popupBooking.scheduledDate} · {popupBooking.startTime} – {popupBooking.endTime}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPopupOpen(false)}
+                      className="text-slate-400 hover:text-slate-600 transition-colors"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Trạng thái hiện tại</p>
+                    <span className={`text-xs font-medium px-3 py-1.5 rounded-lg border ${
+                      popupBooking.status === "Confirmed" ? "bg-verified-50 text-verified-600 border-verified-200" :
+                      popupBooking.status === "Completed" ? "bg-brand-50 text-brand-700 border-brand-200" :
+                      popupBooking.status === "Pending" || popupBooking.status === "AwaitingTutor" ? "bg-amber-50 text-amber-700 border-amber-200" :
+                      "bg-slate-100 text-slate-600 border-slate-200"
+                    }`}>
+                      {popupBooking.status === "Confirmed" ? "Đã xác nhận" :
+                       popupBooking.status === "Completed" ? "Hoàn thành" :
+                       popupBooking.status === "Pending" || popupBooking.status === "AwaitingTutor" ? "Chờ xác nhận" :
+                       popupBooking.status}
+                    </span>
+                  </div>
+                  {popupContent}
 
-            {/* 2. DANH SÁCH CHI TIẾT CÁC BUỔI DẠY */}
-            <div className="mt-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <CalendarClock size={18} className="text-brand-600" />
-                  {selectedDate
-                    ? `Chi tiết ${isTutor ? "ca dạy" : "buổi học"} ngày ${selectedDate} (${visible.length} buổi)`
-                    : `${isTutor ? "Danh sách ca dạy" : "Danh sách buổi học"} (${visible.length})`}
-                </h3>
-                {selectedDate && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDate(null)}
-                    className="text-xs font-bold text-brand-600 hover:text-brand-800"
-                  >
-                    Xem tất cả các ca trong danh sách
-                  </button>
-                )}
-              </div>
+                  {/* Nút hành động bổ sung */}
+                  <div className="mt-6 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Hành động</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const other = popupTeaching ? popupBooking.studentId : popupBooking.tutorId;
+                          const id = await openConversation(other, popupBooking.bookingId);
+                          setPopupOpen(false);
+                          navigate(`/messages?c=${id}`);
+                        }}
+                        className="w-full h-10 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:text-brand-600 hover:border-brand-200 transition-colors flex items-center justify-center gap-2"
+                      >
+                        <MessageCircle size={14} /> Nhắn tin
+                      </button>
+                      {popupTeaching && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReportStudentOpen(true);
+                            setPopupOpen(false);
+                          }}
+                          className="w-full h-10 rounded-lg border border-slate-200 text-sm font-medium text-slate-500 hover:text-red-600 hover:border-red-200 transition-colors flex items-center justify-center gap-2"
+                        >
+                          <Flag size={14} /> Báo cáo học viên
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
-              {visible.length === 0 ? (
-                <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center shadow-xs">
-                  <EmptyState
-                    icon={<CalendarClock size={28} className="text-slate-400" />}
-                    title={
-                      selectedDate
-                        ? `Không có ca dạy nào trong ngày ${selectedDate}`
-                        : "Chưa có buổi học nào"
-                    }
-                    description={
-                      selectedDate
-                        ? "Bấm vào ngày khác trên cuốn lịch tháng hoặc chọn 'Xem tất cả' để xem toàn bộ lịch."
-                        : isTutor
-                        ? "Khi học viên đặt lịch, đơn sẽ hiện tại đây để bạn xác nhận hoặc từ chối."
-                        : "Khi bạn đặt lịch, buổi học sẽ hiện tại đây."
-                    }
+                  {/* Đánh giá review (chỉ khi đã hoàn thành) */}
+                  {popupBooking.status === "Completed" && (
+                    <div className="mt-6">
+                      <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Đánh giá buổi học</h4>
+                      {reviewSent ? (
+                        <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-4">
+                          <div className="flex items-center justify-between mb-2">
+                            <p className="text-xs font-semibold text-amber-800">Đánh giá của bạn</p>
+                            {popupBooking.hasReview && (
+                              <button
+                                type="button"
+                                onClick={() => setReviewSent(false)}
+                                className="text-[11px] font-semibold text-red-600 hover:text-red-700 flex items-center gap-1 hover:underline"
+                              >
+                                <Flag size={11} /> Báo cáo đánh giá sai sự thật
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-amber-500">{ "★".repeat(popupBooking.reviewRating || reviewRating) }{ "☆".repeat(Math.max(0, 5 - (popupBooking.reviewRating || reviewRating))) }</p>
+                          {(popupBooking.reviewComment || reviewComment) && <p className="mt-1 text-sm text-slate-700">{popupBooking.reviewComment || reviewComment}</p>}
+                        </div>
+                      ) : isTutor ? (
+                        <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
+                          Học sinh chưa đánh giá buổi học này.
+                        </p>
+                      ) : (
+                        <form
+                          className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4"
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            setReviewBusy(true);
+                            setReviewError("");
+                            try {
+                              await createTutorReview(popupBooking.tutorId, { bookingId: popupBooking.bookingId, rating: reviewRating, comment: reviewComment });
+                              setReviewSent(true);
+                              await load();
+                            } catch (err) {
+                              setReviewError(err.response?.data?.message || "Không gửi được đánh giá.");
+                            } finally {
+                              setReviewBusy(false);
+                            }
+                          }}
+                        >
+                          <p className="text-sm font-semibold text-slate-900">Đánh giá gia sư</p>
+                          <p className="mt-1 text-xs text-slate-500">Buổi đã hoàn thành. Chọn số sao và viết nhận xét.</p>
+                          <div className="mt-2 flex gap-1">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button key={star} type="button" onClick={() => setReviewRating(star)} className={`text-2xl leading-none ${star <= reviewRating ? "text-amber-500" : "text-slate-300"}`}>★</button>
+                            ))}
+                          </div>
+                          <textarea value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} rows={3} placeholder="Gia sư giải bài có rõ không? Bạn đã học được gì?" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+                          {reviewError && <p className="mt-1 text-xs text-red-600">{reviewError}</p>}
+                          <button type="submit" disabled={reviewBusy} className="mt-2 h-9 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white disabled:opacity-60">
+                            {reviewBusy ? "Đang gửi" : "Gửi đánh giá"}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Báo cáo học viên vi phạm modal */}
+                  <ReportModal
+                    isOpen={reportStudentOpen}
+                    onClose={() => setReportStudentOpen(false)}
+                    targetType="Student"
+                    targetId={popupBooking.studentId}
+                    targetName={`Học viên ${popupBooking.studentName || `#${popupBooking.studentId}`}`}
+                    subInfo={`Buổi học môn ${popupBooking.subjectName} (${popupBooking.scheduledDate})`}
                   />
+
+                  {/* Báo cáo buổi học cho phụ huynh (chỉ tutor, đã hoàn thành) */}
+                  {popupBooking.status === "Completed" && isTutor && (
+                    <div className="mt-6">
+                      <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Báo cáo buổi học cho phụ huynh</h4>
+                      {popupBooking.lessonReport ? (
+                        <div className="rounded-xl border border-brand-100 bg-brand-50/60 p-4">
+                          <p className="text-xs font-semibold text-brand-700 mb-2">Đánh giá từ gia sư</p>
+                          <p className="mt-2 text-sm text-slate-700 whitespace-pre-wrap">{popupBooking.lessonReport}</p>
+                          {popupBooking.lessonHomework && (
+                            <p className="mt-2 text-sm text-slate-600">
+                              <span className="font-medium">Bài về nhà: </span>
+                              {popupBooking.lessonHomework}
+                            </p>
+                          )}
+                          {popupBooking.lessonReportAt && (
+                            <p className="mt-2 text-[11px] text-slate-400">Gửi lúc {popupBooking.lessonReportAt}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <form
+                          className="mt-4 rounded-xl border border-slate-200 p-4 space-y-3"
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            setReportSaving(true);
+                            setReportError("");
+                            try {
+                              await saveLessonReport(popupBooking.bookingId, { content: reportContent, homework: reportHomework });
+                              setInfo("Đã gửi báo cáo cho phụ huynh.");
+                              await load();
+                              setPopupOpen(false);
+                            } catch (err) {
+                              setReportError(err.response?.data?.message || "Không gửi được báo cáo.");
+                            } finally {
+                              setReportSaving(false);
+                            }
+                          }}
+                        >
+                          <p className="text-xs font-semibold text-slate-700">Viết đánh giá cho phụ huynh</p>
+                          <textarea
+                            required
+                            minLength={10}
+                            rows={4}
+                            value={reportContent}
+                            onChange={(e) => setReportContent(e.target.value)}
+                            placeholder="Con học những gì, mức độ hiểu bài, điểm cần luyện thêm..."
+                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                          />
+                          <input
+                            value={reportHomework}
+                            onChange={(e) => setReportHomework(e.target.value)}
+                            placeholder="Bài về nhà (không bắt buộc)"
+                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                          />
+                          {reportError && <p className="text-xs text-red-600">{reportError}</p>}
+                          <button
+                            type="submit"
+                            disabled={reportSaving}
+                            className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium disabled:opacity-60"
+                          >
+                            {reportSaving ? "Đang gửi..." : popupBooking.lessonReport ? "Cập nhật đánh giá" : "Gửi cho phụ huynh"}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+
+
+
+
+
+
+
+
+            {(viewMode === "list" || selectedDate) && (
+              <div className="mt-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <CalendarClock size={18} className="text-brand-600" />
+                    {selectedDate
+                      ? `Chi tiết ${isTutor ? "ca dạy" : "buổi học"} ngày ${selectedDate} (${visible.length} buổi)`
+                      : `${isTutor ? "Danh sách ca dạy" : "Danh sách buổi học"} (${visible.length})`}
+                  </h3>
                   {selectedDate && (
                     <button
                       type="button"
                       onClick={() => setSelectedDate(null)}
-                      className="mt-4 inline-flex items-center px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition-colors"
+                      className="text-xs font-bold text-brand-600 hover:text-brand-800"
                     >
-                      Quay lại xem toàn bộ lịch
+                      Xem tất cả các ca trong danh sách
                     </button>
                   )}
                 </div>
-              ) : (
-                <div className="grid gap-4">
-                  {visible.map((b) => {
-                    const teaching = Number(b.tutorId) === Number(user?.userId);
-                    return (
-                      <BookingLessonCard
-                        key={b.bookingId}
-                        booking={b}
-                        counterpartName={teaching ? b.studentName : b.tutorName}
-                        canWriteReport={teaching}
-                        onSaveReport={async (payload) => {
-                          const res = await saveLessonReport(b.bookingId, payload);
-                          setInfo(res.message);
-                          await load();
-                        }}
-                        onReviewed={load}
-                        onChat={async () => {
-                          const other = teaching ? b.studentId : b.tutorId;
-                          const id = await openConversation(other, b.bookingId);
-                          navigate(`/messages?c=${id}`);
-                        }}
-                        actions={
-                          teaching && (b.status === "Pending" || b.status === "AwaitingTutor") ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {b.status === "AwaitingTutor" || b.paymentStatus === "Success" || Number(b.price) <= 0 ? (
-                                <button
-                                  type="button"
-                                  className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors shadow-sm"
-                                  onClick={async () => {
-                                    try {
-                                      setError("");
-                                      const res = await confirmBooking(b.bookingId);
-                                      setInfo(res.message);
-                                      load();
-                                    } catch (err) {
-                                      setError(
-                                        err.response?.data?.message || "Lỗi khi xác nhận buổi học."
-                                      );
-                                    }
-                                  }}
-                                >
-                                  {b.status === "AwaitingTutor" ? "Xác nhận lịch" : "Xác nhận"}
-                                </button>
-                              ) : (
-                                <span className="text-xs text-amber-600 font-medium bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
-                                  Chờ học viên thanh toán
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                className="h-9 px-4 rounded-lg border border-red-200 text-red-600 text-sm font-medium hover:bg-red-50 transition-colors"
-                                onClick={async () => {
-                                  const confirmText =
-                                    b.paymentStatus === "Success"
-                                      ? "Bạn có chắc muốn từ chối buổi học này? Hệ thống sẽ tự động hoàn 100% tiền tạm giữ cho học viên."
-                                      : "Bạn có chắc muốn từ chối buổi học này?";
-                                  if (window.confirm(confirmText)) {
-                                    try {
-                                      const res = await rejectBooking(b.bookingId);
-                                      setInfo(res.message);
-                                      load();
-                                    } catch (err) {
-                                      setError(
-                                        err.response?.data?.message || "Lỗi khi từ chối buổi học."
-                                      );
-                                    }
-                                  }
-                                }}
-                              >
-                                Từ chối
-                              </button>
-                            </div>
-                          ) : b.status === "Confirmed" ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {(teaching && b.tutorCompleted) ||
-                              (!teaching && b.studentCompleted) ? (
-                                <span className="text-xs text-slate-500 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg">
-                                  {teaching
-                                    ? "Đã xác nhận dạy xong — chờ học viên"
-                                    : "Đã xác nhận học xong — chờ gia sư"}
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium"
-                                  onClick={async () => {
-                                    try {
-                                      const res = await completeBooking(b.bookingId);
-                                      setInfo(res.message);
-                                      load();
-                                    } catch (err) {
-                                      setError(
-                                        err.response?.data?.message ||
-                                          "Không xác nhận hoàn thành được."
-                                      );
-                                    }
-                                  }}
-                                >
-                                  {teaching ? "Xác nhận dạy xong" : "Xác nhận học xong"}
-                                </button>
-                              )}
-                              {!teaching && (
-                                <button
-                                  type="button"
-                                  onClick={() => setCancelBookingId(b.bookingId)}
-                                  className="h-9 px-3.5 rounded-lg border border-slate-200 hover:border-red-200 text-slate-600 hover:text-red-600 text-sm font-medium hover:bg-red-50/50 transition-colors"
-                                >
-                                  Hủy buổi học
-                                </button>
-                              )}
-                            </div>
-                          ) : !teaching ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              {b.status === "AwaitingTutor" ? (
-                                <span className="text-xs text-orange-700 font-medium bg-orange-50 px-2.5 py-1.5 rounded-lg border border-orange-200">
-                                  Đang chờ gia sư xác nhận (chưa thể thanh toán)
-                                </span>
-                              ) : (
-                                (b.paymentStatus === "Unpaid" ||
-                                  b.paymentStatus === "Pending") &&
-                                b.status !== "Cancelled" &&
-                                b.status !== "Rejected" && (
-                                  <button
-                                    type="button"
-                                    onClick={() => navigate(`/checkout/${b.bookingId}`)}
-                                    className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors shadow-sm"
-                                  >
-                                    Thanh toán
-                                  </button>
-                                )
-                              )}
-                              {(b.status === "Pending" || b.status === "AwaitingTutor") && (
-                                <button
-                                  type="button"
-                                  onClick={() => setCancelBookingId(b.bookingId)}
-                                  className="h-9 px-3.5 rounded-lg border border-slate-200 hover:border-red-200 text-slate-600 hover:text-red-600 text-sm font-medium hover:bg-red-50/50 transition-colors"
-                                >
-                                  {b.status === "AwaitingTutor" ? "Hủy yêu cầu" : "Hủy buổi học"}
-                                </button>
-                              )}
-                            </div>
-                          ) : null
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </>
-        )}
+
+                {visible.length === 0 ? (
+                  <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center shadow-xs">
+                    <EmptyState
+                      icon={<CalendarClock size={28} className="text-slate-400" />}
+                      title={
+                        selectedDate
+                          ? `Không có ca dạy nào trong ngày ${selectedDate}`
+                          : "Chưa có buổi học nào"
+                      }
+                      description={
+                        selectedDate
+                          ? "Bấm vào ngày khác trên cuốn lịch tháng hoặc chọn 'Xem tất cả'."
+                          : isTutor
+                            ? "Khi học viên đặt lịch, đơn sẽ hiện tại đây."
+                            : "Khi bạn đặt lịch, buổi học sẽ hiện tại đây."
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="grid gap-4">
+                    {visible.map((b) => {
+                      const teaching = Number(b.tutorId) === Number(user?.userId);
+                      return (
+                        <BookingLessonCard
+                          key={b.bookingId}
+                          booking={b}
+                          counterpartName={teaching ? b.studentName : b.tutorName}
+                          canWriteReport={teaching}
+                          onSaveReport={async (payload) => {
+                            const res = await saveLessonReport(b.bookingId, payload);
+                            setInfo(res.message);
+                            await load();
+                          }}
+                          onReviewed={load}
+                          onChat={async () => {
+                            const other = teaching ? b.studentId : b.tutorId;
+                            const id = await openConversation(other, b.bookingId);
+                            navigate(`/messages?c=${id}`);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
         {cancelBookingId && (
           <CancelRefundModal
@@ -483,6 +689,20 @@ export default function MyBookings() {
         <p className="text-xs text-slate-400 mt-6">
           Đến ngày học, hệ thống tự gửi thông báo nhắc cho học viên và gia sư.
         </p>
+
+        {/* Confirm modal từ chối ca dạy */}
+        <ConfirmModal
+          isOpen={rejectConfirmOpen}
+          onClose={() => setRejectConfirmOpen(false)}
+          title="Xác nhận từ chối ca dạy"
+          message="Bạn có chắc muốn từ chối buổi học này? Hệ thống sẽ tự động hoàn tiền nếu đã thanh toán."
+          confirmLabel="Từ chối"
+          cancelLabel="Hủy"
+          onConfirm={handleConfirmRejectBooking}
+          confirmVariant="destructive"
+        />
+      </>
+    )}
       </main>
     </div>
   );

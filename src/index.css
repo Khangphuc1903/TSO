@@ -47,7 +47,11 @@ body {
 }
 
 .bg-hero {
-  background-image: linear-gradient(135deg, #0F294A 0%, #143763 52%, #0D5C63 100%);
+  background-color: #071324;
+  background-image:
+    radial-gradient(65% 80% at 80% 25%, rgba(20, 184, 166, 0.22) 0%, transparent 65%),
+    radial-gradient(55% 70% at 15% 80%, rgba(56, 189, 248, 0.16) 0%, transparent 60%),
+    linear-gradient(135deg, #071324 0%, #0F294A 46%, #123760 76%, #0D565E 100%);
 }
 
 /* Thin, unobtrusive scrollbars */
@@ -154,6 +158,23 @@ body {
 .animate-drift-slow {
   animation: drift 20s ease-in-out infinite reverse;
 }
+@keyframes ken-burns {
+  0% {
+    opacity: 0.35;
+    transform: scale(1.06);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.animate-ken-burns {
+  animation: ken-burns 4.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .animate-phrase {
   animation: phrase-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
 }

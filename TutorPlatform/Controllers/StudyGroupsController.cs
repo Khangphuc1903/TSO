@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TutorPlatform.Datas;
 using TutorPlatform.DTOs;
 using TutorPlatform.Services;
 
@@ -13,13 +15,38 @@ public class StudyGroupsController : ControllerBase
     private readonly StudyGroupService _service;
     private readonly GroupChatService _groupChat;
     private readonly GroupFeedService _feed;
+    private readonly TutorPlatformDbContext _db;
 
-    public StudyGroupsController(StudyGroupService service, GroupChatService groupChat, GroupFeedService feed)
+    public StudyGroupsController(
+        StudyGroupService service,
+        GroupChatService groupChat,
+        GroupFeedService feed,
+        TutorPlatformDbContext db)
     {
         _service = service;
         _groupChat = groupChat;
         _feed = feed;
+        _db = db;
     }
+
+    private async Task<bool> IsUnverifiedTutorAsync(CancellationToken ct)
+    {
+        if (!User.IsInRole("Tutor") || UserId is not int tutorId) return false;
+        var profile = await _db.TutorProfiles.AsNoTracking()
+            .Include(t => t.TutorSubjects)
+            .FirstOrDefaultAsync(t => t.TutorId == tutorId, ct);
+        if (profile == null) return true;
+        var identityOk = profile.VerificationStatus == "Verified" &&
+                         await _db.IdentityDocuments.AsNoTracking()
+                             .AnyAsync(d => d.TutorId == tutorId && d.Status == "Approved", ct);
+        var pedagogyOk = await _db.TutorTestAttempts.AsNoTracking()
+            .AnyAsync(a => a.TutorId == tutorId && a.TestType == "Pedagogical" && a.IsPassed, ct);
+        var subjectsOk = profile.TutorSubjects.Any() && profile.TutorSubjects.All(ts => ts.IsVerified);
+        return !(identityOk && pedagogyOk && subjectsOk);
+    }
+
+    private ActionResult UnverifiedTutorResult() =>
+        StatusCode(403, new { message = "Gia sư cần hoàn tất xác thực CCCD và vượt qua tất cả bài test trước khi xem hoặc tạo nhóm học." });
 
     private int? UserId
     {
@@ -35,6 +62,7 @@ public class StudyGroupsController : ControllerBase
     [HttpGet("feed")]
     public async Task<IActionResult> Feed([FromQuery] string? keyword, CancellationToken cancellationToken)
     {
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         var items = await _feed.ListAsync(UserId, keyword, cancellationToken);
         return Ok(new { totalCount = items.Count, items });
     }
@@ -44,6 +72,7 @@ public class StudyGroupsController : ControllerBase
     public async Task<IActionResult> HomeFeed(CancellationToken cancellationToken)
     {
         if (UserId is not int id) return Unauthorized();
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         var items = await _feed.HomeAsync(id, cancellationToken);
         return Ok(new { totalCount = items.Count, items });
     }
@@ -53,6 +82,7 @@ public class StudyGroupsController : ControllerBase
     public async Task<IActionResult> CreateFeed([FromBody] CreateStudyGroupDto dto, CancellationToken cancellationToken)
     {
         if (UserId is not int id) return Unauthorized();
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         var result = await _feed.CreateAsync(id, dto.Title, dto.Description, dto.SubjectId, cancellationToken);
         return result.Success
             ? StatusCode(result.Status, new { message = result.Message, groupId = result.GroupId })
@@ -72,6 +102,15 @@ public class StudyGroupsController : ControllerBase
     {
         if (UserId is not int userId) return Unauthorized();
         var result = await _feed.RequestJoinAsync(userId, id, dto?.Message, cancellationToken);
+        return StatusCode(result.Status, new { message = result.Message });
+    }
+
+    [Authorize]
+    [HttpPost("{id:int}/leave")]
+    public async Task<IActionResult> Leave(int id, CancellationToken cancellationToken)
+    {
+        if (UserId is not int userId) return Unauthorized();
+        var result = await _service.LeaveAsync(id, userId, cancellationToken);
         return StatusCode(result.Status, new { message = result.Message });
     }
 
@@ -134,6 +173,7 @@ public class StudyGroupsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Search([FromQuery] StudyGroupSearchRequest request, CancellationToken cancellationToken)
     {
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         var items = await _service.SearchAsync(request, cancellationToken);
         return Ok(new { totalCount = items.Count, items });
     }
@@ -162,6 +202,7 @@ public class StudyGroupsController : ControllerBase
     public async Task<IActionResult> MyDesk(CancellationToken cancellationToken)
     {
         if (UserId is not int id) return Unauthorized();
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         var items = await _service.ListMyDeskAsync(id, cancellationToken);
         return Ok(new { totalCount = items.Count, items });
     }
@@ -171,12 +212,14 @@ public class StudyGroupsController : ControllerBase
     public async Task<IActionResult> Mine(CancellationToken cancellationToken)
     {
         if (UserId is not int id) return Unauthorized();
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         return Ok(await _groupChat.ListMineAsync(id, cancellationToken));
     }
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> Get(int id, CancellationToken cancellationToken)
     {
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         var item = await _service.GetAsync(id, UserId, cancellationToken);
         return item == null ? NotFound(new { message = "Không tìm thấy nhóm." }) : Ok(item);
     }
@@ -248,6 +291,7 @@ public class StudyGroupsController : ControllerBase
     public async Task<IActionResult> Create([FromBody] CreateStudyGroupDto dto, CancellationToken cancellationToken)
     {
         if (UserId is not int id) return Unauthorized();
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         var result = await _service.CreateAsync(id, dto, cancellationToken);
         return result.Success
             ? StatusCode(result.Status, new { message = result.Message, group = result.Data })
@@ -259,6 +303,7 @@ public class StudyGroupsController : ControllerBase
     public async Task<IActionResult> Join(int id, [FromBody] JoinStudyGroupDto dto, CancellationToken cancellationToken)
     {
         if (UserId is not int userId) return Unauthorized();
+        if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
         var result = await _service.JoinAsync(userId, id, dto, cancellationToken);
         return StatusCode(result.Status, new { message = result.Message });
     }

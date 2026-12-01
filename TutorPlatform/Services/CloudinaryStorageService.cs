@@ -136,20 +136,38 @@ public class CloudinaryStorageService
             return null;
 
         var expiresAt = DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeSeconds();
-        var signedUrl = _cloudinary.DownloadPrivate(publicId, attachment: false, format: "", type: "private", expiresAt: expiresAt);
-        if (string.IsNullOrWhiteSpace(signedUrl))
-            return null;
+        var signedUrl = _cloudinary.Api.UrlImgUp
+            .Type("private")
+            .Signed(true)
+            .BuildUrl(publicId);
 
         var client = _httpClientFactory.CreateClient();
-        using var response = await client.GetAsync(signedUrl, ct);
-        if (!response.IsSuccessStatusCode)
+        if (!string.IsNullOrWhiteSpace(signedUrl))
+        {
+            using var response = await client.GetAsync(signedUrl, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                var ms = new MemoryStream();
+                await response.Content.CopyToAsync(ms, ct);
+                ms.Position = 0;
+                var contentType = response.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+                return (ms, contentType);
+            }
+        }
+
+        var downloadUrl = _cloudinary.DownloadPrivate(publicId, attachment: false, format: "jpg", type: "private", expiresAt: expiresAt);
+        if (string.IsNullOrWhiteSpace(downloadUrl))
             return null;
 
-        var ms = new MemoryStream();
-        await response.Content.CopyToAsync(ms, ct);
-        ms.Position = 0;
-        var contentType = response.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
-        return (ms, contentType);
+        using var fallbackResponse = await client.GetAsync(downloadUrl, ct);
+        if (!fallbackResponse.IsSuccessStatusCode)
+            return null;
+
+        var fallbackMs = new MemoryStream();
+        await fallbackResponse.Content.CopyToAsync(fallbackMs, ct);
+        fallbackMs.Position = 0;
+        var fallbackType = fallbackResponse.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+        return (fallbackMs, fallbackType);
     }
 
     public async Task DeletePrivateImageAsync(string? storedRef)

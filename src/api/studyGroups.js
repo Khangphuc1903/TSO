@@ -20,6 +20,11 @@ export async function joinStudyGroup(id, message) {
   return res.data;
 }
 
+export async function leaveStudyGroup(id) {
+  const res = await axiosClient.post(`/study-groups/${id}/leave`);
+  return res.data;
+}
+
 export async function respondJoinRequest(groupId, applicantId, accept) {
   const res = await axiosClient.post(`/study-groups/${groupId}/join-requests/${applicantId}/respond`, { accept });
   return res.data;

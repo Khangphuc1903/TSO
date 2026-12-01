@@ -349,6 +349,83 @@ public class StudyGroupService
         return (true, 200, "Đã gửi lời xin. Chờ chủ nhóm xác nhận.");
     }
 
+    public async Task<(bool Success, int Status, string Message)> LeaveAsync(
+        int groupId, int userId, CancellationToken cancellationToken)
+    {
+        var group = await _db.StudyGroups
+            .Include(g => g.StudyGroupMembers)
+            .Include(g => g.StudyGroupMentor)
+            .Include(g => g.StudyGroupSchedules)
+            .Include(g => g.StudyGroupMessages)
+            .Include(g => g.StudyGroupBids)
+            .FirstOrDefaultAsync(g => g.GroupId == groupId, cancellationToken);
+        if (group == null)
+            return (false, 404, "Không tìm thấy nhóm.");
+
+        var memberRow = group.StudyGroupMembers.FirstOrDefault(m => m.UserId == userId);
+        var isOwner = group.CreatedByUserId == userId;
+        var isMentor = group.StudyGroupMentor is { TutorId: var mentorId } && mentorId == userId;
+        if (!isOwner && memberRow == null && !isMentor)
+            return (false, 400, "Bạn không phải thành viên của nhóm này.");
+
+        var bidIds = group.StudyGroupBids.Select(b => b.BidId).ToList();
+        if (isOwner)
+        {
+            var nextMember = group.StudyGroupMembers
+                .FirstOrDefault(m => m.UserId != userId && m.Status == "Accepted");
+            var nextMentorId = group.StudyGroupMentor is { Status: "Accepted", TutorId: var tId } && tId != userId
+                ? tId
+                : (int?)null;
+            var nextOwnerId = nextMember?.UserId ?? nextMentorId;
+
+            if (nextOwnerId == null)
+            {
+                if (bidIds.Count > 0)
+                {
+                    var allVotes = await _db.StudyGroupBidVotes
+                        .Where(v => bidIds.Contains(v.BidId))
+                        .ToListAsync(cancellationToken);
+                    if (allVotes.Count > 0)
+                        _db.StudyGroupBidVotes.RemoveRange(allVotes);
+                }
+                if (group.StudyGroupBids.Count > 0)
+                    _db.StudyGroupBids.RemoveRange(group.StudyGroupBids);
+                if (group.StudyGroupSchedules.Count > 0)
+                    _db.StudyGroupSchedules.RemoveRange(group.StudyGroupSchedules);
+                if (group.StudyGroupMessages.Count > 0)
+                    _db.StudyGroupMessages.RemoveRange(group.StudyGroupMessages);
+                if (group.StudyGroupMembers.Count > 0)
+                    _db.StudyGroupMembers.RemoveRange(group.StudyGroupMembers);
+                if (group.StudyGroupMentor != null)
+                    _db.StudyGroupMentors.Remove(group.StudyGroupMentor);
+
+                _db.StudyGroups.Remove(group);
+                await _db.SaveChangesAsync(cancellationToken);
+                return (true, 200, "Đã thoát và đóng nhóm học.");
+            }
+
+            group.CreatedByUserId = nextOwnerId.Value;
+        }
+
+        if (memberRow != null)
+            _db.StudyGroupMembers.Remove(memberRow);
+
+        if (bidIds.Count > 0)
+        {
+            var votes = await _db.StudyGroupBidVotes
+                .Where(v => v.VoterUserId == userId && bidIds.Contains(v.BidId))
+                .ToListAsync(cancellationToken);
+            if (votes.Count > 0)
+                _db.StudyGroupBidVotes.RemoveRange(votes);
+        }
+
+        if (isMentor && group.StudyGroupMentor != null)
+            _db.StudyGroupMentors.Remove(group.StudyGroupMentor);
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return (true, 200, "Đã thoát khỏi nhóm và phòng chat nhóm.");
+    }
+
     public async Task<(bool Success, int Status, string Message)> RespondToJoinRequestAsync(
         int ownerId, int groupId, int applicantUserId, bool accept, CancellationToken cancellationToken)
     {

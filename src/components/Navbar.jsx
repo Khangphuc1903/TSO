@@ -199,10 +199,10 @@ export default function Navbar() {
                   { label: "Bài test", to: "/tutor-tests" },
                 ]
               : []),
-            { label: "Nhóm", to: "/study-groups" },
-            { label: "Nhóm của tôi", to: "/study-groups/mine" },
             ...(tutorReady
               ? [
+                  { label: "Nhóm", to: "/study-groups" },
+                  { label: "Nhóm của tôi", to: "/study-groups/mine" },
                   { label: "Lịch dạy", to: "/bookings" },
                 ]
               : []),
