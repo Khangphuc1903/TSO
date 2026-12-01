@@ -374,7 +374,7 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT ĐỊNH DẠNG JSON HỢP LỆ (KHÔNG THÊM 
     private IEnumerable<string> ModelCandidates()
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in new[] { ModelName, "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest" })
+        foreach (var name in new[] { ModelName, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-lite-latest", "gemini-flash-latest" })
         {
             if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
                 yield return name;
@@ -432,9 +432,13 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT ĐỊNH DẠNG JSON HỢP LỆ (KHÔNG THÊM 
 
     private async Task<(string? Text, string Error, int Status)> SendOnceAsync(string model, string jsonContent, CancellationToken ct)
     {
-        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
+        var isVertexExpressKey = ApiKey.StartsWith("AQ.", StringComparison.Ordinal);
+        var url = isVertexExpressKey
+            ? $"https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent?key={Uri.EscapeDataString(ApiKey)}"
+            : $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
-        request.Headers.TryAddWithoutValidation("x-goog-api-key", ApiKey);
+        if (!isVertexExpressKey)
+            request.Headers.TryAddWithoutValidation("x-goog-api-key", ApiKey);
         request.Content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
 
         try

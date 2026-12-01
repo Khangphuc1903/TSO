@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using TutorPlatform.Datas;
 using TutorPlatform.DTOs;
@@ -192,9 +193,16 @@ public class AiMatchmakerService
             throw new ArgumentException("Vui lòng nhập câu tìm kiếm.");
 
         var prompt = request.Prompt.Trim();
-        var parsed = await _gemini.ParseNaturalSearchQueryAsync(prompt, ct);
-        if (parsed == null)
-            throw new InvalidOperationException("Chưa cấu hình Gemini:ApiKey hoặc AI không phân tích được yêu cầu tìm kiếm.");
+        GeminiNaturalSearchOutput? parsed = null;
+        try
+        {
+            parsed = await _gemini.ParseNaturalSearchQueryAsync(prompt, ct);
+        }
+        catch
+        {
+            parsed = null;
+        }
+        parsed ??= FallbackParseNaturalSearchQuery(prompt);
 
         // Lưu lịch sử NaturalSearchQueries
         int? subId = null;
@@ -360,6 +368,114 @@ public class AiMatchmakerService
                 Explanation = parsed?.Explanation ?? "Đã tự động trích xuất các tiêu chí tìm kiếm từ câu hỏi của bạn."
             },
             Tutors = scoredList
+        };
+    }
+
+    private static GeminiNaturalSearchOutput FallbackParseNaturalSearchQuery(string prompt)
+    {
+        var lower = prompt.ToLowerInvariant();
+        string? subject = null;
+        var subjectRules = new (string[] Patterns, string Canonical)[]
+        {
+            (new[] { "tiếng anh", "anh văn", "english", "ielts", "toeic" }, "Tiếng Anh"),
+            (new[] { "vật lý", "môn lý", "dạy lý", "lý 1", "lý 6", "lý 7", "lý 8", "lý 9" }, "Vật Lý"),
+            (new[] { "hóa học", "môn hóa", "dạy hóa", "hóa 1", "hóa 8", "hóa 9" }, "Hóa Học"),
+            (new[] { "ngữ văn", "môn văn", "dạy văn", "làm văn", "văn 1", "văn 6", "văn 7", "văn 8", "văn 9" }, "Ngữ Văn"),
+            (new[] { "sinh học", "môn sinh", "dạy sinh", "sinh 1" }, "Sinh Học"),
+            (new[] { "lịch sử", "môn sử", "dạy sử" }, "Lịch Sử"),
+            (new[] { "địa lý", "môn địa", "dạy địa" }, "Địa Lý"),
+            (new[] { "tin học", "lập trình", "code", "python", "c++", "java" }, "Tin Học"),
+            (new[] { "tiếng việt" }, "Tiếng Việt"),
+            (new[] { "toán" }, "Toán"),
+        };
+        foreach (var (patterns, canonical) in subjectRules)
+        {
+            if (patterns.Any(p => lower.Contains(p)))
+            {
+                subject = canonical;
+                break;
+            }
+        }
+
+        string? grade = null;
+        var gradeMatch = Regex.Match(lower, @"\b(?:lớp|l)\s*(1[0-2]|[1-9])\b|\b(?:toán|lý|hóa|văn|anh|sinh|sử|địa)\s+(1[0-2]|[1-9])\b");
+        if (gradeMatch.Success)
+        {
+            var num = !string.IsNullOrEmpty(gradeMatch.Groups[1].Value)
+                ? gradeMatch.Groups[1].Value
+                : gradeMatch.Groups[2].Value;
+            grade = $"Lớp {num}";
+        }
+        else if (lower.Contains("tiểu học") || lower.Contains("cấp 1"))
+            grade = "Tiểu học";
+        else if (lower.Contains("thcs") || lower.Contains("cấp 2"))
+            grade = "THCS";
+        else if (lower.Contains("thpt") || lower.Contains("cấp 3") || lower.Contains("ôn thi đh") || lower.Contains("đại học") || lower.Contains("khối a") || lower.Contains("khối d"))
+            grade = lower.Contains("sinh viên") ? "Đại học" : "THPT";
+
+        string? gender = null;
+        if (Regex.IsMatch(lower, @"\b(nữ|cô giáo|chị)\b")) gender = "Female";
+        else if (Regex.IsMatch(lower, @"\b(nam|thầy giáo|anh)\b")) gender = "Male";
+
+        string? mode = null;
+        if (Regex.IsMatch(lower, @"\b(online|trực tuyến|qua mạng|zoom|meet)\b")) mode = "Online";
+        else if (Regex.IsMatch(lower, @"\b(offline|tại nhà|trực tiếp)\b")) mode = "Offline";
+
+        var days = new List<string>();
+        foreach (Match m in Regex.Matches(lower, @"\b([2-7])\b"))
+        {
+            var idx = m.Index;
+            var prefix = lower[Math.Max(0, idx - 12)..idx];
+            if (prefix.Contains("lớp") || prefix.Contains("từ") || prefix.Contains("giá") || prefix.Contains("khối")) continue;
+            if (!days.Contains(m.Groups[1].Value)) days.Add(m.Groups[1].Value);
+        }
+        if (lower.Contains("chủ nhật") || Regex.IsMatch(lower, @"\bcn\b"))
+            days.Add("CN");
+
+        string? time = null;
+        if (lower.Contains("tối")) time = "Tối";
+        else if (lower.Contains("chiều")) time = "Chiều";
+        else if (lower.Contains("sáng")) time = "Sáng";
+
+        decimal? maxPrice = null;
+        var priceK = Regex.Match(lower, @"(\d{2,4})\s*k\b");
+        if (priceK.Success && decimal.TryParse(priceK.Groups[1].Value, out var kVal))
+            maxPrice = kVal * 1000m;
+        else
+        {
+            var priceFull = Regex.Match(lower, @"(\d{2,3})[.,](\d{3})\b");
+            if (priceFull.Success && decimal.TryParse(priceFull.Groups[1].Value + priceFull.Groups[2].Value, out var fullVal))
+                maxPrice = fullVal;
+        }
+
+        var keywords = new List<string>();
+        var traitHints = new[] { "kiên nhẫn", "tận tâm", "nhiệt tình", "ôn thi đh", "khối a1", "khối a", "lấy lại gốc", "mất gốc", "ielts", "học lực trung bình" };
+        foreach (var kw in traitHints)
+        {
+            if (lower.Contains(kw)) keywords.Add(kw);
+        }
+
+        var parts = new List<string>();
+        if (subject != null) parts.Add($"môn {subject}");
+        if (grade != null) parts.Add(grade);
+        if (gender != null) parts.Add(gender == "Female" ? "gia sư nữ" : "gia sư nam");
+        if (mode != null) parts.Add(mode);
+        if (maxPrice != null) parts.Add($"tối đa {maxPrice.Value:N0}đ/buổi");
+        var summary = parts.Count > 0
+            ? $"Đã phân tích nhanh tiêu chí: {string.Join(", ", parts)}."
+            : "Đã phân tích câu tìm kiếm và sắp xếp các gia sư phù hợp nhất.";
+
+        return new GeminiNaturalSearchOutput
+        {
+            SubjectName = subject,
+            GradeLevel = grade,
+            Gender = gender,
+            TeachingMode = mode,
+            PreferredDays = days,
+            PreferredTime = time,
+            MaxPrice = maxPrice,
+            Keywords = keywords,
+            Explanation = summary
         };
     }
 
