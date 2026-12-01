@@ -131,17 +131,24 @@ export default function MyBookings() {
     }
   }, [navigate, isTutor]);
 
-  const visible = useMemo(() => {
-    // Nếu đang chọn một ngày cụ thể trên cuốn lịch
-    if (selectedDate) {
-      return items.filter((b) => (b.scheduledDate || "").startsWith(selectedDate));
+  const filteredByStatus = useMemo(() => {
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    if (filter === "today") {
+      return items.filter((b) => b.isToday || (b.scheduledDate || "").startsWith(todayKey));
     }
-    if (filter === "today") return items.filter((b) => b.isToday);
     if (filter === "pending") return items.filter((b) => b.status === "Pending" || b.status === "AwaitingTutor");
     if (filter === "confirmed") return items.filter((b) => b.status === "Confirmed");
     if (filter === "completed") return items.filter((b) => b.status === "Completed");
     return items;
-  }, [items, filter, selectedDate]);
+  }, [items, filter]);
+
+  const visible = useMemo(() => {
+    if (selectedDate) {
+      return filteredByStatus.filter((b) => (b.scheduledDate || "").startsWith(selectedDate));
+    }
+    return filteredByStatus;
+  }, [filteredByStatus, selectedDate]);
 
   const popupTeaching = popupBooking
     ? Number(popupBooking.tutorId) === Number(user?.userId)
@@ -304,7 +311,7 @@ export default function MyBookings() {
             {/* 1. HIỂN THỊ CUỐN LỊCH THÁNG (KHI VIEWMODE = CALENDAR) */}
             {viewMode === "calendar" && (
               <MonthlyBookingsCalendar
-                items={items}
+                items={filteredByStatus}
                 selectedDate={selectedDate}
                 onSelectDate={(d) => setSelectedDate(d)}
                 onSelectBooking={(b) => {
