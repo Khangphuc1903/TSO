@@ -261,8 +261,6 @@ BEGIN
         LessonReportId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
         BookingId INT NOT NULL,
         TutorId INT NOT NULL,
-        AttendanceStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_LessonReports_Attendance DEFAULT (N'Present'),
-        PerformanceLevel NVARCHAR(30) NOT NULL CONSTRAINT DF_LessonReports_Performance DEFAULT (N'Good'),
         Content NVARCHAR(2000) NOT NULL,
         Homework NVARCHAR(500) NULL,
         CreatedAt DATETIME NOT NULL,
@@ -271,10 +269,6 @@ BEGIN
         CONSTRAINT UQ_LessonReports_Booking UNIQUE (BookingId)
     );
 END
-IF OBJECT_ID(N'dbo.LessonReports', N'U') IS NOT NULL AND COL_LENGTH('dbo.LessonReports','AttendanceStatus') IS NULL
-    EXEC(N'ALTER TABLE dbo.LessonReports ADD AttendanceStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_LessonReports_Attendance2 DEFAULT (N''Present'')');
-IF OBJECT_ID(N'dbo.LessonReports', N'U') IS NOT NULL AND COL_LENGTH('dbo.LessonReports','PerformanceLevel') IS NULL
-    EXEC(N'ALTER TABLE dbo.LessonReports ADD PerformanceLevel NVARCHAR(30) NOT NULL CONSTRAINT DF_LessonReports_Performance2 DEFAULT (N''Good'')');
 
 IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('SosSessions','BookingId') IS NULL
     EXEC(N'ALTER TABLE SosSessions ADD BookingId INT NULL');
@@ -431,29 +425,6 @@ BEGIN
         CONSTRAINT UQ_TMS UNIQUE (DiagnosisId, TutorId),
         CONSTRAINT FK_TMS_Diagnosis FOREIGN KEY (DiagnosisId) REFERENCES dbo.KnowledgeGapDiagnoses(DiagnosisId),
         CONSTRAINT FK_TMS_Tutor FOREIGN KEY (TutorId) REFERENCES dbo.TutorProfiles(TutorId)
-    );
-END
-
-IF OBJECT_ID(N'dbo.NaturalSearchQueries', N'U') IS NULL
-    AND OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL
-    AND OBJECT_ID(N'dbo.Subjects', N'U') IS NOT NULL
-BEGIN
-    CREATE TABLE dbo.NaturalSearchQueries (
-        QueryId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-        UserId INT NULL,
-        PromptText NVARCHAR(1000) NOT NULL,
-        ParsedJson NVARCHAR(MAX) NULL,
-        SubjectId INT NULL,
-        GradeLevel NVARCHAR(50) NULL,
-        Gender NVARCHAR(10) NULL,
-        TeachingMode NVARCHAR(20) NULL,
-        PreferredDays NVARCHAR(50) NULL,
-        PreferredTime NVARCHAR(50) NULL,
-        MinPrice DECIMAL(10, 0) NULL,
-        MaxPrice DECIMAL(10, 0) NULL,
-        CreatedAt DATETIME NOT NULL CONSTRAINT DF_NSQ_CreatedAt DEFAULT (GETDATE()),
-        CONSTRAINT FK_NSQ_User FOREIGN KEY (UserId) REFERENCES dbo.Users(UserId),
-        CONSTRAINT FK_NSQ_Subject FOREIGN KEY (SubjectId) REFERENCES dbo.Subjects(SubjectId)
     );
 END
 
