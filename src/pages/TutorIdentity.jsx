@@ -89,6 +89,7 @@ export default function TutorIdentity() {
       if (event.origin !== window.location.origin) return;
       const data = event.data || {};
       if (data.type === "VNPT_READY" && configRef.current && frameRef.current?.contentWindow) {
+        window.clearTimeout(failTimer.current);
         frameRef.current.contentWindow.postMessage({ type: "VNPT_LAUNCH", config: configRef.current }, window.location.origin);
         return;
       }
@@ -196,7 +197,7 @@ export default function TutorIdentity() {
       };
       setSdkOpen(true);
       window.clearTimeout(failTimer.current);
-      failTimer.current = window.setTimeout(() => openManual(AI_OVERLOAD), 20000);
+      failTimer.current = window.setTimeout(() => openManual(AI_OVERLOAD), 60000);
     } catch {
       openManual(AI_OVERLOAD);
     } finally {
