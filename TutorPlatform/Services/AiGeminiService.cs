@@ -46,7 +46,7 @@ public class AiGeminiService
         get
         {
             var configured = _config["Gemini:Model"]?.Trim();
-            return string.IsNullOrWhiteSpace(configured) ? "gemini-2.5-flash" : configured;
+            return string.IsNullOrWhiteSpace(configured) ? "gemini-3.8-flash" : configured;
         }
     }
 
@@ -383,8 +383,8 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT ĐỊNH DẠNG JSON HỢP LỆ (KHÔNG THÊM 
     {
         var isVertexExpressKey = ApiKey.StartsWith("AQ.", StringComparison.Ordinal);
         var defaults = isVertexExpressKey
-            ? new[] { ModelName, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash" }
-            : new[] { ModelName, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-lite-latest", "gemini-flash-latest" };
+            ? new[] { ModelName, "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite" }
+            : new[] { ModelName, "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest" };
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in defaults)
