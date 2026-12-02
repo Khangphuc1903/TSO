@@ -49,6 +49,10 @@ public partial class Booking
 
     public string PaymentType { get; set; } = "Online";
 
+    public string? MeetingUrl { get; set; }
+
+    public string? GoogleEventId { get; set; }
+
     public virtual LessonReport? LessonReport { get; set; }
 
     public virtual ICollection<BookingReschedule> BookingReschedules { get; set; } = new List<BookingReschedule>();

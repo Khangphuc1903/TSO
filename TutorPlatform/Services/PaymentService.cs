@@ -23,6 +23,7 @@ public class PaymentService
     private readonly ILogger<PaymentService> _logger;
     private readonly CloudinaryStorageService? _storage;
     private readonly SosService? _sosService;
+    private readonly GoogleCalendarMeetService? _googleMeet;
 
     private static readonly HashSet<string> AllowedQrExt = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -37,7 +38,8 @@ public class PaymentService
         IHubContext<AppHub> hub,
         ILogger<PaymentService> logger,
         CloudinaryStorageService? storage = null,
-        SosService? sosService = null)
+        SosService? sosService = null,
+        GoogleCalendarMeetService? googleMeet = null)
     {
         _db = db;
         _payOS = payOS;
@@ -47,6 +49,7 @@ public class PaymentService
         _logger = logger;
         _storage = storage;
         _sosService = sosService;
+        _googleMeet = googleMeet;
     }
 
     public async Task<(bool Success, int StatusCode, string Message, PaymentIntentResponse? Data)> CreatePaymentIntentAsync(
@@ -438,6 +441,10 @@ public class PaymentService
         }
         else
         {
+            if (booking.Status == "Confirmed" && _googleMeet != null)
+            {
+                await _googleMeet.EnsureBookingMeetingAsync(booking.BookingId, ct);
+            }
             await _notifications.NotifyAsync(
                 payment.PayerUserId,
                 "PaymentSuccess",
@@ -615,6 +622,9 @@ public class PaymentService
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        if (_googleMeet != null)
+            await _googleMeet.DeleteEventAsync(booking.GoogleEventId, ct);
 
         if (isTutor)
         {

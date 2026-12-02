@@ -13,6 +13,7 @@ import {
   Flag,
   Receipt,
   ShieldCheck,
+  Video,
   Wallet,
   X,
 } from "lucide-react";
@@ -196,8 +197,11 @@ export default function MyBookings() {
       Number(b.price) > 0;
     const waitPayForPending = b.status === "Pending" && b.paymentStatus !== "Success" && Number(b.price) > 0;
     const canTutorConfirm = teaching && (b.status === "AwaitingTutor" || (b.status === "Pending" && !waitPayForPending));
+    const lessonEnd = b.scheduledDate && b.endTime ? new Date(`${b.scheduledDate}T${b.endTime}:00`) : null;
+    const lessonFinished = !lessonEnd || Number.isNaN(lessonEnd.getTime()) || Date.now() >= lessonEnd.getTime();
     const canComplete =
       b.status === "Confirmed" &&
+      lessonFinished &&
       ((teaching && !b.tutorCompleted) || (!teaching && !b.studentCompleted));
     const beforeScheduledDate = teaching && b.scheduledDate > localTodayStr();
     const canCancel =
@@ -254,6 +258,23 @@ export default function MyBookings() {
               Từ chối ca dạy
             </button>
           </>
+        )}
+
+        {b.meetingUrl && (b.status === "Confirmed" || b.status === "Completed") && (
+          <a
+            href={b.meetingUrl}
+            target="_blank"
+            rel="noreferrer"
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition-colors ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+          >
+            <Video size={14} />
+            Vào phòng Google Meet
+          </a>
+        )}
+        {!b.meetingUrl && b.meetingError && b.status === "Confirmed" && fullWidth && (
+          <div className="w-full rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            Chưa tạo được link Google Meet: {b.meetingError}
+          </div>
         )}
 
         {canComplete && (
@@ -553,9 +574,6 @@ export default function MyBookings() {
                   {/* Modal Hero Header */}
                   <div className="bg-hero text-white px-6 py-5 flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/15 text-teal-100 border border-white/20 mb-2">
-                        {popupBooking.teachingMode || "Buổi học"}
-                      </span>
                       <h3 className="text-lg sm:text-xl font-extrabold text-white truncate">
                         {popupBooking.subjectName || "Học kèm 1-1"}
                       </h3>

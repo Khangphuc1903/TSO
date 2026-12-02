@@ -99,6 +99,7 @@ builder.Services.AddScoped<AiGeminiService>();
 builder.Services.AddScoped<IdentityVerificationService>();
 builder.Services.AddHostedService<IdentityImagePurgeService>();
 builder.Services.AddScoped<AiMatchmakerService>();
+builder.Services.AddScoped<GoogleCalendarMeetService>();
 
 var payOsSection = builder.Configuration.GetSection("PayOS");
 builder.Services.AddSingleton(new PayOS.PayOSClient(
@@ -157,6 +158,10 @@ try
             ALTER TABLE dbo.SosSessions ADD PayoutProofUrl NVARCHAR(500) NULL;
         IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'PaymentDeadlineAt') IS NULL
             ALTER TABLE dbo.Bookings ADD PaymentDeadlineAt DATETIME2 NULL;
+        IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'MeetingUrl') IS NULL
+            ALTER TABLE dbo.Bookings ADD MeetingUrl NVARCHAR(500) NULL;
+        IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'GoogleEventId') IS NULL
+            ALTER TABLE dbo.Bookings ADD GoogleEventId NVARCHAR(200) NULL;
         IF OBJECT_ID(N'dbo.StudyGroups', N'U') IS NOT NULL AND COL_LENGTH('dbo.StudyGroups', 'TargetAudience') IS NULL
             ALTER TABLE dbo.StudyGroups ADD TargetAudience NVARCHAR(300) NULL;
         IF OBJECT_ID(N'dbo.StudyGroups', N'U') IS NOT NULL AND COL_LENGTH('dbo.StudyGroups', 'Slogan') IS NULL

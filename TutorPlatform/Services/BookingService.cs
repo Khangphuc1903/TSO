@@ -9,11 +9,13 @@ public class BookingService
 {
     private readonly TutorPlatformDbContext _db;
     private readonly NotificationService _notifications;
+    private readonly GoogleCalendarMeetService _googleMeet;
 
-    public BookingService(TutorPlatformDbContext db, NotificationService notifications)
+    public BookingService(TutorPlatformDbContext db, NotificationService notifications, GoogleCalendarMeetService googleMeet)
     {
         _db = db;
         _notifications = notifications;
+        _googleMeet = googleMeet;
     }
 
     public async Task<(bool Success, int StatusCode, string Message, object? Data)> CreateFromSlotAsync(
@@ -251,6 +253,31 @@ public class BookingService
             .Include(b => b.LessonReport)
             .OrderByDescending(b => b.ScheduledDate)
             .ToListAsync(cancellationToken);
+
+        // Tự động tạo sẵn link Google Meet cho các buổi học đã xác nhận nhưng chưa có link
+        var meetErrors = new Dictionary<int, string>();
+        if (_googleMeet.IsConfigured)
+        {
+            var missingMeet = items
+                .Where(b => b.Status == "Confirmed"
+                    && string.IsNullOrWhiteSpace(b.MeetingUrl)
+                    && !(b.Location != null && b.Location.StartsWith("SOS:", StringComparison.Ordinal)))
+                .Take(5)
+                .ToList();
+            foreach (var b in missingMeet)
+            {
+                var res = await _googleMeet.EnsureBookingMeetingAsync(b.BookingId, cancellationToken);
+                if (res.Ok && !string.IsNullOrWhiteSpace(res.MeetingUrl))
+                {
+                    b.MeetingUrl = res.MeetingUrl;
+                }
+                else if (!string.IsNullOrWhiteSpace(res.ErrorMessage))
+                {
+                    meetErrors[b.BookingId] = res.ErrorMessage;
+                }
+            }
+        }
+
         return items.Select(b =>
         {
             var successOrRefunded = b.Payments
@@ -272,6 +299,8 @@ public class BookingService
                 Price = b.Price,
                 TeachingMode = b.TeachingMode,
                 Location = b.Location,
+                MeetingUrl = b.MeetingUrl,
+                MeetingError = meetErrors.TryGetValue(b.BookingId, out var mErr) ? mErr : null,
                 IsToday = b.ScheduledDate == DateOnly.FromDateTime(DateTime.Today),
                 PaymentType = "Online",
                 PaymentStatus = lastPayment?.Status ?? (b.Status == "Confirmed" ? "Success" : "Unpaid"),
@@ -337,6 +366,8 @@ public class BookingService
 
         await _db.SaveChangesAsync(cancellationToken);
         await tx.CommitAsync(cancellationToken);
+
+        await _googleMeet.DeleteEventAsync(booking.GoogleEventId, cancellationToken);
 
         var notifyMsg = successPayment != null
             ? $"Gia sư đã từ chối buổi học ngày {booking.ScheduledDate:dd/MM/yyyy}. Số tiền {successPayment.Amount:N0} ₫ giữ chỗ của bạn đã được hệ thống tự động hoàn trả 100%."
@@ -420,6 +451,7 @@ public class BookingService
 
             if (booking.Status == "Confirmed")
             {
+                await _googleMeet.EnsureBookingMeetingAsync(booking.BookingId, cancellationToken);
                 await _notifications.NotifyAsync(
                     booking.StudentId,
                     "BookingConfirmed",
@@ -462,6 +494,8 @@ public class BookingService
         }
         await _db.SaveChangesAsync(cancellationToken);
 
+        await _googleMeet.EnsureBookingMeetingAsync(booking.BookingId, cancellationToken);
+
         await _notifications.NotifyAsync(
             booking.StudentId,
             "BookingConfirmed",
@@ -472,6 +506,35 @@ public class BookingService
             cancellationToken);
 
         return (true, 200, "Đã xác nhận buổi học.");
+    }
+
+    public async Task<(bool Success, int StatusCode, string? MeetingUrl, string Message)> EnsureMeetLinkAsync(
+        int userId, int bookingId, CancellationToken cancellationToken)
+    {
+        var booking = await _db.Bookings
+            .FirstOrDefaultAsync(b => b.BookingId == bookingId && (b.StudentId == userId || b.TutorId == userId), cancellationToken);
+        if (booking == null)
+            return (false, 404, null, "Không tìm thấy buổi học.");
+        if (booking.Status is not ("Confirmed" or "Completed"))
+            return (false, 400, null, "Chỉ tạo phòng Google Meet cho buổi học đã xác nhận.");
+        if (booking.Location != null && booking.Location.StartsWith("SOS:", StringComparison.Ordinal))
+            return (false, 400, null, "Phiên SOS sử dụng phòng gọi trực tiếp trên hệ thống.");
+
+        string? meetErr = null;
+        if (string.IsNullOrWhiteSpace(booking.MeetingUrl))
+        {
+            var res = await _googleMeet.EnsureBookingMeetingAsync(booking.BookingId, cancellationToken);
+            meetErr = res.ErrorMessage;
+            if (res.Ok && !string.IsNullOrWhiteSpace(res.MeetingUrl))
+                booking.MeetingUrl = res.MeetingUrl;
+            else
+                await _db.Entry(booking).ReloadAsync(cancellationToken);
+        }
+
+        if (string.IsNullOrWhiteSpace(booking.MeetingUrl))
+            return (false, 502, null, meetErr ?? "Chưa thể tạo link Google Meet từ Google Calendar. Vui lòng kiểm tra cấu hình hoặc thử lại.");
+
+        return (true, 200, booking.MeetingUrl, "Đã sẵn sàng phòng Google Meet.");
     }
 
     public async Task<(bool Success, int StatusCode, string Message)> CompleteAsync(
@@ -488,10 +551,14 @@ public class BookingService
             return (false, 400, "Chỉ hoàn thành được buổi đã được xác nhận.");
 
         var isTutor = booking.TutorId == userId;
-        var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
-        if (isTutor && booking.ScheduledDate > todayVn)
+        var nowVn = DateTime.UtcNow.AddHours(7);
+        var lessonEndVn = booking.ScheduledDate.ToDateTime(booking.EndTime);
+        if (lessonEndVn <= booking.ScheduledDate.ToDateTime(booking.StartTime))
+            lessonEndVn = lessonEndVn.AddDays(1);
+
+        if (nowVn < lessonEndVn)
         {
-            return (false, 400, $"Chưa đến ngày dạy ({booking.ScheduledDate:dd/MM/yyyy}), gia sư chưa thể xác nhận hoàn thành buổi dạy.");
+            return (false, 400, $"Buổi học chưa kết thúc ({booking.ScheduledDate:dd/MM/yyyy} {booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}), chưa thể xác nhận hoàn thành.");
         }
 
         if (isTutor)
