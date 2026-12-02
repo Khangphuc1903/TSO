@@ -978,7 +978,7 @@ public class AdminController : ControllerBase
             var people = await _db.Users
                 .AsNoTracking()
                 .Where(u => personIds.Contains(u.UserId))
-                .Select(u => new { u.UserId, u.FullName, u.Email, Role = u.Role.RoleName })
+                .Select(u => new { u.UserId, u.FullName, u.Email, Role = u.Role.RoleName, u.WarningCount, u.Status })
                 .ToListAsync(cancellationToken);
             var byId = people.ToDictionary(p => p.UserId);
             foreach (var report in reports)
@@ -988,6 +988,8 @@ public class AdminController : ControllerBase
                 report.ReportedName = person.FullName;
                 report.ReportedEmail = person.Email;
                 report.ReportedRole = person.Role;
+                report.ReportedWarningCount = person.WarningCount;
+                report.ReportedStatus = person.Status;
             }
         }
 
@@ -1012,7 +1014,10 @@ public class AdminController : ControllerBase
         User? target = null;
         if (string.Equals(report.ReportedEntityType, "Review", StringComparison.OrdinalIgnoreCase))
         {
-            var review = await _db.Reviews.Include(r => r.Student).FirstOrDefaultAsync(r => r.ReviewId == report.ReportedEntityId, cancellationToken);
+            var review = await _db.Reviews
+                .Include(r => r.Student)
+                    .ThenInclude(s => s.Role)
+                .FirstOrDefaultAsync(r => r.ReviewId == report.ReportedEntityId, cancellationToken);
             if (review != null)
             {
                 target = review.Student;
@@ -1041,16 +1046,30 @@ public class AdminController : ControllerBase
         if (isBan && target!.Role?.RoleName == "Admin")
             return BadRequest(new { message = "Không thể khóa tài khoản quản trị viên." });
 
-        report.Status = isDismiss ? "Dismissed" : "Resolved";
-        report.ActionTaken = action + (string.IsNullOrWhiteSpace(dto.Note) ? "" : $": {dto.Note}");
-        report.ReviewedBy = CurrentUserId > 0 ? CurrentUserId : null;
-        report.ReviewedAt = DateTime.UtcNow;
-
-        if (isBan && target != null)
+        var autoBanned = false;
+        if (isWarn && target != null)
+        {
+            target.WarningCount += 1;
+            target.UpdatedAt = DateTime.UtcNow;
+            if (target.WarningCount >= 3 && target.Role?.RoleName != "Admin")
+            {
+                target.Status = "Banned";
+                autoBanned = true;
+            }
+        }
+        else if (isBan && target != null)
         {
             target.Status = "Banned";
             target.UpdatedAt = DateTime.UtcNow;
         }
+
+        report.Status = isDismiss ? "Dismissed" : "Resolved";
+        var actionNote = isWarn && target != null
+            ? (autoBanned ? $"Warn ({target.WarningCount}/3 -> AutoBanned)" : $"Warn ({target.WarningCount}/3)")
+            : action;
+        report.ActionTaken = actionNote + (string.IsNullOrWhiteSpace(dto.Note) ? "" : $": {dto.Note}");
+        report.ReviewedBy = CurrentUserId > 0 ? CurrentUserId : null;
+        report.ReviewedAt = DateTime.UtcNow;
 
         if (CurrentUserId > 0)
         {
@@ -1074,13 +1093,13 @@ public class AdminController : ControllerBase
                 : report.Description.Trim();
             var name = string.IsNullOrWhiteSpace(target.FullName) ? "người bị báo cáo" : target.FullName.Trim();
 
-            if (isWarn)
+            if (isWarn && !autoBanned)
             {
                 await _notifications.NotifyAsync(
                     target.UserId,
                     "ReportWarning",
-                    "Bạn bị cảnh cáo",
-                    Clip($"Quản trị viên cảnh cáo bạn vì: {detail}"),
+                    $"Bạn bị cảnh cáo (lần {target.WarningCount}/3)",
+                    Clip($"Quản trị viên cảnh cáo bạn lần {target.WarningCount}/3 vì: {detail}. Đủ 3 lần cảnh cáo tài khoản sẽ tự động bị khóa."),
                     "Report",
                     report.ReportId,
                     cancellationToken);
@@ -1090,7 +1109,7 @@ public class AdminController : ControllerBase
                         report.ReporterId,
                         "ReportWarned",
                         "Đã cảnh cáo người bị báo cáo",
-                        Clip($"Quản trị viên đã gửi cảnh cáo tới {name}."),
+                        Clip($"Quản trị viên đã gửi cảnh cáo lần {target.WarningCount}/3 tới {name}."),
                         "Report",
                         report.ReportId,
                         cancellationToken);
@@ -1098,11 +1117,14 @@ public class AdminController : ControllerBase
             }
             else
             {
+                var banReasonText = autoBanned
+                    ? $"Tài khoản của bạn đã bị khóa tự động do bị cảnh cáo đủ 3 lần ({detail})."
+                    : $"Tài khoản của bạn bị khóa vì: {detail}";
                 await _notifications.NotifyAsync(
                     target.UserId,
                     "ReportBan",
                     "Tài khoản đã bị khóa",
-                    Clip($"Tài khoản của bạn bị khóa vì: {detail}"),
+                    Clip(banReasonText),
                     "Report",
                     report.ReportId,
                     cancellationToken);
@@ -1112,7 +1134,9 @@ public class AdminController : ControllerBase
                         report.ReporterId,
                         "ReportBanned",
                         "Đã khóa tài khoản bị báo cáo",
-                        Clip($"Quản trị viên đã khóa tài khoản {name} theo báo cáo của bạn."),
+                        Clip(autoBanned
+                            ? $"Tài khoản {name} đã tự động bị khóa sau lần cảnh cáo thứ 3 theo báo cáo của bạn."
+                            : $"Quản trị viên đã khóa tài khoản {name} theo báo cáo của bạn."),
                         "Report",
                         report.ReportId,
                         cancellationToken);
@@ -1120,7 +1144,16 @@ public class AdminController : ControllerBase
             }
         }
 
-        return Ok(new { message = isWarn ? "Đã gửi cảnh cáo và thông báo cho hai bên." : isBan ? "Đã khóa tài khoản và báo cho người gửi báo cáo." : "Đã xử lý báo cáo thành công." });
+        return Ok(new
+        {
+            message = autoBanned && target != null
+                ? $"Đã gửi cảnh cáo lần {target.WarningCount}/3. Tài khoản {target.FullName} đã tự động bị khóa."
+                : isWarn && target != null
+                ? $"Đã gửi cảnh cáo lần {target.WarningCount}/3 và thông báo cho hai bên."
+                : isBan
+                ? "Đã khóa tài khoản và báo cho người gửi báo cáo."
+                : "Đã xử lý báo cáo thành công."
+        });
     }
 
     private async Task FillGroupReportAuthorsAsync(List<AdminReportDto> reports, CancellationToken cancellationToken)
@@ -1135,11 +1168,11 @@ public class AdminController : ControllerBase
             : await _db.StudyGroupComments.AsNoTracking().Where(c => commentIds.Contains(c.CommentId)).ToListAsync(cancellationToken);
         var authorIds = posts.Select(p => p.AuthorId).Concat(comments.Select(c => c.AuthorId)).Distinct().ToList();
         var people = authorIds.Count == 0
-            ? new Dictionary<int, (string Name, string Email, string Role)>()
+            ? new Dictionary<int, (string Name, string Email, string Role, int WarningCount, string Status)>()
             : (await _db.Users.AsNoTracking().Where(u => authorIds.Contains(u.UserId))
-                .Select(u => new { u.UserId, u.FullName, u.Email, Role = u.Role.RoleName })
+                .Select(u => new { u.UserId, u.FullName, u.Email, Role = u.Role.RoleName, u.WarningCount, u.Status })
                 .ToListAsync(cancellationToken))
-                .ToDictionary(u => u.UserId, u => (Name: u.FullName, Email: u.Email, Role: u.Role));
+                .ToDictionary(u => u.UserId, u => (Name: u.FullName, Email: u.Email, Role: u.Role, WarningCount: u.WarningCount, Status: u.Status));
 
         foreach (var report in reports)
         {
@@ -1169,6 +1202,8 @@ public class AdminController : ControllerBase
                 report.ReportedName = person.Name;
                 report.ReportedEmail = person.Email;
                 report.ReportedRole = person.Role;
+                report.ReportedWarningCount = person.WarningCount;
+                report.ReportedStatus = person.Status;
             }
         }
     }
@@ -1215,6 +1250,8 @@ public class AdminController : ControllerBase
                 report.ReportedName = rev.Student?.FullName;
                 report.ReportedEmail = rev.Student?.Email;
                 report.ReportedRole = "Student";
+                report.ReportedWarningCount = rev.Student?.WarningCount ?? 0;
+                report.ReportedStatus = rev.Student?.Status;
                 var tutorName = rev.Tutor?.Tutor?.FullName ?? $"Gia sư #{rev.TutorId}";
                 report.ContentSnippet = $"[Đánh giá {rev.Rating}★ cho {tutorName}]: \"{rev.Comment}\" ({(rev.IsHidden ? "Đã ẩn" : "Đang hiển thị")})";
             }

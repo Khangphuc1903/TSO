@@ -16,6 +16,7 @@ import {
 import { Skeleton } from "../components/ui/Skeleton";
 import { searchStudyGroups } from "../api/studyGroups";
 import { getSubjects } from "../api/tutorSearch";
+import Pagination, { paginateItems } from "../components/ui/Pagination";
 import LocationFields from "../components/LocationFields";
 import { avatarUrl, getUser } from "../auth";
 import { STUDY_LEVELS, levelLabel, splitStudyCopy } from "../data/studyLevels";
@@ -23,6 +24,7 @@ import { STUDY_LEVELS, levelLabel, splitStudyCopy } from "../data/studyLevels";
 export default function StudyGroups() {
   const [params, setParams] = useSearchParams();
   const [subjects, setSubjects] = useState([]);
+  const [page, setPage] = useState(1);
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const tutor = (getUser()?.role || "").toLowerCase() === "tutor";
@@ -347,8 +349,9 @@ export default function StudyGroups() {
           </div>
         ) : (
           /* GRID KẾT QUẢ */
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {shown.map((g, index) => {
+          <>
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {paginateItems(shown, page, 9).items.map((g, index) => {
               const maxMembers = g.maxMembers || 10;
               const memberCount = g.memberCount || 0;
               const slotsLeft = maxMembers - memberCount;
@@ -469,7 +472,18 @@ export default function StudyGroups() {
                 </Link>
               );
             })}
-          </div>
+            </div>
+            <Pagination
+              page={page}
+              totalItems={shown.length}
+              pageSize={9}
+              onPageChange={(p) => {
+                setPage(p);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              itemLabel="nhóm học"
+            />
+          </>
         )}
       </main>
     </div>

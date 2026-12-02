@@ -93,6 +93,8 @@ public class AdminReportDto
     public string? ReportedName { get; set; }
     public string? ReportedEmail { get; set; }
     public string? ReportedRole { get; set; }
+    public int ReportedWarningCount { get; set; }
+    public string? ReportedStatus { get; set; }
     public string Reason { get; set; } = null!;
     public string? Description { get; set; }
     public string? Evidence { get; set; }

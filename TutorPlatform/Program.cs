@@ -165,6 +165,8 @@ try
             ALTER TABLE dbo.LessonReports ADD AttendanceStatus NVARCHAR(30) NOT NULL CONSTRAINT DF_LessonReports_AttendanceStatus DEFAULT N'Present';
         IF OBJECT_ID(N'dbo.LessonReports', N'U') IS NOT NULL AND COL_LENGTH('dbo.LessonReports', 'PerformanceLevel') IS NULL
             ALTER TABLE dbo.LessonReports ADD PerformanceLevel NVARCHAR(30) NOT NULL CONSTRAINT DF_LessonReports_PerformanceLevel DEFAULT N'Good';
+        IF OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL AND COL_LENGTH('dbo.Users', 'WarningCount') IS NULL
+            ALTER TABLE dbo.Users ADD WarningCount INT NOT NULL CONSTRAINT DF_Users_WarningCount DEFAULT 0;
         IF OBJECT_ID(N'dbo.StudyGroups', N'U') IS NOT NULL AND EXISTS (
             SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
             WHERE TABLE_NAME = 'StudyGroups' AND COLUMN_NAME = 'StudyGoal' AND CHARACTER_MAXIMUM_LENGTH < 500
