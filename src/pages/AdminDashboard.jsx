@@ -24,7 +24,7 @@ import {
   FileText,
   Paperclip,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { getUser, isLoggedIn } from "../auth";
 import { adminApi } from "../api/admin";
 import { VIETNAMESE_BANKS } from "../components/BankAccountManager";
@@ -153,11 +153,22 @@ const emptyQuestion = {
   isActive: true,
 };
 
+const VALID_ADMIN_TABS = new Set(["overview", "identity", "users", "reports", "reviews", "questions", "revenue", "payouts", "settings"]);
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get("tab");
   const me = getUser();
   const isAdmin = (me?.role || "").toLowerCase() === "admin";
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState(() => (VALID_ADMIN_TABS.has(initialTab) ? initialTab : "overview"));
+
+  useEffect(() => {
+    const requested = searchParams.get("tab");
+    if (VALID_ADMIN_TABS.has(requested) && requested !== tab) {
+      setTab(requested);
+    }
+  }, [searchParams]);
   const [tabPages, setTabPages] = useState({});
   const getTabPage = (key) => tabPages[key] || 1;
   const setTabPage = (key, nextPage) =>

@@ -192,6 +192,7 @@ export default function TutorTests() {
   const [common, setCommon] = useState([]);
   const [history, setHistory] = useState([]);
   const [passedCount, setPassedCount] = useState(0);
+  const [allTestsPassed, setAllTestsPassed] = useState(false);
   const [identityCompleted, setIdentityCompleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -222,6 +223,8 @@ export default function TutorTests() {
     setCommon(com);
     setHistory(hist);
     setPassedCount(ws?.passedTestCount || hist.filter((h) => h.isPassed && (h.testType === "Professional" || h.subjectId)).length);
+    const gate = await loadTutorGate(true).catch(() => null);
+    setAllTestsPassed(Boolean(gate?.pedagogyPassed && gate?.professionalPassed));
     setIdentityCompleted(Boolean(ws?.identityCompleted));
     const locked = Boolean(ws?.subjectsLocked);
     setSubjectsLocked(locked);
@@ -425,7 +428,12 @@ export default function TutorTests() {
             Chọn cấp học (Tiểu học, THCS hoặc THPT) và các môn muốn dạy. Bạn có thể chọn nhiều cấp và nhiều môn — hệ thống sẽ tạo bài test riêng cho từng tổ hợp (Môn · Cấp) đã chọn.
           </p>
           <div className="mt-6">
-            <TutorSetupSteps passedTestCount={passedCount} identityCompleted={identityCompleted} current="tests" />
+            <TutorSetupSteps
+              passedTestCount={passedCount}
+              allTestsPassed={allTestsPassed}
+              identityCompleted={identityCompleted}
+              current="tests"
+            />
           </div>
         </div>
       </section>

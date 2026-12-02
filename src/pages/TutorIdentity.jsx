@@ -59,10 +59,16 @@ export default function TutorIdentity() {
     selfie: null,
   });
   const [passedTestCount, setPassedTestCount] = useState(0);
+  const [allTestsPassed, setAllTestsPassed] = useState(false);
 
   const load = async () => {
-    const [data, ws] = await Promise.all([getTutorIdentity(), getTutorWorkspace().catch(() => null)]);
+    const [data, ws, gate] = await Promise.all([
+      getTutorIdentity(),
+      getTutorWorkspace().catch(() => null),
+      loadTutorGate(true).catch(() => null),
+    ]);
     setPassedTestCount(ws?.passedTestCount || 0);
+    setAllTestsPassed(Boolean(gate?.pedagogyPassed && gate?.professionalPassed));
     setStatus(data);
     setManual((current) => ({
       ...current,
@@ -206,6 +212,7 @@ export default function TutorIdentity() {
   };
 
   const identityDone = Boolean(status?.identityCompleted);
+  const pendingAdminReview = !identityDone && status?.status === "Pending";
   const pct = facePercent(status);
 
   return (
@@ -223,7 +230,12 @@ export default function TutorIdentity() {
             Điền thông tin căn cước, chụp ảnh thẻ và ảnh người. Admin đối chiếu hai ảnh trước khi duyệt.
           </p>
           <div className="mt-6">
-            <TutorSetupSteps passedTestCount={passedTestCount} identityCompleted={identityDone} current="identity" />
+            <TutorSetupSteps
+              passedTestCount={passedTestCount}
+              allTestsPassed={allTestsPassed}
+              identityCompleted={identityDone}
+              current="identity"
+            />
           </div>
         </div>
       </section>
@@ -247,9 +259,12 @@ export default function TutorIdentity() {
                 <IdCard size={18} className="text-brand-600" /> Quét bằng VNPT eKYC
               </h2>
               <p className="text-sm text-slate-500">Ảnh căn cước đi qua máy chủ VNPT. Trang này không giữ ảnh để bạn xem lại.</p>
-              {status?.imagesHeldForAdmin && (
-                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-                  VNPT chưa tự duyệt. Admin được xem ảnh đến {status.holdExpiresAt ? new Date(status.holdExpiresAt).toLocaleString("vi-VN") : "24 giờ nữa"}, rồi ảnh bị xóa.
+              {pendingAdminReview && (
+                <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Đã gửi hồ sơ xác thực CCCD, đang chờ Admin duyệt.
+                  {status?.holdExpiresAt
+                    ? ` Ảnh đối chiếu được lưu tạm đến ${new Date(status.holdExpiresAt).toLocaleString("vi-VN")} rồi tự động xóa.`
+                    : ""}
                 </p>
               )}
               {identityDone && (
@@ -259,10 +274,10 @@ export default function TutorIdentity() {
               )}
               {waitingAi && (
                 <p className="text-sm text-slate-600 inline-flex items-center gap-2">
-                  <Loader2 className="animate-spin" size={16} /> Đang chờ AI, tối đa 20 giây...
+                  <Loader2 className="animate-spin" size={16} /> Đang xử lý xác thực AI...
                 </p>
               )}
-              {!identityDone && !waitingAi && (
+              {!identityDone && !pendingAdminReview && !waitingAi && (
                 <button
                   type="button"
                   disabled={busy}
@@ -279,6 +294,20 @@ export default function TutorIdentity() {
               <div className="bg-white rounded-2xl border border-slate-100 p-6">
                 <h2 className="font-semibold text-slate-900 mb-3">Thông tin đã duyệt</h2>
                 <dl className="grid sm:grid-cols-2 gap-3 text-sm">
+                  <div><dt className="text-xs text-slate-400">Họ tên</dt><dd className="font-medium">{status?.fullName || "—"}</dd></div>
+                  <div><dt className="text-xs text-slate-400">Giới tính</dt><dd className="font-medium">{genderLabel(status?.gender)}</dd></div>
+                  <div><dt className="text-xs text-slate-400">Ngày sinh</dt><dd className="font-medium">{status?.dateOfBirth || "—"}</dd></div>
+                  <div><dt className="text-xs text-slate-400">Số CCCD</dt><dd className="font-medium">{status?.idNumber || "—"}</dd></div>
+                  <div className="sm:col-span-2"><dt className="text-xs text-slate-400">Địa chỉ</dt><dd className="font-medium">{status?.originLocation || status?.address || "—"}</dd></div>
+                </dl>
+              </div>
+            ) : pendingAdminReview ? (
+              <div className="bg-white rounded-2xl border border-amber-200 p-6 space-y-3">
+                <h2 className="font-semibold text-slate-900">Đã gửi chờ Admin duyệt</h2>
+                <p className="text-sm text-slate-600">
+                  Hồ sơ CCCD và ảnh khuôn mặt của bạn đã được gửi thành công. Hệ thống đã khóa gửi lại trong lúc chờ Admin kiểm tra và duyệt.
+                </p>
+                <dl className="grid sm:grid-cols-2 gap-3 text-sm pt-2 border-t border-slate-100">
                   <div><dt className="text-xs text-slate-400">Họ tên</dt><dd className="font-medium">{status?.fullName || "—"}</dd></div>
                   <div><dt className="text-xs text-slate-400">Giới tính</dt><dd className="font-medium">{genderLabel(status?.gender)}</dd></div>
                   <div><dt className="text-xs text-slate-400">Ngày sinh</dt><dd className="font-medium">{status?.dateOfBirth || "—"}</dd></div>
@@ -349,7 +378,7 @@ export default function TutorIdentity() {
       {sdkOpen && (
         <div className="fixed inset-0 z-50 flex flex-col bg-[#0F294A]">
           <div className="flex items-center justify-between gap-3 px-4 py-2 text-white">
-            <p className="text-sm">Đang quét với AI. Sau 20 giây chưa có kết quả sẽ báo AI quá tải và chuyển sang chụp căn cước với ảnh mặt.</p>
+            <p className="text-sm">Đang mở máy quét VNPT eKYC. Vui lòng hoàn tất chụp/tải ảnh CCCD và khuôn mặt để xác thực.</p>
             <button
               type="button"
               onClick={() => setSdkOpen(false)}
