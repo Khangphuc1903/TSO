@@ -19,6 +19,7 @@ import { naturalSearchTutors } from "../api/ai";
 import { wishlistApi } from "../api/wishlist";
 import { isLoggedIn } from "../auth";
 import { API_ORIGIN } from "../api/axiosClient";
+import Pagination, { paginateItems } from "../components/ui/Pagination";
 import { fileHref } from "../utils/format";
 import LocationFields from "../components/LocationFields";
 import { SkeletonTutorCard } from "../components/ui/Skeleton";
@@ -29,6 +30,7 @@ export default function FindTutors() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [subjects, setSubjects] = useState([]);
   const [tutors, setTutors] = useState([]);
+  const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -98,6 +100,7 @@ export default function FindTutors() {
 
       const result = await searchTutors(params);
       setTutors(result.items);
+      setPage(1);
       setTotal(result.totalCount);
       if (result.message) setError(result.message);
     } catch {
@@ -580,8 +583,9 @@ export default function FindTutors() {
               />
             </div>
           ) : (
-            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
-              {tutors.map((tutor) => (
+            <>
+              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                {paginateItems(tutors, page, 9).items.map((tutor) => (
                 <div key={tutor.id} className="relative">
                   <TutorResultCard
                     tutor={tutor}
@@ -611,7 +615,18 @@ export default function FindTutors() {
                   )}
                 </div>
               ))}
-            </div>
+              </div>
+              <Pagination
+                page={page}
+                totalItems={tutors.length}
+                pageSize={9}
+                onPageChange={(p) => {
+                  setPage(p);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                itemLabel="gia sư"
+              />
+            </>
           )}
         </section>
       </main>

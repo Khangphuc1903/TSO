@@ -28,6 +28,7 @@ import { useNavigate } from "react-router-dom";
 import { getUser, isLoggedIn } from "../auth";
 import { adminApi } from "../api/admin";
 import { VIETNAMESE_BANKS } from "../components/BankAccountManager";
+import Pagination, { paginateItems } from "../components/ui/Pagination";
 import { getSubjects } from "../api/tutorSearch";
 import { API_ORIGIN } from "../api/axiosClient";
 
@@ -157,6 +158,10 @@ export default function AdminDashboard() {
   const me = getUser();
   const isAdmin = (me?.role || "").toLowerCase() === "admin";
   const [tab, setTab] = useState("overview");
+  const [tabPages, setTabPages] = useState({});
+  const getTabPage = (key) => tabPages[key] || 1;
+  const setTabPage = (key, nextPage) =>
+    setTabPages((prev) => ({ ...prev, [key]: nextPage }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -478,7 +483,7 @@ export default function AdminDashboard() {
                 </button>
               ))}
             </div>
-            {identity.map((c) => {
+            {paginateItems(identity, getTabPage("identity"), 8).items.map((c) => {
               const st = (c.status || "").toLowerCase();
               const done = st === "approved" || st === "verified";
               const rejected = st === "rejected";
@@ -545,6 +550,13 @@ export default function AdminDashboard() {
             );
             })}
             {identity.length === 0 && <p className="text-sm text-slate-500">Không có hồ sơ.</p>}
+            <Pagination
+              page={getTabPage("identity")}
+              totalItems={identity.length}
+              pageSize={8}
+              onPageChange={(p) => setTabPage("identity", p)}
+              itemLabel="hồ sơ"
+            />
           </div>
         )}
 
@@ -571,7 +583,7 @@ export default function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((u) => (
+                  {paginateItems(users, getTabPage("users"), 10).items.map((u) => (
                     <tr key={u.userId} className="border-t">
                       <td className="p-3">
                         <p className="font-medium">{u.fullName}</p>
@@ -596,6 +608,13 @@ export default function AdminDashboard() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={getTabPage("users")}
+              totalItems={users.length}
+              pageSize={10}
+              onPageChange={(p) => setTabPage("users", p)}
+              itemLabel="tài khoản"
+            />
           </div>
         )}
 
@@ -642,16 +661,19 @@ export default function AdminDashboard() {
             </div>
 
             {/* Danh sách các báo cáo */}
-            {reports
-              .filter((r) => {
+            {(() => {
+              const filteredReports = reports.filter((r) => {
                 if (reportsFilter === "Review") return r.entityType === "Review";
                 if (reportsFilter === "Student") return r.entityType === "Student" || r.reportedRole === "Student";
                 if (reportsFilter === "Tutor") return r.entityType === "Tutor" || r.reportedRole === "Tutor";
                 return true;
-              })
-              .map((r) => {
-                const isReview = r.entityType === "Review";
-                const isStudent = r.entityType === "Student" || r.reportedRole === "Student";
+              });
+              const pagedReports = paginateItems(filteredReports, getTabPage("reports"), 6);
+              return (
+                <>
+                  {pagedReports.items.map((r) => {
+                    const isReview = r.entityType === "Review";
+                    const isStudent = r.entityType === "Student" || r.reportedRole === "Student";
 
                 return (
                   <div key={r.reportId} className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-xs hover:border-slate-300 transition">
@@ -693,6 +715,26 @@ export default function AdminDashboard() {
                           {r.reportedRole ? ` (${ROLE_LABELS[r.reportedRole] || r.reportedRole})` : ""}
                         </p>
                         {r.reportedEmail && <p className="text-slate-500">{r.reportedEmail}</p>}
+                        {(r.reportedName || r.reportedEmail) && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold border ${
+                                (r.reportedWarningCount || 0) >= 3 || r.reportedStatus === "Banned"
+                                  ? "bg-red-50 text-red-700 border-red-200"
+                                  : (r.reportedWarningCount || 0) > 0
+                                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                                  : "bg-white text-slate-600 border-slate-200"
+                              }`}
+                            >
+                              Đã cảnh báo: {r.reportedWarningCount ?? 0} / 3 lần
+                            </span>
+                            {r.reportedStatus === "Banned" && (
+                              <span className="inline-flex items-center rounded-md bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                                Đã khóa tài khoản
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -786,75 +828,44 @@ export default function AdminDashboard() {
 
                     {/* Nút hành động giải quyết báo cáo */}
                     <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
-                      {isReview ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              run(() =>
-                                adminApi.resolveReport(r.reportId, {
-                                  action: "DeleteReview",
-                                  note: "Xóa đánh giá sai sự thật sau khi kiểm tra bằng chứng",
-                                })
-                              )
-                            }
-                            className="h-8 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs"
-                          >
-                            <Trash2 size={13} />
-                            Xóa đánh giá này
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              run(() =>
-                                adminApi.resolveReport(r.reportId, {
-                                  action: "Warn",
-                                  note: "Cảnh cáo học viên viết đánh giá sai lệch",
-                                })
-                              )
-                            }
-                            className="h-8 px-3 rounded-xl border border-amber-300 text-amber-800 hover:bg-amber-50 font-bold text-xs"
-                          >
-                            Cảnh cáo học viên
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              run(() =>
-                                adminApi.resolveReport(r.reportId, {
-                                  action: "Warn",
-                                  note: `Cảnh cáo vi phạm theo báo cáo #${r.reportId}`,
-                                })
-                              )
-                            }
-                            className="h-8 px-3 rounded-xl border border-amber-300 text-amber-800 hover:bg-amber-50 font-bold text-xs"
-                          >
-                            Cảnh cáo {isStudent ? "học viên" : "người dùng"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              run(() =>
-                                adminApi.resolveReport(r.reportId, {
-                                  action: "Ban",
-                                  note: `Khóa tài khoản theo báo cáo #${r.reportId}`,
-                                })
-                              )
-                            }
-                            className="h-8 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs"
-                          >
-                            <Ban size={13} />
-                            Khóa tài khoản
-                          </button>
-                        </>
+                      {isReview && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            run(() =>
+                              adminApi.resolveReport(r.reportId, {
+                                action: "DeleteReview",
+                                note: "Xóa đánh giá sai sự thật sau khi kiểm tra bằng chứng",
+                              })
+                            )
+                          }
+                          className="h-8 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs"
+                        >
+                          <Trash2 size={13} />
+                          Xóa đánh giá này
+                        </button>
                       )}
+                      <button
+                        type="button"
+                        disabled={busy || r.reportedStatus === "Banned"}
+                        title="Cảnh cáo người vi phạm (đủ 3 lần hệ thống sẽ tự động khóa tài khoản)"
+                        onClick={() =>
+                          run(() =>
+                            adminApi.resolveReport(r.reportId, {
+                              action: "Warn",
+                              note: isReview
+                                ? "Cảnh cáo học viên viết đánh giá sai lệch"
+                                : `Cảnh cáo vi phạm theo báo cáo #${r.reportId}`,
+                            })
+                          )
+                        }
+                        className="h-8 px-3 rounded-xl border border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed font-bold text-xs"
+                      >
+                        {r.reportedStatus === "Banned"
+                          ? "Đã khóa (3/3)"
+                          : `Cảnh cáo ${isReview || isStudent ? "học viên" : r.reportedRole === "Tutor" ? "gia sư" : "người dùng"} (${(r.reportedWarningCount ?? 0) + 1}/3)`}
+                      </button>
 
                       <button
                         type="button"
@@ -875,6 +886,16 @@ export default function AdminDashboard() {
                   </div>
                 );
               })}
+                  <Pagination
+                    page={pagedReports.page}
+                    totalItems={filteredReports.length}
+                    pageSize={6}
+                    onPageChange={(p) => setTabPage("reports", p)}
+                    itemLabel="báo cáo"
+                  />
+                </>
+              );
+            })()}
 
             {reports.length === 0 && (
               <div className="p-8 text-center bg-white rounded-3xl border border-slate-200/80 text-slate-500 text-sm">
@@ -1062,7 +1083,7 @@ export default function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {displayedReviews.map((rev) => (
+                  {paginateItems(displayedReviews, getTabPage("reviews"), 10).items.map((rev) => (
                     <tr key={rev.reviewId} className="hover:bg-slate-50/50 transition">
                       <td className="p-2.5 font-mono font-bold text-slate-400">#{rev.reviewId}</td>
                       <td className="p-2.5">
@@ -1195,6 +1216,13 @@ export default function AdminDashboard() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={getTabPage("reviews")}
+              totalItems={displayedReviews.length}
+              pageSize={10}
+              onPageChange={(p) => setTabPage("reviews", p)}
+              itemLabel="đánh giá"
+            />
 
             {/* Modal xác nhận xóa đánh giá */}
             {deleteReviewModal && (
@@ -1327,7 +1355,7 @@ export default function AdminDashboard() {
                 <button type="button" onClick={() => setQType("IELTS")} className={`h-8 px-3 text-xs rounded-lg ${qType === "IELTS" ? "bg-brand-600 text-white" : "border bg-white"}`}>IELTS</button>
                 <button type="button" onClick={() => setQType("Safety")} className={`h-8 px-3 text-xs rounded-lg ${qType === "Safety" ? "bg-brand-600 text-white" : "border bg-white"}`}>An toàn</button>
               </div>
-              {questions.map((q) => (
+              {paginateItems(questions, getTabPage("questions"), 8).items.map((q) => (
                 <div key={q.questionId} className="bg-white border rounded-xl p-3 text-sm">
                   <p className="font-medium">{q.content}</p>
                   <p className="text-xs text-slate-500 mt-1">{q.testType} · {q.subjectName || "—"} · {q.gradeLevel || "—"} · {q.isActive ? "Hiện" : "Ẩn"}</p>
@@ -1337,6 +1365,13 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               ))}
+              <Pagination
+                page={getTabPage("questions")}
+                totalItems={questions.length}
+                pageSize={8}
+                onPageChange={(p) => setTabPage("questions", p)}
+                itemLabel="câu hỏi"
+              />
             </div>
           </div>
         )}
@@ -1376,7 +1411,7 @@ export default function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {(revenue?.tutors || []).map((row) => (
+                  {paginateItems(revenue?.tutors || [], getTabPage("revenueTutors"), 10).items.map((row) => (
                     <tr key={row.tutorId} className="border-t">
                       <td className="p-3">
                         <p className="font-medium">{row.tutorName}</p>
@@ -1399,6 +1434,13 @@ export default function AdminDashboard() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={getTabPage("revenueTutors")}
+              totalItems={(revenue?.tutors || []).length}
+              pageSize={10}
+              onPageChange={(p) => setTabPage("revenueTutors", p)}
+              itemLabel="gia sư"
+            />
             {(revenue?.months || []).length > 0 && (
               <div className="bg-white rounded-2xl border overflow-x-auto">
                 <table className="w-full text-sm">
@@ -1579,7 +1621,9 @@ export default function AdminDashboard() {
                   </p>
                   {tutorList.length === 0 ? (
                     <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có khoản chi trả gia sư nào.</div>
-                  ) : tutorList.map((row) => {
+                  ) : (
+                    <>
+                      {paginateItems(tutorList, getTabPage("payoutTutor"), 6).items.map((row) => {
                     const isSos = row.kind === "sos";
                     const itemKey = isSos ? `sos-session-${row.sessionId}` : `booking-${row.paymentId}`;
                     const qrSrc = recipientQr({
@@ -1648,6 +1692,15 @@ export default function AdminDashboard() {
                       </article>
                     );
                   })}
+                      <Pagination
+                        page={getTabPage("payoutTutor")}
+                        totalItems={tutorList.length}
+                        pageSize={6}
+                        onPageChange={(p) => setTabPage("payoutTutor", p)}
+                        itemLabel="khoản chi trả"
+                      />
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1658,7 +1711,9 @@ export default function AdminDashboard() {
                   </p>
                   {bookingRefundList.length === 0 ? (
                     <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có yêu cầu hoàn tiền hủy buổi nào.</div>
-                  ) : bookingRefundList.map((row) => {
+                  ) : (
+                    <>
+                      {paginateItems(bookingRefundList, getTabPage("payoutBookingRefund"), 6).items.map((row) => {
                     const itemKey = `refund-${row.refundId}`;
                     const qrSrc = recipientQr({
                       bankCode: row.studentBankCode,
@@ -1723,6 +1778,15 @@ export default function AdminDashboard() {
                       </article>
                     );
                   })}
+                      <Pagination
+                        page={getTabPage("payoutBookingRefund")}
+                        totalItems={bookingRefundList.length}
+                        pageSize={6}
+                        onPageChange={(p) => setTabPage("payoutBookingRefund", p)}
+                        itemLabel="hoàn tiền buổi học"
+                      />
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1733,7 +1797,9 @@ export default function AdminDashboard() {
                   </p>
                   {sosRefundList.length === 0 ? (
                     <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có yêu cầu hoàn tiền SOS nào.</div>
-                  ) : sosRefundList.map((row) => {
+                  ) : (
+                    <>
+                      {paginateItems(sosRefundList, getTabPage("payoutSosRefund"), 6).items.map((row) => {
                     const itemKey = `sos-req-${row.requestId}`;
                     const qrSrc = recipientQr({
                       bankCode: row.studentBankCode,
@@ -1786,6 +1852,15 @@ export default function AdminDashboard() {
                       </article>
                     );
                   })}
+                      <Pagination
+                        page={getTabPage("payoutSosRefund")}
+                        totalItems={sosRefundList.length}
+                        pageSize={6}
+                        onPageChange={(p) => setTabPage("payoutSosRefund", p)}
+                        itemLabel="hoàn tiền SOS"
+                      />
+                    </>
+                  )}
                 </div>
               )}
             </div>

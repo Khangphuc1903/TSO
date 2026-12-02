@@ -43,6 +43,8 @@ public partial class User
 
     public string Status { get; set; } = null!;
 
+    public int WarningCount { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }
