@@ -22,6 +22,7 @@ public class ReportsController : ControllerBase
 
     [HttpPost("upload-evidence")]
     [Authorize]
+    [ApiExplorerSettings(IgnoreApi = true)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(25_000_000)]
     public async Task<IActionResult> UploadEvidence([FromForm] IFormFile file, CancellationToken cancellationToken)

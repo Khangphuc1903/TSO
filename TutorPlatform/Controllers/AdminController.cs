@@ -253,6 +253,7 @@ public class AdminController : ControllerBase
 
     public record ConfirmTransferProofDto(string ProofUrl);
 
+    [ApiExplorerSettings(IgnoreApi = true)]
     [Consumes("multipart/form-data")]
     [HttpPost("payouts/upload-proof")]
     public async Task<IActionResult> UploadPayoutProof([FromForm] IFormFile file, CancellationToken cancellationToken)
