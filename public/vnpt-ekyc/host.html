@@ -16,7 +16,7 @@
           var url = typeof input === "string" ? input : (input && input.url) || "";
           if (url.indexOf("vnpt.vn") === -1) return orig.apply(this, arguments);
           var ctrl = new AbortController();
-          var timer = setTimeout(function () { ctrl.abort(); }, 20000);
+          var timer = setTimeout(function () { ctrl.abort(); }, 60000);
           var next = Object.assign({}, init || {}, { signal: ctrl.signal });
           return orig.call(window, input, next).then(function (res) {
             clearTimeout(timer);
