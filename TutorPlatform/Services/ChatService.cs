@@ -12,12 +12,18 @@ public class ChatService
     private readonly TutorPlatformDbContext _db;
     private readonly IHubContext<AppHub> _hub;
     private readonly CloudinaryStorageService _storage;
+    private readonly NotificationService _notifications;
 
-    public ChatService(TutorPlatformDbContext db, IHubContext<AppHub> hub, CloudinaryStorageService storage)
+    public ChatService(
+        TutorPlatformDbContext db,
+        IHubContext<AppHub> hub,
+        CloudinaryStorageService storage,
+        NotificationService notifications)
     {
         _db = db;
         _hub = hub;
         _storage = storage;
+        _notifications = notifications;
     }
 
     public async Task<Conversation> GetOrCreateAsync(int userId, int otherUserId, int? bookingId, CancellationToken cancellationToken)
@@ -140,6 +146,24 @@ public class ChatService
         await _hub.Clients.Group($"conv-{conversationId}").SendAsync("ReceiveMessage", dto, cancellationToken);
         var otherId = conv.User1Id == userId ? conv.User2Id : conv.User1Id;
         await _hub.Clients.User(otherId.ToString()).SendAsync("ReceiveMessage", dto, cancellationToken);
+
+        try
+        {
+            var preview = ChatAttachmentStore.PreviewText(msg.Content, msg.AttachmentType);
+            await _notifications.NotifyAsync(
+                otherId,
+                "NewMessage",
+                $"Tin nhắn mới từ {sender?.FullName ?? "Người dùng"}",
+                preview,
+                "Conversation",
+                conversationId,
+                cancellationToken);
+        }
+        catch
+        {
+            /* Lỗi gửi thông báo không làm hỏng tin nhắn đã gửi */
+        }
+
         return dto;
     }
 

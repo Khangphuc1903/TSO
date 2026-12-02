@@ -314,8 +314,14 @@ export default function StudyGroupDetail() {
           <div className="mt-4 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">{group.title}</h1>
+              {group.slogan && (
+                <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-400/15 border border-amber-300/30 px-3 py-1 text-xs font-semibold text-amber-200">
+                  <Sparkles size={13} />
+                  “{group.slogan}”
+                </p>
+              )}
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-200/90 sm:text-base">
-                {group.description || "Nhóm hỏi bài và thảo luận chuyên môn cùng gia sư."}
+                {group.description || group.studyGoal || "Nhóm hỏi bài và thảo luận chuyên môn cùng gia sư."}
               </p>
               <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-300">
                 <Users size={14} className="text-amber-300" />
@@ -352,12 +358,35 @@ export default function StudyGroupDetail() {
         <aside className="hidden space-y-4 lg:sticky lg:top-20 lg:block">
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Giới thiệu nhóm</p>
+            {group.slogan && (
+              <p className="mt-2 rounded-lg bg-amber-50 border border-amber-200/80 px-3 py-2 text-xs font-semibold italic text-amber-900">
+                “{group.slogan}”
+              </p>
+            )}
             <p className="mt-2 text-sm leading-6 text-slate-700">{group.description || "Nhóm hỏi bài do gia sư phụ trách."}</p>
             <dl className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="text-slate-400">Môn</dt>
+                <dt className="text-slate-400">Môn học</dt>
                 <dd className="font-medium text-slate-800">{group.subjectName || "Tổng hợp"}</dd>
               </div>
+              {group.studyGoal && (
+                <div>
+                  <dt className="text-slate-400">Mục tiêu</dt>
+                  <dd className="mt-0.5 text-xs leading-5 font-medium text-slate-800">{group.studyGoal}</dd>
+                </div>
+              )}
+              {group.targetAudience && (
+                <div>
+                  <dt className="text-slate-400">Đối tượng</dt>
+                  <dd className="mt-0.5 text-xs leading-5 font-medium text-slate-800">{group.targetAudience}</dd>
+                </div>
+              )}
+              {group.requirements && (
+                <div>
+                  <dt className="text-slate-400">Yêu cầu</dt>
+                  <dd className="mt-0.5 text-xs leading-5 font-medium text-slate-800">{group.requirements}</dd>
+                </div>
+              )}
               <div className="flex justify-between gap-3">
                 <dt className="text-slate-400">Thành viên</dt>
                 <dd className="font-medium text-slate-800">{group.memberCount}</dd>
@@ -589,9 +618,25 @@ export default function StudyGroupDetail() {
       <ConfirmModal
         isOpen={leaveOpen}
         onClose={() => !leaving && setLeaveOpen(false)}
-        title="Thoát khỏi nhóm học"
-        message={`Bạn có chắc muốn thoát khỏi nhóm "${group?.title || ""}"? Bạn cũng sẽ rời khỏi phòng chat của nhóm này.`}
-        confirmLabel={leaving ? "Đang thoát..." : "Thoát nhóm"}
+        title={
+          group?.isOwner && String(me?.role || "").toLowerCase() === "tutor"
+            ? "Cảnh báo: Thoát nhóm sẽ xóa nhóm học"
+            : "Thoát khỏi nhóm học"
+        }
+        message={
+          group?.isOwner && String(me?.role || "").toLowerCase() === "tutor"
+            ? `Bạn là gia sư chủ nhóm. Nếu bạn thoát khỏi nhóm "${group?.title || ""}", toàn bộ nhóm học (gồm thành viên, bài viết và phòng chat) sẽ bị xóa vĩnh viễn. Bạn có chắc chắn muốn xóa nhóm?`
+            : `Bạn có chắc muốn thoát khỏi nhóm "${group?.title || ""}"? Bạn cũng sẽ rời khỏi phòng chat của nhóm này.`
+        }
+        confirmLabel={
+          group?.isOwner && String(me?.role || "").toLowerCase() === "tutor"
+            ? leaving
+              ? "Đang xóa nhóm..."
+              : "Thoát & xóa nhóm"
+            : leaving
+            ? "Đang thoát..."
+            : "Thoát nhóm"
+        }
         cancelLabel="Hủy"
         confirmVariant="danger"
         onConfirm={async () => {

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Bell, Sparkles } from "lucide-react";
-import { isLoggedIn } from "../auth";
+import { getUser, isLoggedIn } from "../auth";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "../api/study";
+import { getNotificationTarget } from "../utils/notificationRoute";
 import { useToast } from "../components/ui/ToastContext";
 import Button from "../components/ui/Button";
 import EmptyState from "../components/ui/EmptyState";
@@ -102,19 +103,11 @@ export default function Notifications() {
                 onClick={async () => {
                   await markNotificationRead(n.notificationId);
                   window.dispatchEvent(new Event("inbox-updated"));
-                  const id = n.relatedEntityId;
-                  const type = n.type || "";
-                  if (type === "MentorInvite") navigate("/tutor");
-                  else if (type === "GroupJoinRequest" && id) navigate(`/study-groups/mine?duyet=${id}`);
-                  else if (type === "GroupPostReview" && id) navigate(`/study-groups/${id}#bai-cho`);
-                  else if (n.relatedEntityType === "StudyGroup" && id) navigate(`/study-groups/${id}`);
-                  else if (n.relatedEntityType === "Booking" || type.includes("Booking"))
-                    navigate("/bookings");
-                  else if (type === "NewReview" || n.relatedEntityType === "Review")
-                    navigate("/tutor-dashboard#reviews");
+                  const target = getNotificationTarget(n, getUser()?.role);
+                  if (target) navigate(target);
                   else await load();
                 }}
-                className={`w-full text-left bg-white rounded-2xl border px-5 py-4 hover:shadow-md transition-shadow ${
+                className={`w-full text-left bg-white rounded-2xl border px-5 py-4 hover:shadow-md transition-shadow cursor-pointer ${
                   n.isRead ? "border-slate-100" : "border-brand-200 bg-brand-50/40"
                 }`}
               >

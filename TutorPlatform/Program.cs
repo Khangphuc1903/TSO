@@ -137,15 +137,6 @@ if (args.Contains("--seed-demo"))
 
 try
 {
-    await DemoTutorSeeder.SeedAsync(app.Services);
-}
-catch (Exception ex)
-{
-    app.Logger.LogWarning(ex, "Bo qua seed gia su Viet Nam.");
-}
-
-try
-{
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<TutorPlatformDbContext>();
     await KnowledgeTopicSeeder.SeedTopicsAsync(db);
@@ -166,6 +157,19 @@ try
             ALTER TABLE dbo.SosSessions ADD PayoutProofUrl NVARCHAR(500) NULL;
         IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'PaymentDeadlineAt') IS NULL
             ALTER TABLE dbo.Bookings ADD PaymentDeadlineAt DATETIME2 NULL;
+        IF OBJECT_ID(N'dbo.StudyGroups', N'U') IS NOT NULL AND COL_LENGTH('dbo.StudyGroups', 'TargetAudience') IS NULL
+            ALTER TABLE dbo.StudyGroups ADD TargetAudience NVARCHAR(300) NULL;
+        IF OBJECT_ID(N'dbo.StudyGroups', N'U') IS NOT NULL AND COL_LENGTH('dbo.StudyGroups', 'Slogan') IS NULL
+            ALTER TABLE dbo.StudyGroups ADD Slogan NVARCHAR(300) NULL;
+        IF OBJECT_ID(N'dbo.LessonReports', N'U') IS NOT NULL AND COL_LENGTH('dbo.LessonReports', 'AttendanceStatus') IS NULL
+            ALTER TABLE dbo.LessonReports ADD AttendanceStatus NVARCHAR(30) NOT NULL CONSTRAINT DF_LessonReports_AttendanceStatus DEFAULT N'Present';
+        IF OBJECT_ID(N'dbo.LessonReports', N'U') IS NOT NULL AND COL_LENGTH('dbo.LessonReports', 'PerformanceLevel') IS NULL
+            ALTER TABLE dbo.LessonReports ADD PerformanceLevel NVARCHAR(30) NOT NULL CONSTRAINT DF_LessonReports_PerformanceLevel DEFAULT N'Good';
+        IF OBJECT_ID(N'dbo.StudyGroups', N'U') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_NAME = 'StudyGroups' AND COLUMN_NAME = 'StudyGoal' AND CHARACTER_MAXIMUM_LENGTH < 500
+        )
+            ALTER TABLE dbo.StudyGroups ALTER COLUMN StudyGoal NVARCHAR(500) NOT NULL;
     ");
 }
 catch (Exception ex)

@@ -581,9 +581,25 @@ export default function MyStudyGroups() {
       <ConfirmModal
         isOpen={Boolean(leaveTarget)}
         onClose={() => !leaving && setLeaveTarget(null)}
-        title="Thoát khỏi nhóm học"
-        message={`Bạn có chắc muốn thoát khỏi nhóm "${leaveTarget?.title || ""}"? Bạn cũng sẽ rời khỏi phòng chat của nhóm này.`}
-        confirmLabel={leaving ? "Đang thoát..." : "Thoát nhóm"}
+        title={
+          leaveTarget?.isOwner && String(getUser()?.role || "").toLowerCase() === "tutor"
+            ? "Cảnh báo: Thoát nhóm sẽ xóa nhóm học"
+            : "Thoát khỏi nhóm học"
+        }
+        message={
+          leaveTarget?.isOwner && String(getUser()?.role || "").toLowerCase() === "tutor"
+            ? `Bạn là gia sư chủ nhóm. Nếu bạn thoát khỏi nhóm "${leaveTarget?.title || ""}", toàn bộ nhóm học (gồm thành viên, bài viết và phòng chat) sẽ bị xóa vĩnh viễn. Bạn có chắc chắn muốn xóa nhóm?`
+            : `Bạn có chắc muốn thoát khỏi nhóm "${leaveTarget?.title || ""}"? Bạn cũng sẽ rời khỏi phòng chat của nhóm này.`
+        }
+        confirmLabel={
+          leaveTarget?.isOwner && String(getUser()?.role || "").toLowerCase() === "tutor"
+            ? leaving
+              ? "Đang xóa nhóm..."
+              : "Thoát & xóa nhóm"
+            : leaving
+            ? "Đang thoát..."
+            : "Thoát nhóm"
+        }
         cancelLabel="Hủy"
         onConfirm={confirmLeaveGroup}
         confirmVariant="danger"

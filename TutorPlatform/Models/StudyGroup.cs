@@ -41,6 +41,10 @@ public partial class StudyGroup
 
     public string? TutorRequirements { get; set; }
 
+    public string? TargetAudience { get; set; }
+
+    public string? Slogan { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public virtual User CreatedByUser { get; set; } = null!;

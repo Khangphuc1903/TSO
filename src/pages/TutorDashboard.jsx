@@ -167,6 +167,15 @@ export default function TutorDashboard() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!loading && window.location.hash === "#reviews") {
+      const el = document.getElementById("reviews");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  }, [loading]);
+
   const upcoming = useMemo(() => {
     return (bookings || [])
       .filter((booking) => {

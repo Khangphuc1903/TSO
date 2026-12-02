@@ -42,6 +42,10 @@ public class GroupFeedService
                 GroupId = g.GroupId,
                 Title = g.Title,
                 Description = g.Description,
+                StudyGoal = g.StudyGoal,
+                Requirements = g.TutorRequirements,
+                TargetAudience = g.TargetAudience,
+                Slogan = g.Slogan,
                 SubjectName = g.Subject?.SubjectName ?? "",
                 OwnerName = g.CreatedByUser?.FullName ?? "",
                 OwnerRole = RoleLabel(g.CreatedByUser?.Role?.RoleName),
@@ -53,7 +57,15 @@ public class GroupFeedService
     }
 
     public async Task<(bool Success, int Status, string Message, int? GroupId)> CreateAsync(
-        int userId, string? title, string? description, int subjectId, CancellationToken cancellationToken)
+        int userId,
+        string? title,
+        string? description,
+        int subjectId,
+        string? studyGoal,
+        string? requirements,
+        string? targetAudience,
+        string? slogan,
+        CancellationToken cancellationToken)
     {
         if (!await IsTutorAsync(userId, cancellationToken))
             return (false, 403, "Chỉ gia sư mới được tạo nhóm.", null);
@@ -62,6 +74,14 @@ public class GroupFeedService
         var subjectOk = await _db.Subjects.AnyAsync(s => s.SubjectId == subjectId && s.IsActive, cancellationToken);
         if (!subjectOk)
             return (false, 400, "Hãy chọn môn học.", null);
+        if (string.IsNullOrWhiteSpace(studyGoal))
+            return (false, 400, "Vui lòng nhập mục tiêu của nhóm.", null);
+        if (string.IsNullOrWhiteSpace(requirements))
+            return (false, 400, "Vui lòng nhập yêu cầu tham gia nhóm.", null);
+        if (string.IsNullOrWhiteSpace(targetAudience))
+            return (false, 400, "Vui lòng nhập đối tượng tham gia nhóm.", null);
+        if (string.IsNullOrWhiteSpace(slogan))
+            return (false, 400, "Vui lòng nhập khẩu hiệu cho nhóm.", null);
 
         var owner = await _db.Users.AsNoTracking().FirstAsync(u => u.UserId == userId, cancellationToken);
         var group = new StudyGroup
@@ -71,7 +91,10 @@ public class GroupFeedService
             Title = title.Trim(),
             Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
             EducationLevel = "THPT",
-            StudyGoal = "Question",
+            StudyGoal = studyGoal.Trim(),
+            TutorRequirements = requirements.Trim(),
+            TargetAudience = targetAudience.Trim(),
+            Slogan = slogan.Trim(),
             MaxMembers = 200,
             MeetingMode = "Online",
             City = owner.City,
@@ -113,6 +136,10 @@ public class GroupFeedService
             GroupId = group.GroupId,
             Title = group.Title,
             Description = group.Description,
+            StudyGoal = group.StudyGoal,
+            Requirements = group.TutorRequirements,
+            TargetAudience = group.TargetAudience,
+            Slogan = group.Slogan,
             SubjectName = group.Subject?.SubjectName ?? "",
             OwnerName = group.CreatedByUser?.FullName ?? "",
             OwnerRole = RoleLabel(group.CreatedByUser?.Role?.RoleName),

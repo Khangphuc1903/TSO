@@ -65,6 +65,8 @@ public class CreateStudyGroupDto
     public decimal? BudgetPerSession { get; set; }
     public DateTime? BidDeadline { get; set; }
     public string? TutorRequirements { get; set; }
+    public string? TargetAudience { get; set; }
+    public string? Slogan { get; set; }
 }
 
 public class StudyGroupSearchRequest

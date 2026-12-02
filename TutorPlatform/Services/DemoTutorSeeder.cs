@@ -43,9 +43,6 @@ public static class DemoTutorSeeder
             await db.SaveChangesAsync();
         }
 
-        await RenameLegacyTutorAsync(db, "tutor.vance@tsg.com", "tutor.lananh@tsg.com");
-        await HideForeignDemoTutorsAsync(db);
-
         var tutors = new[]
         {
             Tutor("tutor.lananh@tsg.com", "Nguyễn Lan Anh", "Female", "Hà Nội", "Cầu Giấy", "12 Trần Duy Hưng", "/uploads/avatars/lan-anh.jpg", "0902000001",
@@ -241,16 +238,6 @@ public static class DemoTutorSeeder
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == info.Email);
         if (user != null)
         {
-            user.FullName = info.FullName;
-            user.PhoneNumber = info.Phone;
-            user.Gender = info.Gender;
-            user.City = info.City;
-            user.District = info.District;
-            user.Address = info.Address;
-            user.AvatarUrl = info.AvatarUrl;
-            user.Status = "Active";
-            user.IsEmailConfirmed = true;
-            await db.SaveChangesAsync();
             return user;
         }
 

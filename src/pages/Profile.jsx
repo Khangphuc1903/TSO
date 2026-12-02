@@ -589,8 +589,13 @@ export default function Profile() {
                     <ul className="space-y-2">
                       {reminders.map((n) => (
                         <li key={n.notificationId} className="text-sm text-slate-700">
-                          <span className="font-medium">{n.title}</span>
-                          {n.content ? ` — ${n.content}` : ""}
+                          <Link
+                            to="/bookings"
+                            className="block rounded-lg px-2 py-1 -mx-2 hover:bg-brand-100/60 transition-colors"
+                          >
+                            <span className="font-medium text-brand-700">{n.title}</span>
+                            {n.content ? ` — ${n.content}` : ""}
+                          </Link>
                         </li>
                       ))}
                     </ul>
