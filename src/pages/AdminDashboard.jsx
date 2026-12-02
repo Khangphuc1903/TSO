@@ -828,24 +828,6 @@ export default function AdminDashboard() {
 
                     {/* Nút hành động giải quyết báo cáo */}
                     <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
-                      {isReview && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            run(() =>
-                              adminApi.resolveReport(r.reportId, {
-                                action: "DeleteReview",
-                                note: "Xóa đánh giá sai sự thật sau khi kiểm tra bằng chứng",
-                              })
-                            )
-                          }
-                          className="h-8 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs"
-                        >
-                          <Trash2 size={13} />
-                          Xóa đánh giá này
-                        </button>
-                      )}
                       <button
                         type="button"
                         disabled={busy || r.reportedStatus === "Banned"}
