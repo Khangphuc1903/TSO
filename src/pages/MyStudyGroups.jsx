@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Flag, ImagePlus, LogOut, Search, Send } from "lucide-react";
+import { ArrowRight, Flag, ImagePlus, LogOut, MessageCircle, Search, Send, Users } from "lucide-react";
 import { getGroupFeed, getMyStudyDesk, leaveStudyGroup, listMyGroupFeed, moderateGroupJoin, publishGroupComment, publishGroupPost, reportGroupComment, reportGroupPost, respondJoinRequest, reviewGroupPost } from "../api/studyGroups";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 import ConfirmModal from "../components/ui/ConfirmModal";
 import { avatarUrl, getUser, isLoggedIn, loginPath } from "../auth";
 import { API_ORIGIN } from "../api/axiosClient";
@@ -191,26 +192,42 @@ export default function MyStudyGroups() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F4F7FA] pb-16">
-      <section className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={75} shootingStars />
+        <div className="relative z-10 mx-auto flex max-w-[1440px] flex-col gap-4 px-4 pt-9 pb-16 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-slate-500">
-              <Link to="/study-groups" className="hover:text-brand-700">Nhóm học tập</Link>
+            <div className="mb-2 flex items-center gap-2 text-xs font-medium text-teal-200/80">
+              <Link to="/study-groups" className="hover:text-white transition">Nhóm học tập</Link>
               <span>/</span>
-              <span className="font-semibold text-slate-900">Nhóm của tôi</span>
+              <span className="font-semibold text-white">Nhóm của tôi</span>
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Nhóm của tôi</h1>
-            <p className="mt-0.5 text-sm text-slate-500">Chọn nhóm bạn đã tham gia để xem bảng tin riêng của nhóm đó.</p>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+              Nhóm <span className="bg-gradient-to-r from-teal-200 to-emerald-200 bg-clip-text text-transparent">của tôi</span>
+            </h1>
+            <p className="mt-1 text-sm text-white/75">Chọn nhóm bạn đã tham gia để xem bảng tin và thảo luận riêng của nhóm đó.</p>
           </div>
-          <Link to="/study-groups" className="inline-flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100">
-            <Search size={16} />
-            Tìm nhóm khác
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/messages?tab=groups"
+              className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-md px-4 py-2.5 text-sm font-semibold text-white transition"
+            >
+              <MessageCircle size={16} />
+              Chat nhóm
+            </Link>
+            <Link
+              to="/study-groups"
+              className="inline-flex items-center gap-2 rounded-xl bg-white hover:bg-brand-50 px-4 py-2.5 text-sm font-bold text-slate-900 shadow-lg transition"
+            >
+              <Search size={16} />
+              Tìm nhóm khác
+            </Link>
+          </div>
         </div>
       </section>
 
-      <section className="mx-auto mt-6 grid max-w-7xl items-start gap-6 px-4 sm:px-6 lg:grid-cols-12">
+      <section className="relative z-20 mx-auto -mt-8 grid max-w-[1440px] items-start gap-6 px-4 sm:px-8 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-8">
           {(error || note) && (
             <p className={`rounded-xl px-3 py-2 text-sm ${error ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-700"}`}>{error || note}</p>
@@ -363,8 +380,34 @@ export default function MyStudyGroups() {
           {loading ? (
             <p className="py-10 text-center text-sm text-slate-400">Đang tải bài viết...</p>
           ) : visible.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center text-sm text-slate-500">
-              Chưa có bài đã duyệt. Bài mới sẽ hiện sau khi gia sư chủ nhóm bấm duyệt.
+            <div className="rounded-3xl border border-slate-200/90 bg-white px-6 py-12 text-center shadow-sm">
+              <span className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 text-brand-600">
+                <Users size={22} />
+              </span>
+              <p className="text-base font-bold text-slate-900">
+                {groups.length === 0 ? "Bạn chưa tham gia nhóm học nào" : "Chưa có bài đã duyệt trong nhóm này"}
+              </p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                {groups.length === 0
+                  ? "Khám phá các nhóm học cùng cấp để hỏi bài miễn phí, chat nhóm và học cùng gia sư Mentor."
+                  : "Hãy đăng bài hỏi đầu tiên ở khung phía trên. Bài mới sẽ hiện sau khi gia sư chủ nhóm bấm duyệt."}
+              </p>
+              {groups.length === 0 && (
+                <div className="mt-5 flex flex-wrap justify-center gap-3">
+                  <Link
+                    to="/study-groups"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition"
+                  >
+                    Khám phá nhóm học <ArrowRight size={14} />
+                  </Link>
+                  <Link
+                    to="/tutors"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 px-5 py-2.5 text-xs font-bold text-slate-700 transition"
+                  >
+                    Tìm gia sư 1-1
+                  </Link>
+                </div>
+              )}
             </div>
           ) : (
             visible.map((item) => {

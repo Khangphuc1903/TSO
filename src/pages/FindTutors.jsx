@@ -7,12 +7,13 @@ import {
   Brain,
   Zap,
   RotateCcw,
-  Tag,
-  Check,
+  ShieldCheck,
+  Siren,
   ArrowRight,
   Loader2,
 } from "lucide-react";
 import TutorResultCard from "../components/TutorResultCard";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 import { getSubjects, searchTutors } from "../api/tutorSearch";
 import { naturalSearchTutors } from "../api/ai";
 import { wishlistApi } from "../api/wishlist";
@@ -170,22 +171,116 @@ export default function FindTutors() {
   };
 
   return (
-    <div className="min-h-screen bg-surface">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80">
+      {/* HERO BANNER ĐỒNG BỘ TRANG CHỦ */}
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-85" starCount={85} shootingStars />
+        <div className="absolute -right-20 -top-20 h-72 w-72 rounded-full bg-teal-300/15 blur-3xl pointer-events-none" />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 grid lg:grid-cols-[280px_1fr] gap-8">
-        {/* ASIDE BỘ LỌC CỔ ĐIỂN */}
-        <aside className="bg-white rounded-3xl border border-slate-200/90 p-5 h-fit shadow-xs">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal size={16} className="text-brand-600" />
-              <h2 className="font-bold text-slate-900 text-sm">Bộ lọc cơ bản</h2>
-            </div>
-            {aiActive && (
-              <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
-                AI Active
+        <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 pt-8 pb-16">
+          <div className="grid lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-7">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-teal-100 border border-white/20 backdrop-blur-md mb-3">
+                <ShieldCheck size={13} className="text-emerald-300" />
+                100% gia sư xác thực CCCD, bằng cấp &amp; bài test
               </span>
-            )}
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-white tracking-tight">
+                Tìm <span className="bg-gradient-to-r from-teal-200 to-emerald-200 bg-clip-text text-transparent">gia sư giỏi</span> phù hợp mục tiêu
+              </h1>
+              <p className="text-white/75 text-xs sm:text-sm mt-2 max-w-2xl">
+                Lọc nhanh theo môn học, cấp học, khu vực, học phí hoặc mô tả trực tiếp bằng câu tự nhiên để AI gợi ý gia sư sát nhu cầu nhất.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-4">
+                <span className="text-[11px] font-semibold text-white/60">Môn phổ biến:</span>
+                {["Toán", "Tiếng Anh", "Vật Lý", "Hóa Học", "Ngữ Văn", "Tin Học"].map((subjectTag) => (
+                  <button
+                    key={subjectTag}
+                    type="button"
+                    onClick={() => {
+                      const next = { ...filters, keyword: subjectTag };
+                      setFilters(next);
+                      setAiActive(false);
+                      loadTutors(next);
+                    }}
+                    className="px-3 py-1 rounded-full text-xs font-semibold bg-white/10 hover:bg-teal-400 hover:text-slate-950 text-teal-100 border border-white/15 transition cursor-pointer"
+                  >
+                    {subjectTag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* BANNER CHẨN ĐOÁN AI TRÊN HERO */}
+            <div className="lg:col-span-5">
+              <div className="rounded-3xl bg-white/10 backdrop-blur-xl border border-white/20 p-4 sm:p-5 text-white shadow-2xl flex items-center gap-4">
+                <img
+                  src="/images/hero-tutor-student.jpg"
+                  alt="Chẩn đoán năng lực cùng gia sư AI"
+                  className="hidden sm:block h-24 w-24 rounded-2xl object-cover border border-white/20 shrink-0"
+                />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400/20 text-[10px] font-bold text-amber-200 border border-amber-300/30">
+                    <Sparkles size={11} /> Chẩn đoán với Gemini AI
+                  </span>
+                  <h2 className="text-sm sm:text-base font-bold text-white leading-snug">
+                    Chưa biết con hổng kiến thức ở phần nào?
+                  </h2>
+                  <p className="text-[11px] text-white/75 line-clamp-2">
+                    Tải ảnh bài tập để AI tìm lỗ hổng và gợi ý Top 3 Gia sư đạt điểm cao nhất chuyên đề đó.
+                  </p>
+                  <Link
+                    to="/ai-diagnosis"
+                    className="inline-flex items-center gap-1.5 mt-1 px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-extrabold text-xs rounded-xl shadow-lg shadow-amber-500/20 transition"
+                  >
+                    Chẩn đoán qua ảnh ngay <ArrowRight size={13} />
+                  </Link>
+                </div>
+              </div>
+            </div>
           </div>
+        </div>
+      </section>
+
+      <main className="relative z-20 max-w-[1440px] mx-auto px-4 sm:px-8 -mt-8 pb-16 grid lg:grid-cols-[290px_1fr] gap-6 items-start">
+        {/* ASIDE BỘ LỌC CỔ ĐIỂN */}
+        <aside className="space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-lg shadow-slate-200/50">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal size={16} className="text-brand-600" />
+                <h2 className="font-bold text-slate-900 text-sm">Bộ lọc cơ bản</h2>
+              </div>
+              <div className="flex items-center gap-2">
+                {aiActive && (
+                  <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                    AI Active
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const empty = {
+                      keyword: "",
+                      subjectId: "",
+                      city: "",
+                      district: "",
+                      teachingMode: "",
+                      educationLevel: "",
+                      minPrice: "",
+                      maxPrice: "",
+                      minExperience: "",
+                    };
+                    setFilters(empty);
+                    setAiActive(false);
+                    loadTutors(empty);
+                  }}
+                  className="text-[11px] font-semibold text-slate-400 hover:text-brand-600 cursor-pointer"
+                >
+                  Đặt lại
+                </button>
+              </div>
+            </div>
 
           <form onSubmit={applyFilters} className="space-y-3.5">
             <label className="block text-xs font-semibold text-slate-700">
@@ -287,31 +382,30 @@ export default function FindTutors() {
               Áp dụng bộ lọc
             </Button>
           </form>
+          </div>
+
+          {/* Card hỗ trợ nhanh lấp khoảng trống dưới bộ lọc */}
+          <div className="rounded-3xl bg-hero text-white p-5 shadow-lg relative overflow-hidden">
+            <div className="relative z-10 space-y-2.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-200 bg-rose-500/25 border border-rose-300/30 px-2.5 py-1 rounded-full">
+                <Siren size={12} /> Cứu viện bài tập 15 phút
+              </span>
+              <p className="text-sm font-bold leading-snug">Cần giải đáp gấp ngay lúc này?</p>
+              <p className="text-xs text-white/75 leading-relaxed">
+                Gửi ảnh đề bài để kết nối gia sư online nhận đơn trong vài phút.
+              </p>
+              <Link
+                to="/sos"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-200 hover:text-white pt-1"
+              >
+                Mở SOS ngay <ArrowRight size={13} />
+              </Link>
+            </div>
+          </div>
         </aside>
 
         {/* PHẦN NỘI DUNG CHÍNH */}
-        <section className="space-y-6">
-          {/* BANNER 1: GỢI Ý CHẨN ĐOÁN LỖ HỔNG BÀI TẬP BẰNG AI */}
-          <div className="bg-gradient-to-r from-purple-900 via-indigo-900 to-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-md relative overflow-hidden flex flex-wrap items-center justify-between gap-4">
-            <div className="relative z-10 max-w-xl space-y-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] font-bold text-amber-300 border border-white/10">
-                <Sparkles size={12} /> Tính năng mới với Gemini 2.5
-              </span>
-              <h2 className="text-base sm:text-lg font-bold text-white tracking-wide">
-                Chưa biết con hổng kiến thức ở phần nào?
-              </h2>
-              <p className="text-xs text-indigo-200 leading-relaxed">
-                Tải ảnh bài tập làm sai hoặc bài kiểm tra, AI sẽ phân tích chính xác chuyên đề bị hổng
-                và đề xuất Top 3 Gia sư đã đạt điểm cao nhất về chuyên đề đó.
-              </p>
-            </div>
-            <Link
-              to="/ai-diagnosis"
-              className="relative z-10 px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center gap-1.5 shrink-0"
-            >
-              Chẩn đoán qua ảnh ngay <ArrowRight size={14} />
-            </Link>
-          </div>
+        <section className="space-y-5">
 
           {/* KHUNG TÌM KIẾM BẰNG CÂU VĂN TỰ NHIÊN (AI NATURAL SEARCH) */}
           <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-xs space-y-3">
@@ -454,7 +548,7 @@ export default function FindTutors() {
           )}
 
           {loading ? (
-            <div className="grid sm:grid-cols-2 gap-5">
+            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
               {Array.from({ length: 6 }).map((_, i) => (
                 <SkeletonTutorCard key={i} />
               ))}
@@ -486,7 +580,7 @@ export default function FindTutors() {
               />
             </div>
           ) : (
-            <div className="grid sm:grid-cols-2 gap-5">
+            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
               {tutors.map((tutor) => (
                 <div key={tutor.id} className="relative">
                   <TutorResultCard

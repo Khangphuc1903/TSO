@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Flag, ImagePlus, LogOut, MessageCircle, Send, Users } from "lucide-react";
+import { ArrowLeft, BookOpen, Flag, ImagePlus, LogOut, MessageCircle, Send, Sparkles, Users } from "lucide-react";
 import {
   getGroupFeed,
   getStudyGroup,
@@ -16,6 +16,7 @@ import {
   respondJoinRequest,
 } from "../api/studyGroups";
 import ConfirmModal from "../components/ui/ConfirmModal";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 import { API_ORIGIN } from "../api/axiosClient";
 import { avatarUrl, getUser, isLoggedIn, loginPath } from "../auth";
 
@@ -291,14 +292,68 @@ export default function StudyGroupDetail() {
   });
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB]">
-      <div className="mx-auto grid max-w-6xl items-start gap-4 px-4 py-8 lg:grid-cols-[240px_minmax(0,1fr)_260px]">
-        <aside className="hidden space-y-3 lg:sticky lg:top-20 lg:block">
-          <div className="rounded-2xl bg-white p-4 shadow-sm">
-            <Link to="/study-groups" className="text-xs font-medium text-brand-700">← Tất cả nhóm</Link>
-            <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Giới thiệu</p>
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={75} shootingStars />
+        <div className="relative z-10 mx-auto max-w-[1440px] px-4 pb-16 pt-8 sm:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link
+              to="/study-groups"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-200 hover:text-white transition-colors"
+            >
+              <ArrowLeft size={16} />
+              Tất cả nhóm học
+            </Link>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-amber-300 backdrop-blur-sm">
+              <BookOpen size={13} />
+              {group.subjectName || "Tổng hợp"}
+            </span>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">{group.title}</h1>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-200/90 sm:text-base">
+                {group.description || "Nhóm hỏi bài và thảo luận chuyên môn cùng gia sư."}
+              </p>
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                <Users size={14} className="text-amber-300" />
+                <span>{group.memberCount} thành viên</span>
+                <span>·</span>
+                <span>Trưởng nhóm {group.ownerName}</span>
+                <RoleMark role={group.ownerRole} />
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                to="/study-groups/mine"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20"
+              >
+                Nhóm của tôi
+              </Link>
+              {(group.isMember || group.isOwner) && (
+                <button
+                  type="button"
+                  onClick={() => setLeaveOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/30 bg-rose-500/20 px-4 py-2.5 text-sm font-semibold text-rose-100 backdrop-blur-sm transition-colors hover:bg-rose-500/30"
+                >
+                  <LogOut size={15} />
+                  Thoát nhóm
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="relative z-20 mx-auto -mt-8 grid max-w-[1440px] items-start gap-6 px-4 sm:px-8 lg:grid-cols-[280px_minmax(0,1fr)_300px]">
+        <aside className="hidden space-y-4 lg:sticky lg:top-20 lg:block">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Giới thiệu nhóm</p>
             <p className="mt-2 text-sm leading-6 text-slate-700">{group.description || "Nhóm hỏi bài do gia sư phụ trách."}</p>
-            <dl className="mt-4 space-y-2 text-sm">
+            <dl className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 text-sm">
               <div className="flex justify-between gap-3">
                 <dt className="text-slate-400">Môn</dt>
                 <dd className="font-medium text-slate-800">{group.subjectName || "Tổng hợp"}</dd>
@@ -316,41 +371,21 @@ export default function StudyGroupDetail() {
         </aside>
 
         <div className="min-w-0">
-        <header className="rounded-3xl bg-white p-6 shadow-sm">
-          <p className="text-xs font-medium text-brand-700">{group.subjectName}</p>
-          <h1 className="mt-1 text-3xl font-bold text-slate-900">{group.title}</h1>
-          <p className="mt-2 text-sm text-slate-600">{group.description || "Nhóm hỏi bài."}</p>
-          <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <Users size={14} /> {group.memberCount} thành viên · Chủ nhóm {group.ownerName}
-            <RoleMark role={group.ownerRole} />
-          </p>
-          {(group.isMember || group.isOwner) && (
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={() => setLeaveOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
-              >
-                <LogOut size={14} />
-                Thoát nhóm
-              </button>
-            </div>
-          )}
-          {!group.isMember && (
-            <div className="mt-4">
-              {group.myStatus === "Pending" ? (
-                <p className="text-sm text-amber-700">Lời xin đang chờ gia sư duyệt.</p>
-              ) : (
-                <div className="space-y-2">
-                  <input value={joinNote} onChange={(e) => setJoinNote(e.target.value)} placeholder="Lời nhắn cho gia sư (không bắt buộc)" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-                  <button type="button" onClick={join} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white">Xin vào nhóm</button>
-                </div>
-              )}
-            </div>
-          )}
-        </header>
+        {!group.isMember && (
+          <div className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            {group.myStatus === "Pending" ? (
+              <p className="text-sm font-medium text-amber-700">Lời xin gia nhập đang chờ gia sư duyệt.</p>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm font-semibold text-slate-800">Tham gia nhóm để đặt câu hỏi và xem lời giải</p>
+                <input value={joinNote} onChange={(e) => setJoinNote(e.target.value)} placeholder="Lời nhắn cho gia sư (không bắt buộc)" className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                <button type="button" onClick={join} className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 transition-colors">Xin vào nhóm</button>
+              </div>
+            )}
+          </div>
+        )}
 
-        {(error || note) && <p className={`mt-3 rounded-xl px-3 py-2 text-sm ${error ? "bg-red-50 text-red-600" : "bg-emerald-50 text-emerald-700"}`}>{error || note}</p>}
+        {(error || note) && <p className={`mb-4 rounded-xl px-4 py-3 text-sm ${error ? "bg-red-50 text-red-600 border border-red-100" : "bg-emerald-50 text-emerald-700 border border-emerald-100"}`}>{error || note}</p>}
 
         {group.canModerate && (
           <section id="duyet" className="mt-4 scroll-mt-24 rounded-2xl border border-amber-300 bg-white p-4 shadow-sm">
@@ -419,7 +454,12 @@ export default function StudyGroupDetail() {
                 </div>
               </section>
             )}
-            {publishedPosts.length === 0 && <p className="text-center text-sm text-slate-400">Chưa có bài đã duyệt.</p>}
+            {publishedPosts.length === 0 && (
+              <div className="rounded-2xl border border-slate-200/80 bg-white px-6 py-12 text-center shadow-xs">
+                <p className="text-sm font-medium text-slate-600">Chưa có bài đã duyệt trong nhóm này.</p>
+                <p className="mt-1 text-xs text-slate-400">Hãy đặt câu hỏi đầu tiên ở khung phía trên để gia sư hỗ trợ nhé.</p>
+              </div>
+            )}
             {publishedPosts.map((post) => (
               <article key={post.postId} className="rounded-2xl bg-white p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
@@ -515,24 +555,34 @@ export default function StudyGroupDetail() {
         )}
         </div>
 
-        <aside className="hidden lg:sticky lg:top-20 lg:block">
-          <div className="rounded-2xl bg-white p-4 shadow-sm">
+        <aside className="hidden space-y-4 lg:sticky lg:top-20 lg:block">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-slate-800">Thành viên</h2>
-              <span className="text-xs text-slate-400">{group.memberCount}</span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{group.memberCount}</span>
             </div>
-            <ul className="mt-3 max-h-[70vh] space-y-2 overflow-y-auto pr-1">
+            <ul className="mt-3 max-h-[55vh] space-y-2.5 overflow-y-auto pr-1">
               {members.length === 0 && <li className="text-sm text-slate-400">Chưa có danh sách thành viên.</li>}
               {members.map((person) => (
-                <li key={person.userId} className="flex items-center gap-2">
-                  <img src={face(person)} alt="" className="h-8 w-8 rounded-full object-cover" />
+                <li key={person.userId} className="flex items-center gap-2.5">
+                  <img src={face(person)} alt="" className="h-8 w-8 rounded-full object-cover ring-1 ring-slate-100" />
                   <div className="min-w-0">
-                    <p className="truncate text-sm text-slate-800">{person.fullName}</p>
+                    <p className="truncate text-sm font-medium text-slate-800">{person.fullName}</p>
                     <p className="text-[11px] text-slate-400">{person.fullName === group.ownerName ? "Trưởng nhóm" : person.role}</p>
                   </div>
                 </li>
               ))}
             </ul>
+          </div>
+
+          <div className="rounded-2xl bg-slate-900 p-5 text-white shadow-sm">
+            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
+              <Sparkles size={14} />
+              Mẹo hỏi bài hiệu quả
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-300">
+              Chụp rõ đề bài và phần bạn đã thử giải để gia sư và các bạn trong nhóm nhìn ra chỗ vướng nhanh nhất.
+            </p>
           </div>
         </aside>
       </div>

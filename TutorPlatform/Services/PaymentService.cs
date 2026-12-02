@@ -470,37 +470,37 @@ public class PaymentService
                     .ThenInclude(cp => cp.RefundRules)
             .FirstOrDefaultAsync(b => b.BookingId == bookingId, ct);
 
-        if (booking == null || booking.StudentId != userId)
+        if (booking == null || (booking.StudentId != userId && booking.TutorId != userId))
             return null;
 
+        var isTutor = booking.TutorId == userId;
         var startDateTime = booking.ScheduledDate.ToDateTime(booking.StartTime);
         var hoursRemaining = (startDateTime - DateTime.Now).TotalHours;
 
         var policy = booking.Tutor?.CancellationPolicies?.FirstOrDefault();
-        decimal refundPercentage = 0m;
-        string policyType = policy?.PolicyType ?? "Moderate";
-        string description = policy?.Description ?? "Chính sách hủy chuẩn: Hủy trước 24h hoàn 100%, trước 12-24h hoàn 50%, dưới 12h không hoàn tiền.";
+        decimal refundPercentage;
+        string policyType;
+        string description;
 
-        if (booking.Status is "Pending" or "AwaitingTutor")
+        if (isTutor)
         {
             refundPercentage = 100m;
-            description = "Buổi học đang chờ xác nhận/thanh toán. Bạn được hoàn/hủy 100% ở trạng thái này.";
+            policyType = "Gia sư hủy buổi học (Hoàn 100%)";
+            description = "Gia sư hủy buổi học: Hệ thống sẽ hoàn trả 100% số tiền học viên đã thanh toán.";
         }
-        else if (policy != null && policy.RefundRules.Any())
+        else if (booking.Status is "Pending" or "AwaitingTutor")
         {
-            var matchedRule = policy.RefundRules
-                .Where(r => hoursRemaining >= r.MinHoursBeforeStart)
-                .OrderByDescending(r => r.MinHoursBeforeStart)
-                .FirstOrDefault();
-
-            refundPercentage = matchedRule?.RefundPercentage ?? 0m;
+            refundPercentage = 100m;
+            policyType = "Đơn chưa xác nhận (Hoàn 100%)";
+            description = "Buổi học đang chờ xác nhận/thanh toán. Bạn được hoàn/hủy 100% ở trạng thái này.";
         }
         else
         {
-            // Default Moderate Policy
+            policyType = policy?.PolicyType ?? "Chính sách hủy chuẩn";
+            description = "Chính sách hủy buổi học: Hủy trước 24h hoàn 100%, trước 12–24h hoàn 50%, trong vòng 12h trước buổi học hoàn 20%.";
             if (hoursRemaining >= 24) refundPercentage = 100m;
             else if (hoursRemaining >= 12) refundPercentage = 50m;
-            else refundPercentage = 0m;
+            else refundPercentage = 20m;
         }
 
         var paidAmount = await _db.Payments
@@ -513,7 +513,7 @@ public class PaymentService
         return new RefundPreviewDto
         {
             BookingId = booking.BookingId,
-            OriginalPrice = booking.Price,
+            OriginalPrice = refundBase,
             HoursRemaining = Math.Round(hoursRemaining, 1),
             RefundPercentage = refundPercentage,
             RefundAmount = refundAmount,
@@ -536,7 +536,9 @@ public class PaymentService
         if (booking == null)
             return (false, StatusCodes.Status404NotFound, "Không tìm thấy buổi học.");
 
-        if (booking.StudentId != userId)
+        var isStudent = booking.StudentId == userId;
+        var isTutor = booking.TutorId == userId;
+        if (!isStudent && !isTutor)
             return (false, StatusCodes.Status403Forbidden, "Bạn không có quyền hủy buổi học này.");
 
         if (booking.Status == "Cancelled")
@@ -556,7 +558,10 @@ public class PaymentService
 
         booking.Status = "Cancelled";
         booking.CancelledBy = userId;
-        booking.CancellationReason = reason ?? "Học viên chủ động hủy";
+        booking.CancelledAt = DateTime.UtcNow;
+        booking.CancellationReason = string.IsNullOrWhiteSpace(reason)
+            ? (isTutor ? "Gia sư chủ động hủy buổi học" : "Học viên chủ động hủy")
+            : reason.Trim();
 
         // Giải phóng slot nếu slot riêng lẻ
         if (booking.Slot != null && !booking.Slot.IsRecurring)
@@ -574,7 +579,7 @@ public class PaymentService
                 BookingId = booking.BookingId,
                 Amount = preview.RefundAmount,
                 RefundPercent = preview.RefundPercentage,
-                Reason = reason ?? "Học viên hủy lịch",
+                Reason = booking.CancellationReason,
                 Status = "Processed",
                 ProcessedAt = DateTime.UtcNow,
                 CreatedAt = DateTime.UtcNow
@@ -592,7 +597,26 @@ public class PaymentService
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        // Thông báo cho gia sư
+        if (isTutor)
+        {
+            var studentMsg = successPayment != null
+                ? $"Gia sư đã hủy buổi học #{booking.BookingId}. Số tiền {preview.RefundAmount:N0} ₫ (100%) sẽ được hoàn trả cho bạn. Lý do: {booking.CancellationReason}"
+                : $"Gia sư đã hủy buổi học #{booking.BookingId}. Lý do: {booking.CancellationReason}";
+            await _notifications.NotifyAsync(
+                booking.StudentId,
+                "BookingCancelled",
+                "Gia sư đã hủy buổi học",
+                studentMsg,
+                "Booking",
+                booking.BookingId,
+                ct);
+
+            return (true, StatusCodes.Status200OK, successPayment != null
+                ? $"Đã hủy buổi học. Học viên được hoàn 100% ({preview.RefundAmount:N0} ₫)."
+                : "Đã hủy buổi học thành công.");
+        }
+
+        // Thông báo cho gia sư khi học viên hủy
         await _notifications.NotifyAsync(
             booking.TutorId,
             "BookingCancelled",

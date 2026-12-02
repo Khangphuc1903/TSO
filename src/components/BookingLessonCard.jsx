@@ -1,4 +1,4 @@
-import { Calendar, Clock, MapPin, MessageCircle, Wallet, Flag } from "lucide-react";
+import { Calendar, CheckCircle2, Clock, CreditCard, Flag, MapPin, MessageCircle, ShieldCheck, Wallet } from "lucide-react";
 import { useState } from "react";
 import { createTutorReview } from "../api/study";
 import ReportModal from "./ReportModal";
@@ -10,12 +10,36 @@ import {
 } from "../utils/learningReportLabels";
 
 const STATUS = {
-  AwaitingTutor: { label: "Chờ gia sư xác nhận", className: "bg-orange-50 text-orange-700 border border-orange-200" },
-  Pending: { label: "Chờ xác nhận", className: "bg-orange-50 text-orange-600" },
-  Confirmed: { label: "Đã xác nhận", className: "bg-verified-50 text-verified-600" },
-  Rejected: { label: "Từ chối", className: "bg-red-50 text-red-600" },
-  Cancelled: { label: "Đã hủy", className: "bg-slate-100 text-slate-600" },
-  Completed: { label: "Hoàn thành", className: "bg-brand-50 text-brand-700" },
+  AwaitingTutor: {
+    label: "Chờ gia sư xác nhận",
+    className: "bg-amber-50 text-amber-800 border border-amber-200",
+    bar: "bg-amber-400",
+  },
+  Pending: {
+    label: "Chờ xác nhận",
+    className: "bg-amber-50 text-amber-800 border border-amber-200",
+    bar: "bg-amber-400",
+  },
+  Confirmed: {
+    label: "Đã xác nhận",
+    className: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+    bar: "bg-emerald-500",
+  },
+  Rejected: {
+    label: "Từ chối",
+    className: "bg-rose-50 text-rose-700 border border-rose-200",
+    bar: "bg-rose-400",
+  },
+  Cancelled: {
+    label: "Đã hủy",
+    className: "bg-slate-100 text-slate-600 border border-slate-200",
+    bar: "bg-slate-300",
+  },
+  Completed: {
+    label: "Hoàn thành",
+    className: "bg-sky-50 text-sky-700 border border-sky-200",
+    bar: "bg-sky-500",
+  },
 };
 
 export default function BookingLessonCard({
@@ -30,121 +54,162 @@ export default function BookingLessonCard({
   const [reportStudentOpen, setReportStudentOpen] = useState(false);
   let status = STATUS[booking.status] || {
     label: booking.status,
-    className: "bg-slate-100 text-slate-600",
+    className: "bg-slate-100 text-slate-600 border border-slate-200",
+    bar: "bg-slate-300",
   };
 
   if (booking.status === "Pending") {
     if (booking.paymentStatus === "Success") {
-      status = { label: "Chờ gia sư duyệt", className: "bg-amber-50 text-amber-700 border border-amber-200" };
+      status = {
+        label: "Chờ gia sư duyệt",
+        className: "bg-amber-50 text-amber-800 border border-amber-200",
+        bar: "bg-amber-400",
+      };
     } else if (booking.isCustomRequest) {
-      status = { label: "Gia sư đã duyệt · Chờ thanh toán", className: "bg-emerald-50 text-emerald-700 border border-emerald-200" };
+      status = {
+        label: "Gia sư đã duyệt · Chờ thanh toán",
+        className: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+        bar: "bg-emerald-500",
+      };
     } else {
-      status = { label: "Lịch có sẵn · Chờ thanh toán", className: "bg-orange-50 text-orange-600 border border-orange-200" };
+      status = {
+        label: "Lịch có sẵn · Chờ thanh toán",
+        className: "bg-orange-50 text-orange-700 border border-orange-200",
+        bar: "bg-orange-400",
+      };
     }
   }
 
+  const paid = booking.paymentStatus === "Success";
+  const unpaid = (booking.paymentStatus === "Unpaid" || booking.paymentStatus === "Pending") &&
+    booking.status !== "Cancelled" &&
+    booking.status !== "Rejected";
+  const refunded = booking.paymentStatus === "Refunded" || booking.paymentStatus === "PartiallyRefunded";
+
   return (
-    <article className="bg-white rounded-2xl border border-slate-100 p-5 hover:shadow-md transition-shadow">
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <p className="text-xs font-semibold tracking-wide text-brand-600">
-              {booking.teachingMode || "Buổi học"}
+    <article className="relative bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-lg hover:border-brand-200/80 transition-all overflow-hidden">
+      <div className={`absolute inset-y-0 left-0 w-1.5 ${status.bar}`} />
+      <div className="p-5 pl-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-100 text-[11px] font-bold">
+                {booking.teachingMode || "Buổi học"}
+              </span>
+              {booking.isCustomRequest && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  Theo yêu cầu
+                </span>
+              )}
+              {booking.isToday && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-50 text-rose-600 border border-rose-200">
+                  Hôm nay
+                </span>
+              )}
+            </div>
+            <h3 className="font-bold text-base text-slate-900 truncate">{booking.subjectName || "Buổi học kèm"}</h3>
+            <p className="text-sm text-slate-500 mt-0.5">
+              {canWriteReport ? "Học viên: " : "Gia sư: "}
+              <span className="font-medium text-slate-700">{counterpartName || "—"}</span>
             </p>
-            {booking.isCustomRequest && (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                Theo yêu cầu (Other)
+          </div>
+
+          <div className="flex flex-col items-end gap-1.5 shrink-0">
+            <span className={`text-xs font-semibold px-3 py-1 rounded-full whitespace-nowrap ${status.className}`}>
+              {status.label}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-sm text-slate-600 mb-4 rounded-xl bg-slate-50/80 border border-slate-100 p-3">
+          <p className="flex items-center gap-2 font-medium text-slate-700">
+            <Calendar size={15} className="text-brand-600 shrink-0" />
+            <span>{booking.scheduledDate}</span>
+          </p>
+          <p className="flex items-center gap-2 font-medium text-slate-700">
+            <Clock size={15} className="text-brand-600 shrink-0" />
+            <span>{booking.startTime} – {booking.endTime}</span>
+          </p>
+          {booking.price != null && (
+            <p className="flex items-center gap-2 font-bold text-slate-900">
+              <Wallet size={15} className="text-brand-600 shrink-0" />
+              <span>{Number(booking.price).toLocaleString("vi-VN")} ₫</span>
+            </p>
+          )}
+          {booking.location && (
+            <p className="flex items-center gap-2 sm:col-span-2 lg:col-span-3 text-xs text-slate-600 pt-1 border-t border-slate-200/60">
+              <MapPin size={14} className="text-brand-600 shrink-0" />
+              <span className="truncate">{booking.location}</span>
+            </p>
+          )}
+        </div>
+
+        {/* Giao dịch & trạng thái xác nhận */}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {paid && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                <ShieldCheck size={13} />
+                {booking.status === "Completed" ? "Đã thanh toán · Đã giải ngân" : "Đã thanh toán · Ký quỹ an toàn"}
+              </span>
+            )}
+            {unpaid && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 font-semibold">
+                <CreditCard size={13} />
+                Chờ thanh toán PayOS
+              </span>
+            )}
+            {refunded && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 font-semibold">
+                <Wallet size={13} />
+                {booking.paymentStatus === "Refunded" ? "Đã hoàn tiền 100%" : "Đã hoàn một phần"}
               </span>
             )}
           </div>
-          <h3 className="font-semibold text-slate-900 mt-0.5">{booking.subjectName}</h3>
-          <p className="text-sm text-slate-500 mt-0.5">{counterpartName}</p>
-        </div>
-        <div className="flex flex-col items-end gap-1.5">
-          <span className={`text-[11px] font-medium px-2.5 py-1 rounded-full whitespace-nowrap ${status.className}`}>
-            {status.label}
-          </span>
-          {booking.paymentStatus === "Success" && (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-              Đã thanh toán (Tạm giữ)
-            </span>
-          )}
-          {(booking.paymentStatus === "Unpaid" || booking.paymentStatus === "Pending") && booking.status !== "Cancelled" && booking.status !== "Rejected" && (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-              Chưa thanh toán
-            </span>
-          )}
-          {booking.paymentStatus === "Refunded" && (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
-              Đã hoàn tiền (100%)
-            </span>
-          )}
-          {booking.paymentStatus === "PartiallyRefunded" && (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
-              Đã hoàn một phần
-            </span>
+
+          {booking.status === "Confirmed" && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${booking.tutorCompleted ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-50 text-slate-500 border-slate-200"}`}>
+                <CheckCircle2 size={12} /> Gia sư {booking.tutorCompleted ? "đã xong" : "chưa xong"}
+              </span>
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${booking.studentCompleted ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-50 text-slate-500 border-slate-200"}`}>
+                <CheckCircle2 size={12} /> Học viên {booking.studentCompleted ? "đã xong" : "chưa xong"}
+              </span>
+            </div>
           )}
         </div>
-      </div>
 
-      {booking.status === "Confirmed" && (
-        <p className="mb-3 text-xs text-slate-500">
-          Gia sư {booking.tutorCompleted ? "đã xác nhận dạy xong" : "chưa xác nhận"} · Học sinh {booking.studentCompleted ? "đã xác nhận học xong" : "chưa xác nhận"}
-        </p>
-      )}
-      <div className="grid sm:grid-cols-2 gap-2 text-sm text-slate-600 mb-4">
-        <p className="flex items-center gap-2">
-          <Calendar size={15} className="text-brand-600" />
-          {booking.scheduledDate}
-        </p>
-        <p className="flex items-center gap-2">
-          <Clock size={15} className="text-brand-600" />
-          {booking.startTime} – {booking.endTime}
-        </p>
-        {booking.location && (
-          <p className="flex items-center gap-2 sm:col-span-2">
-            <MapPin size={15} className="text-brand-600" />
-            {booking.location}
-          </p>
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+          {onChat && (
+            <button
+              type="button"
+              onClick={onChat}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:text-brand-700 hover:border-brand-300 hover:bg-brand-50/60 transition-colors cursor-pointer"
+            >
+              <MessageCircle size={14} />
+              Nhắn tin
+            </button>
+          )}
+          {actions}
+          {canWriteReport && (
+            <button
+              type="button"
+              onClick={() => setReportStudentOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50/50 transition-colors ml-auto cursor-pointer"
+              title="Báo cáo học viên vi phạm (kèm lý do & bằng chứng)"
+            >
+              <Flag size={13} />
+              Báo cáo học viên
+            </button>
+          )}
+        </div>
+        {booking.status === "Completed" && (
+          <LessonReview booking={booking} isTutor={canWriteReport} onReviewed={onReviewed} />
         )}
-        {booking.price != null && (
-          <p className="flex items-center gap-2">
-            <Wallet size={15} className="text-brand-600" />
-            {Number(booking.price).toLocaleString("vi-VN")} đ
-          </p>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {onChat && (
-          <button
-            type="button"
-            onClick={onChat}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:text-brand-600 hover:border-brand-200 transition-colors"
-          >
-            <MessageCircle size={15} />
-            Nhắn tin
-          </button>
-        )}
-        {actions}
-        {canWriteReport && (
-          <button
-            type="button"
-            onClick={() => setReportStudentOpen(true)}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 text-xs font-medium text-slate-500 hover:text-red-600 hover:border-red-200 transition-colors ml-auto sm:ml-0"
-            title="Báo cáo học viên vi phạm (kèm lý do & bằng chứng)"
-          >
-            <Flag size={13} />
-            Báo cáo học viên
-          </button>
+        {(booking.status === "Completed" || booking.status === "Confirmed") && booking.learnerIsParent && (
+          <LessonReportPanel booking={booking} canWrite={canWriteReport} onSave={onSaveReport} />
         )}
       </div>
-      {booking.status === "Completed" && (
-        <LessonReview booking={booking} isTutor={canWriteReport} onReviewed={onReviewed} />
-      )}
-      {(booking.status === "Completed" || booking.status === "Confirmed") && booking.learnerIsParent && (
-        <LessonReportPanel booking={booking} canWrite={canWriteReport} onSave={onSaveReport} />
-      )}
 
       {/* Modal Báo cáo học viên */}
       <ReportModal

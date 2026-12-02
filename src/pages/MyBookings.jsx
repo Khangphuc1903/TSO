@@ -5,17 +5,22 @@ import {
   Sparkles,
   Calendar as CalendarIcon,
   List as ListIcon,
-  ChevronDown,
-  ChevronUp,
-  Clock,
+  CheckCircle2,
+  CreditCard,
   Filter,
+  MapPin,
   MessageCircle,
   Flag,
+  Receipt,
+  ShieldCheck,
+  Wallet,
+  X,
 } from "lucide-react";
 import BookingLessonCard from "../components/BookingLessonCard";
 import CancelRefundModal from "../components/CancelRefundModal";
 import MonthlyBookingsCalendar from "../components/MonthlyBookingsCalendar";
 import WeeklyScheduleManager from "../components/WeeklyScheduleManager";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 import ReportModal from "../components/ReportModal";
 import { getUser, isLoggedIn } from "../auth";
 import {
@@ -39,8 +44,6 @@ import {
   getPerformanceMeta,
 } from "../utils/learningReportLabels";
 
-const DAYS = ["", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
-
 const FILTERS = [
   { id: "all", label: "Tất cả" },
   { id: "today", label: "Hôm nay" },
@@ -62,10 +65,9 @@ export default function MyBookings() {
   const [info, setInfo] = useState("");
   const [cancelBookingId, setCancelBookingId] = useState(null);
   const [loading, setLoading] = useState(true);
-  // Popup chỉnh trạng thái ca dạy khi bấm vào lịch
+  // Popup chi tiết ca dạy / buổi học
   const [popupBooking, setPopupBooking] = useState(null);
   const [popupOpen, setPopupOpen] = useState(false);
-  const [popupContent, setPopupContent] = useState(null);
   // Confirm modal từ chối ca dạy (thay thế window.confirm trong popup)
   const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
   const [rejectBookingId, setRejectBookingId] = useState(null);
@@ -91,40 +93,16 @@ export default function MyBookings() {
   // Chế độ xem: "calendar" (Cuốn lịch tháng) hoặc "list" (Danh sách)
   const [viewMode, setViewMode] = useState("calendar");
   const [selectedDate, setSelectedDate] = useState(null);
-  const [showSlots, setShowSlots] = useState(true);
-
-  // Chuẩn hóa khung giờ cố định: luôn hiển thị theo Thứ trong tuần + Giờ học (không hiển thị ngày)
-  const fixedSlots = useMemo(() => {
-    return slots
-      .map((slot) => {
-        let dow = slot.dayOfWeek;
-        // Nếu slot cũ trong database có specificDate mà thiếu dayOfWeek thì chuyển thành Thứ tương ứng
-        if ((dow == null || dow < 1 || dow > 7) && slot.specificDate) {
-          const parts = slot.specificDate.split("-");
-          if (parts.length === 3) {
-            const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-            const jsDay = d.getDay();
-            dow = jsDay === 0 ? 7 : jsDay;
-          }
-        }
-        const safeDow = dow >= 1 && dow <= 7 ? dow : 1;
-        return {
-          ...slot,
-          resolvedDayOfWeek: safeDow,
-          dayLabel: DAYS[safeDow] || `Thứ ${safeDow}`,
-        };
-      })
-      .sort((a, b) => {
-        if (a.resolvedDayOfWeek !== b.resolvedDayOfWeek) {
-          return a.resolvedDayOfWeek - b.resolvedDayOfWeek;
-        }
-        return (a.startTime || "").localeCompare(b.startTime || "");
-      });
-  }, [slots]);
 
   const load = () =>
     getMyBookings()
-      .then(setItems)
+      .then((rows) =>
+        setItems(
+          (Array.isArray(rows) ? rows : []).filter(
+            (b) => b.status !== "Cancelled" && b.status !== "Rejected"
+          )
+        )
+      )
       .finally(() => setLoading(false));
 
   useEffect(() => {
@@ -138,6 +116,44 @@ export default function MyBookings() {
       }
     }
   }, [navigate, isTutor]);
+
+  const summary = useMemo(() => {
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    let today = 0;
+    let pending = 0;
+    let confirmed = 0;
+    let completed = 0;
+    let totalAmount = 0;
+    for (const b of items) {
+      if (b.isToday || (b.scheduledDate || "").startsWith(todayKey)) today += 1;
+      if (b.status === "Pending" || b.status === "AwaitingTutor") pending += 1;
+      if (b.status === "Confirmed") confirmed += 1;
+      if (b.status === "Completed") completed += 1;
+      if (b.paymentStatus === "Success" || b.status === "Confirmed" || b.status === "Completed") {
+        totalAmount += Number(b.price || 0);
+      }
+    }
+    return {
+      total: items.length,
+      today,
+      pending,
+      confirmed,
+      completed,
+      totalAmount,
+    };
+  }, [items]);
+
+  const filterCounts = useMemo(
+    () => ({
+      all: summary.total,
+      today: summary.today,
+      pending: summary.pending,
+      confirmed: summary.confirmed,
+      completed: summary.completed,
+    }),
+    [summary]
+  );
 
   const filteredByStatus = useMemo(() => {
     const now = new Date();
@@ -162,6 +178,111 @@ export default function MyBookings() {
     ? Number(popupBooking.tutorId) === Number(user?.userId)
     : false;
 
+  const renderBookingActions = (b, closePopupOnAct = false) => {
+    const teaching = Number(b.tutorId) === Number(user?.userId);
+    const fullWidth = closePopupOnAct;
+    const unpaid =
+      (b.paymentStatus === "Unpaid" || b.paymentStatus === "Pending") &&
+      b.status !== "Cancelled" &&
+      b.status !== "Rejected" &&
+      Number(b.price) > 0;
+    const waitPayForPending = b.status === "Pending" && b.paymentStatus !== "Success" && Number(b.price) > 0;
+    const canTutorConfirm = teaching && (b.status === "AwaitingTutor" || (b.status === "Pending" && !waitPayForPending));
+    const canComplete =
+      b.status === "Confirmed" &&
+      ((teaching && !b.tutorCompleted) || (!teaching && !b.studentCompleted));
+    const canCancel =
+      b.status === "Confirmed" ||
+      (!teaching && (b.status === "Pending" || b.status === "AwaitingTutor"));
+
+    return (
+      <>
+        {!teaching && unpaid && (
+          <Link
+            to={`/checkout/${b.bookingId}`}
+            onClick={() => closePopupOnAct && setPopupOpen(false)}
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition-colors ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+          >
+            <CreditCard size={14} />
+            Thanh toán ngay
+          </Link>
+        )}
+
+        {teaching && waitPayForPending && (
+          <span className={`inline-flex items-center justify-center px-3 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold ${fullWidth ? "w-full h-10" : "h-9"}`}>
+            Đang chờ học viên thanh toán PayOS
+          </span>
+        )}
+
+        {canTutorConfirm && (
+          <>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const res = await confirmBooking(b.bookingId);
+                  setInfo(res.message);
+                  await load();
+                  if (closePopupOnAct) setPopupOpen(false);
+                } catch (err) {
+                  setError(err.response?.data?.message || "Lỗi khi xác nhận buổi học.");
+                }
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+            >
+              <CheckCircle2 size={14} />
+              Xác nhận ca dạy
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRejectBookingId(b.bookingId);
+                setRejectConfirmOpen(true);
+                if (closePopupOnAct) setPopupOpen(false);
+              }}
+              className={`inline-flex items-center justify-center px-3.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+            >
+              Từ chối ca dạy
+            </button>
+          </>
+        )}
+
+        {canComplete && (
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const res = await completeBooking(b.bookingId);
+                setInfo(res.message);
+                await load();
+                if (closePopupOnAct) setPopupOpen(false);
+              } catch (err) {
+                setError(err.response?.data?.message || "Không xác nhận hoàn thành được.");
+              }
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+          >
+            <CheckCircle2 size={14} />
+            {teaching ? "Xác nhận đã dạy xong" : "Xác nhận đã học xong"}
+          </button>
+        )}
+
+        {canCancel && (
+          <button
+            type="button"
+            onClick={() => {
+              setCancelBookingId(b.bookingId);
+              if (closePopupOnAct) setPopupOpen(false);
+            }}
+            className={`inline-flex items-center justify-center px-3.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-xs font-semibold transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+          >
+            Hủy &amp; Hoàn tiền
+          </button>
+        )}
+      </>
+    );
+  };
+
   const handleConfirmRejectBooking = async () => {
     setRejectConfirmOpen(false);
     try {
@@ -175,32 +296,38 @@ export default function MyBookings() {
 
   return (
     <div className="min-h-screen bg-surface">
-      <section className="relative overflow-hidden pt-12 pb-8 px-6">
-        <div
-          className="absolute inset-0 -z-10"
-          style={{
-            background: "radial-gradient(60% 50% at 50% 0%, rgba(59,91,219,0.12), transparent)",
-          }}
-        />
-        <div className="max-w-5xl mx-auto">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-700 bg-brand-50 px-3 py-1.5 rounded-full w-fit">
-              <Sparkles size={14} />
-              Lịch học được xác thực trên TSG
-            </span>
+      {/* Banner đầu trang đồng bộ phong cách TSG */}
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-75" starCount={65} shootingStars={false} />
+        <div className="relative z-10 max-w-6xl mx-auto px-6 pt-10 pb-20">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-100 bg-white/10 border border-white/20 backdrop-blur-md px-3 py-1.5 rounded-full">
+                <Sparkles size={13} className="text-teal-300" />
+                {isTutor ? "Lịch dạy & Ký quỹ PayOS" : "Lịch học được xác thực trên TSG"}
+              </span>
+              <Link
+                to="/payments"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-white/90 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 backdrop-blur-md px-3 py-1.5 rounded-full transition-colors"
+              >
+                <Receipt size={13} className="text-emerald-300" />
+                Lịch sử giao dịch
+              </Link>
+            </div>
 
             {/* Nút chuyển đổi chế độ xem: Cuốn lịch tháng / Danh sách */}
-            <div className="inline-flex items-center bg-white p-1 rounded-2xl border border-slate-200/80 shadow-xs self-start sm:self-auto">
+            <div className="inline-flex items-center bg-slate-950/40 backdrop-blur-md p-1 rounded-2xl border border-white/15 self-start md:self-auto">
               <button
                 type="button"
                 onClick={() => {
                   setViewMode("calendar");
                   setSelectedDate(null);
                 }}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   viewMode === "calendar"
-                    ? "bg-brand-600 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-white/80 hover:text-white hover:bg-white/10"
                 }`}
               >
                 <CalendarIcon size={14} />
@@ -212,10 +339,10 @@ export default function MyBookings() {
                   setViewMode("list");
                   setSelectedDate(null);
                 }}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   viewMode === "list"
-                    ? "bg-brand-600 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-white/80 hover:text-white hover:bg-white/10"
                 }`}
               >
                 <ListIcon size={14} />
@@ -224,20 +351,66 @@ export default function MyBookings() {
             </div>
           </div>
 
-          <h1 className="text-3xl sm:text-4xl font-bold text-slate-900">
-            Lịch <span className="text-brand-600">{isTutor ? "dạy" : isParent ? "của con" : "học"}</span>
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
+            Lịch <span className="bg-gradient-to-r from-teal-200 to-emerald-200 bg-clip-text text-transparent">{isTutor ? "dạy" : isParent ? "của con" : "học"}</span> &amp; Giao dịch
           </h1>
-          <p className="text-slate-500 mt-2 max-w-xl">
+          <p className="text-white/75 mt-2 max-w-2xl text-sm sm:text-base">
             {isTutor
-              ? "Theo dõi toàn bộ ca dạy trên cuốn lịch theo tháng, xác nhận đơn và hoàn thành buổi học."
+              ? "Quản lý toàn bộ ca dạy theo tháng, duyệt đơn học viên, theo dõi tiền ký quỹ PayOS và báo cáo buổi học."
               : isParent
-                ? "Đặt lịch, thanh toán và theo dõi buổi học của con trên cuốn lịch tháng trực quan."
-                : "Theo dõi các buổi đã đặt với gia sư, đơn chờ xác nhận và lịch học theo tháng."}
+                ? "Theo dõi lịch học của con theo tháng, thanh toán ký quỹ PayOS và xem nhận xét từ gia sư."
+                : "Theo dõi toàn bộ buổi học, thanh toán PayOS ký quỹ an toàn và trao đổi trực tiếp với gia sư."}
           </p>
         </div>
       </section>
 
-      <main className="max-w-5xl mx-auto px-6 pb-16">
+      {/* 4 Thẻ thống kê nổi */}
+      <div className="relative z-20 max-w-6xl mx-auto px-6 -mt-12 mb-7">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-md shadow-slate-200/40 p-4 flex items-center gap-3.5">
+            <span className="h-11 w-11 rounded-xl bg-brand-50 text-brand-600 grid place-items-center shrink-0">
+              <CalendarClock size={20} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Tổng buổi</p>
+              <p className="text-xl font-extrabold text-slate-900">{summary.total}</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-md shadow-slate-200/40 p-4 flex items-center gap-3.5">
+            <span className="h-11 w-11 rounded-xl bg-amber-50 text-amber-600 grid place-items-center shrink-0">
+              <CreditCard size={20} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Chờ xử lý</p>
+              <p className="text-xl font-extrabold text-amber-600">{summary.pending}</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-md shadow-slate-200/40 p-4 flex items-center gap-3.5">
+            <span className="h-11 w-11 rounded-xl bg-emerald-50 text-emerald-600 grid place-items-center shrink-0">
+              <CheckCircle2 size={20} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Đã xác nhận</p>
+              <p className="text-xl font-extrabold text-emerald-600">{summary.confirmed}</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-md shadow-slate-200/40 p-4 flex items-center gap-3.5">
+            <span className="h-11 w-11 rounded-xl bg-sky-50 text-sky-600 grid place-items-center shrink-0">
+              <Wallet size={20} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                {isTutor ? "Giá trị ca dạy" : "Học phí giao dịch"}
+              </p>
+              <p className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+                {summary.totalAmount.toLocaleString("vi-VN")} ₫
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <main className="max-w-6xl mx-auto px-6 pb-16">
         {/* Lịch dạy cố định hàng tuần (Thứ 2 đến Chủ nhật) */}
         {isTutor && (
           <WeeklyScheduleManager
@@ -254,31 +427,41 @@ export default function MyBookings() {
           />
         )}
 
-        {/* Thanh lọc trạng thái (khi xem dạng danh sách hoặc muốn lọc nhanh) */}
-        <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 p-2 mb-6">
+        {/* Thanh lọc trạng thái */}
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-2 mb-6">
           <div className="flex items-center justify-between gap-3 overflow-x-auto">
-            <div className="flex items-center gap-1">
-              <span className="text-xs font-bold text-slate-500 px-3 flex items-center gap-1 shrink-0">
-                <Filter size={13} />
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-500 px-3 flex items-center gap-1.5 shrink-0">
+                <Filter size={13} className="text-brand-600" />
                 Lọc:
               </span>
-              {FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => {
-                    setFilter(f.id);
-                    setSelectedDate(null);
-                  }}
-                  className={`px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
-                    filter === f.id && !selectedDate
-                      ? "bg-brand-600 text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
+              {FILTERS.map((f) => {
+                const active = filter === f.id && !selectedDate;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setFilter(f.id);
+                      setSelectedDate(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                      active
+                        ? "bg-brand-600 text-white shadow-sm"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {filterCounts[f.id] ?? 0}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {selectedDate && (
@@ -289,7 +472,7 @@ export default function MyBookings() {
                 <button
                   type="button"
                   onClick={() => setSelectedDate(null)}
-                  className="text-xs text-slate-500 hover:text-red-600 font-bold"
+                  className="text-xs text-slate-500 hover:text-red-600 font-bold cursor-pointer"
                 >
                   ✕ Hủy
                 </button>
@@ -334,148 +517,145 @@ export default function MyBookings() {
                   setReportHomework(b.lessonHomework || "");
                   setReportError("");
                   setPopupOpen(true);
-                  // Xác định nội dung popup tùy theo trạng thái
-                  const teaching = Number(b.tutorId) === Number(user?.userId);
-                  if (teaching && (b.status === "Pending" || b.status === "AwaitingTutor")) {
-                    setPopupContent((
-                      <>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              const res = await confirmBooking(b.bookingId);
-                              setInfo(res.message);
-                              await load();
-                              setPopupOpen(false);
-                            } catch (err) {
-                              setError(err.response?.data?.message || "Lỗi khi xác nhận buổi học.");
-                            }
-                          }}
-                          className="w-full h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors shadow-sm"
-                        >
-                          Xác nhận ca dạy
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRejectBookingId(b.bookingId);
-                            setRejectConfirmOpen(true);
-                            setPopupOpen(false);
-                          }}
-                          className="w-full h-10 rounded-lg border border-red-200 text-red-600 text-sm font-medium hover:bg-red-50 transition-colors"
-                        >
-                          Từ chối ca dạy
-                        </button>
-                      </>
-                    ));
-                  } else if (teaching && b.status === "Confirmed") {
-                    setPopupContent((
-                      <>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              const res = await completeBooking(b.bookingId);
-                              setInfo(res.message);
-                              await load();
-                              setPopupOpen(false);
-                            } catch (err) {
-                              setError(err.response?.data?.message || "Không xác nhận hoàn thành được.");
-                            }
-                          }}
-                          className="w-full h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors shadow-sm"
-                        >
-                          Xác nhận đã dạy xong
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCancelBookingId(b.bookingId);
-                            setPopupOpen(false);
-                          }}
-                          className="w-full h-10 rounded-lg border border-slate-200 text-slate-600 text-sm font-medium hover:bg-red-50/50 hover:border-red-200 hover:text-red-600 transition-colors"
-                        >
-                          Hủy buổi học
-                        </button>
-                      </>
-                    ));
-                  } else {
-                    setPopupContent(
-                      <p className="text-xs text-slate-500 text-center">Không thể thay đổi trạng thái cho ca dạy này.</p>
-                    );
-                  }
                 }}
                 isTutor={isTutor}
                 userId={user?.userId}
               />
             )}
             {popupOpen && popupBooking && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm" onClick={(e) => {
-                if (e.target === e.currentTarget) setPopupOpen(false);
-              }}>
-                <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md mx-4">
-                  <div className="flex items-start justify-between mb-4">
-                    <div>
-                      <h3 className="text-lg font-bold text-slate-900">Chi tiết ca dạy</h3>
-                      <p className="text-sm text-slate-500 mt-1">{popupBooking.subjectName || "Học kèm"}</p>
-                      <p className="text-xs text-slate-400">{popupBooking.scheduledDate} · {popupBooking.startTime} – {popupBooking.endTime}</p>
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setPopupOpen(false);
+                }}
+              >
+                <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200/80 animate-scale-in">
+                  {/* Modal Hero Header */}
+                  <div className="bg-hero text-white px-6 py-5 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/15 text-teal-100 border border-white/20 mb-2">
+                        {popupBooking.teachingMode || "Buổi học"}
+                      </span>
+                      <h3 className="text-lg sm:text-xl font-extrabold text-white truncate">
+                        {popupBooking.subjectName || "Học kèm 1-1"}
+                      </h3>
+                      <p className="text-xs text-teal-100 mt-1">
+                        {popupTeaching ? "Học viên: " : "Gia sư: "}
+                        <strong className="text-white">
+                          {(popupTeaching ? popupBooking.studentName : popupBooking.tutorName) || "—"}
+                        </strong>
+                      </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setPopupOpen(false)}
-                      className="text-slate-400 hover:text-slate-600 transition-colors"
+                      aria-label="Đóng"
+                      className="h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center transition-colors cursor-pointer shrink-0"
                     >
-                      ✕
+                      <X size={16} />
                     </button>
                   </div>
-                  <div className="space-y-3">
-                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Trạng thái hiện tại</p>
-                    <span className={`text-xs font-medium px-3 py-1.5 rounded-lg border ${
-                      popupBooking.status === "Confirmed" ? "bg-verified-50 text-verified-600 border-verified-200" :
-                      popupBooking.status === "Completed" ? "bg-brand-50 text-brand-700 border-brand-200" :
-                      popupBooking.status === "Pending" || popupBooking.status === "AwaitingTutor" ? "bg-amber-50 text-amber-700 border-amber-200" :
-                      "bg-slate-100 text-slate-600 border-slate-200"
-                    }`}>
-                      {popupBooking.status === "Confirmed" ? "Đã xác nhận" :
-                       popupBooking.status === "Completed" ? "Hoàn thành" :
-                       popupBooking.status === "Pending" || popupBooking.status === "AwaitingTutor" ? "Chờ xác nhận" :
-                       popupBooking.status}
-                    </span>
-                  </div>
-                  {popupContent}
 
-                  {/* Nút hành động bổ sung */}
-                  <div className="mt-6 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Hành động</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const other = popupTeaching ? popupBooking.studentId : popupBooking.tutorId;
-                          const id = await openConversation(other, popupBooking.bookingId);
-                          setPopupOpen(false);
-                          navigate(`/messages?c=${id}`);
-                        }}
-                        className="w-full h-10 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:text-brand-600 hover:border-brand-200 transition-colors flex items-center justify-center gap-2"
-                      >
-                        <MessageCircle size={14} /> Nhắn tin
-                      </button>
-                      {popupTeaching && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReportStudentOpen(true);
-                            setPopupOpen(false);
-                          }}
-                          className="w-full h-10 rounded-lg border border-slate-200 text-sm font-medium text-slate-500 hover:text-red-600 hover:border-red-200 transition-colors flex items-center justify-center gap-2"
+                  <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+                    {/* Thông tin lịch & giao dịch ký quỹ */}
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                          Trạng thái &amp; Giao dịch
+                        </span>
+                        <span
+                          className={`text-xs font-bold px-3 py-1 rounded-full border ${
+                            popupBooking.status === "Confirmed"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : popupBooking.status === "Completed"
+                              ? "bg-sky-50 text-sky-700 border-sky-200"
+                              : popupBooking.status === "Pending" || popupBooking.status === "AwaitingTutor"
+                              ? "bg-amber-50 text-amber-800 border-amber-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
+                          }`}
                         >
-                          <Flag size={14} /> Báo cáo học viên
-                        </button>
+                          {popupBooking.status === "Confirmed"
+                            ? "Đã xác nhận"
+                            : popupBooking.status === "Completed"
+                            ? "Hoàn thành"
+                            : popupBooking.status === "Pending" || popupBooking.status === "AwaitingTutor"
+                            ? "Chờ xác nhận"
+                            : popupBooking.status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 text-sm pt-2 border-t border-slate-200/70">
+                        <div>
+                          <p className="text-[11px] text-slate-400 font-semibold">Ngày học</p>
+                          <p className="font-bold text-slate-800">{popupBooking.scheduledDate}</p>
+                        </div>
+                        <div>
+                          <p className="text-[11px] text-slate-400 font-semibold">Khung giờ</p>
+                          <p className="font-bold text-slate-800">{popupBooking.startTime} – {popupBooking.endTime}</p>
+                        </div>
+                        {popupBooking.price != null && (
+                          <div>
+                            <p className="text-[11px] text-slate-400 font-semibold">Học phí</p>
+                            <p className="font-extrabold text-brand-700">
+                              {Number(popupBooking.price).toLocaleString("vi-VN")} ₫
+                            </p>
+                          </div>
+                        )}
+                        <div>
+                          <p className="text-[11px] text-slate-400 font-semibold">Thanh toán PayOS</p>
+                          <p className="inline-flex items-center gap-1 font-bold text-xs mt-0.5 text-slate-700">
+                            <ShieldCheck size={13} className={popupBooking.paymentStatus === "Success" ? "text-emerald-600" : "text-amber-600"} />
+                            {popupBooking.paymentStatus === "Success"
+                              ? "Đã thanh toán (Ký quỹ)"
+                              : popupBooking.paymentStatus === "Refunded"
+                              ? "Đã hoàn tiền 100%"
+                              : "Chưa thanh toán"}
+                          </p>
+                        </div>
+                      </div>
+
+                      {popupBooking.location && (
+                        <p className="flex items-center gap-1.5 text-xs text-slate-600 pt-2 border-t border-slate-200/70">
+                          <MapPin size={14} className="text-brand-600 shrink-0" />
+                          <span>{popupBooking.location}</span>
+                        </p>
                       )}
                     </div>
-                  </div>
+
+                    {/* Hành động chính cho ca dạy/học */}
+                    <div className="space-y-2.5">
+                      {renderBookingActions(popupBooking, true)}
+                    </div>
+
+                    {/* Nhắn tin & Báo cáo */}
+                    <div className="pt-2 border-t border-slate-100">
+                      <div className={`grid gap-2.5 ${popupTeaching ? "grid-cols-2" : "grid-cols-1"}`}>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const other = popupTeaching ? popupBooking.studentId : popupBooking.tutorId;
+                            const id = await openConversation(other, popupBooking.bookingId);
+                            setPopupOpen(false);
+                            navigate(`/messages?c=${id}`);
+                          }}
+                          className="w-full h-10 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:text-brand-700 hover:border-brand-300 hover:bg-brand-50/50 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <MessageCircle size={15} /> Nhắn tin
+                        </button>
+                        {popupTeaching && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReportStudentOpen(true);
+                              setPopupOpen(false);
+                            }}
+                            className="w-full h-10 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:text-red-600 hover:border-red-200 hover:bg-red-50/50 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <Flag size={14} /> Báo cáo học viên
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
                   {/* Đánh giá review (chỉ khi đã hoàn thành) */}
                   {popupBooking.status === "Completed" && (
@@ -550,7 +730,7 @@ export default function MyBookings() {
                   {/* Báo cáo học tập & điểm danh cho phụ huynh */}
                   {(popupBooking.status === "Completed" || popupBooking.status === "Confirmed") &&
                     popupBooking.learnerIsParent && (
-                    <div className="mt-6">
+                    <div className="pt-2 border-t border-slate-100">
                       <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
                         Báo cáo học tập &amp; điểm danh
                       </h4>
@@ -656,6 +836,7 @@ export default function MyBookings() {
                       )}
                     </div>
                   )}
+                  </div>
                 </div>
               </div>
             )}
@@ -716,6 +897,7 @@ export default function MyBookings() {
                           booking={b}
                           counterpartName={teaching ? b.studentName : b.tutorName}
                           canWriteReport={teaching}
+                          actions={renderBookingActions(b, false)}
                           onSaveReport={async (payload) => {
                             const res = await saveLessonReport(b.bookingId, payload);
                             setInfo(res.message);

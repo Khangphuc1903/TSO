@@ -49,7 +49,7 @@ public class PaymentsController : ControllerBase
         return Ok(payment);
     }
 
-    [Authorize(Roles = "Student,Parent")]
+    [Authorize(Roles = "Student,Parent,Tutor")]
     [HttpGet("booking/{bookingId:int}/refund-preview")]
     public async Task<IActionResult> GetRefundPreview(int bookingId, CancellationToken ct)
     {
@@ -64,7 +64,7 @@ public class PaymentsController : ControllerBase
         return Ok(preview);
     }
 
-    [Authorize(Roles = "Student,Parent")]
+    [Authorize(Roles = "Student,Parent,Tutor")]
     [HttpPost("booking/{bookingId:int}/cancel")]
     public async Task<IActionResult> CancelBooking(int bookingId, [FromBody] CancelBookingWithRefundRequest request, CancellationToken ct)
     {

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  ArrowRight,
   BookOpen,
   CalendarClock,
+  ClipboardCheck,
   Clock3,
   GraduationCap,
   Mail,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { avatarUrl, getUser } from "../auth";
@@ -15,6 +18,7 @@ import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref } from "../utils/format";
 import EmptyState from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 
 const UPCOMING_STATUSES = new Set(["Pending", "AwaitingTutor", "Confirmed"]);
 const PENDING_STATUSES = new Set(["Pending", "AwaitingTutor"]);
@@ -204,39 +208,45 @@ export default function TutorDashboard() {
     (fullName || email ? avatarUrl(fullName || email) : "");
 
   return (
-    <div className="min-h-screen bg-surface">
-      <section className="relative overflow-hidden px-4 pb-8 pt-10 sm:px-6">
-        <div
-          className="absolute inset-0 -z-10"
-          style={{
-            background: "radial-gradient(60% 60% at 50% 0%, rgba(59,91,219,0.12), transparent)",
-          }}
-        />
-        <div className="mx-auto max-w-7xl">
-          <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={75} shootingStars />
+        <div className="relative z-10 mx-auto max-w-[1440px] px-4 pb-18 pt-9 sm:px-8">
+          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-amber-300 backdrop-blur-sm">
                 <GraduationCap size={14} />
                 Không gian gia sư
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-900">
-                Dashboard gia sư
+              <h1 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                Dashboard <span className="text-brand-300">gia sư</span>
               </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Theo dõi lịch dạy, lớp học và yêu cầu mới của bạn.
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-200/90 sm:text-base">
+                Theo dõi lịch dạy, lớp học phụ trách, yêu cầu mới và cập nhật báo cáo buổi học nhanh chóng.
               </p>
             </div>
-            <Link
-              to="/tutor"
-              className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-            >
-              Quản lý hồ sơ dạy học
-            </Link>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                to="/bookings"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20"
+              >
+                <CalendarClock size={16} />
+                Lịch dạy
+              </Link>
+              <Link
+                to="/tutor"
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-300 px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-sm transition-colors hover:bg-amber-200"
+              >
+                Quản lý hồ sơ dạy học
+                <ArrowRight size={15} />
+              </Link>
+            </div>
           </div>
         </div>
       </section>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 pb-14 sm:px-6">
+      <main className="relative z-20 mx-auto -mt-10 max-w-[1440px] space-y-6 px-4 sm:px-8">
         {errors.length > 0 && (
           <div
             role="alert"
@@ -273,202 +283,255 @@ export default function TutorDashboard() {
           />
         </section>
 
-        <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
-          <SectionHeading
-            icon={CalendarClock}
-            title="Lịch dạy sắp tới"
-            action={
-              <Link to="/bookings" className="text-sm font-semibold text-brand-600 hover:underline">
-                Xem lịch dạy
-              </Link>
-            }
-          />
-          {loading && bookings === null ? (
-            <div className="flex justify-center py-10"><Spinner size="lg" className="text-brand-600" /></div>
-          ) : bookings === null ? (
-            <EmptyState
-              icon={<Clock3 size={25} />}
-              title="Không thể tải lịch dạy"
-              description="Thử tải lại trang sau."
-              className="py-9"
-            />
-          ) : upcoming.length === 0 ? (
-            <EmptyState
-              icon={<Clock3 size={25} />}
-              title="Chưa có buổi học sắp tới"
-              description="Các lịch học đã xác nhận hoặc đang chờ sẽ xuất hiện tại đây."
-              className="py-9"
-            />
-          ) : (
-            <ul className="mt-4 divide-y divide-slate-100">
-              {upcoming.slice(0, 6).map((booking) => (
-                <li key={booking.bookingId} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="font-semibold text-slate-900">
-                      {booking.subjectName || "Môn học chưa cập nhật"}
-                      <span className="font-normal text-slate-500"> · {booking.studentName || "Học viên"}</span>
-                    </p>
-                    <p className="mt-1 text-sm text-slate-500">
-                      {dateLabel(booking.scheduledDate, booking.startTime)}
-                      {booking.endTime ? `–${booking.endTime}` : ""}
-                    </p>
-                  </div>
-                  <span className="w-fit rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-                    {bookingStatus(booking.status)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
-            <SectionHeading icon={BookOpen} title="Lớp học của tôi" />
-            {loading && invites === null ? (
-              <div className="flex justify-center py-10"><Spinner size="lg" className="text-brand-600" /></div>
-            ) : invites === null ? (
-              <EmptyState
-                icon={<BookOpen size={25} />}
-                title="Không thể tải lớp học"
-                description="Thử tải lại trang sau."
-                className="py-9"
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+          <div className="space-y-6 lg:col-span-8">
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+              <SectionHeading
+                icon={CalendarClock}
+                title="Lịch dạy sắp tới"
+                action={
+                  <Link to="/bookings" className="text-sm font-semibold text-brand-600 hover:underline">
+                    Xem lịch dạy
+                  </Link>
+                }
               />
-            ) : groups.length === 0 ? (
-              <EmptyState
-                icon={<BookOpen size={25} />}
-                title="Chưa có lớp học được phân công"
-                description="Nhóm học sẽ xuất hiện sau khi bạn chấp nhận lời mời mentor."
-                className="py-9"
-              />
-            ) : (
-              <ul className="mt-4 divide-y divide-slate-100">
-                {groups.map((group) => (
-                  <li key={group.groupId} className="flex items-start justify-between gap-3 py-4">
-                    <div className="min-w-0">
-                      <Link
-                        to={`/study-groups/${group.groupId}`}
-                        className="font-semibold text-slate-900 hover:text-brand-600"
-                      >
-                        {group.title}
-                      </Link>
-                      <p className="mt-1 text-sm text-slate-500">
-                        {group.subjectName || "Môn học chưa cập nhật"}
-                        {" · "}
-                        {group.detail?.members
-                          ? `${group.detail.members.length} học viên`
-                          : "Chưa có dữ liệu học viên"}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-                      {groupStatus(group.detail?.status)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
-            <SectionHeading icon={Mail} title="Yêu cầu dạy học" />
-            {loading && invites === null ? (
-              <div className="flex justify-center py-10"><Spinner size="lg" className="text-brand-600" /></div>
-            ) : invites === null || bookings === null ? (
-              <EmptyState
-                icon={<Mail size={25} />}
-                title="Không thể tải yêu cầu"
-                description="Thử tải lại trang sau."
-                className="py-9"
-              />
-            ) : pendingRequests.length + pendingBookingRequests.length === 0 ? (
-              <EmptyState
-                icon={<Mail size={25} />}
-                title="Không có yêu cầu đang chờ"
-                description="Lời mời từ các nhóm học sẽ được hiển thị tại đây."
-                className="py-9"
-              />
-            ) : (
-              <ul className="mt-4 divide-y divide-slate-100">
-                {pendingBookingRequests.map((booking) => (
-                  <li key={`booking-${booking.bookingId}`} className="flex items-start justify-between gap-3 py-4">
-                    <div className="min-w-0">
-                      <Link
-                        to="/bookings"
-                        className="font-semibold text-slate-900 hover:text-brand-600"
-                      >
-                        {booking.subjectName || "Lịch học mới"}
-                      </Link>
-                      <p className="mt-1 text-sm text-slate-500">
-                        {booking.studentName || "Học viên"}
-                        {" · "}
-                        {dateLabel(booking.scheduledDate, booking.startTime)}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
-                      {bookingStatus(booking.status)}
-                    </span>
-                  </li>
-                ))}
-                {pendingRequests.map((invite) => (
-                  <li key={`${invite.groupId}-${invite.invitedAt}`} className="flex items-start justify-between gap-3 py-4">
-                    <div className="min-w-0">
-                      <Link
-                        to={`/study-groups/${invite.groupId}`}
-                        className="font-semibold text-slate-900 hover:text-brand-600"
-                      >
-                        {invite.title}
-                      </Link>
-                      <p className="mt-1 text-sm text-slate-500">
-                        {invite.subjectName || "Môn học chưa cập nhật"}
-                        {invite.invitedByName ? ` · Mời bởi ${invite.invitedByName}` : ""}
-                      </p>
-                      {invite.inviteMessage && (
-                        <p className="mt-2 line-clamp-2 text-sm text-slate-600">{invite.inviteMessage}</p>
-                      )}
-                    </div>
-                    <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
-                      Chờ phản hồi
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
-
-        <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
-          <SectionHeading icon={GraduationCap} title="Thông tin cá nhân" />
-          {loading && !profile ? (
-            <div className="flex justify-center py-8"><Spinner size="lg" className="text-brand-600" /></div>
-          ) : (
-            <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
-              {avatar ? (
-                <img
-                  src={avatar}
-                  alt={fullName ? `Ảnh đại diện của ${fullName}` : "Ảnh đại diện"}
-                  className="h-16 w-16 rounded-full object-cover ring-2 ring-brand-50"
+              {loading && bookings === null ? (
+                <div className="flex justify-center py-10"><Spinner size="lg" className="text-brand-600" /></div>
+              ) : bookings === null ? (
+                <EmptyState
+                  icon={<Clock3 size={25} />}
+                  title="Không thể tải lịch dạy"
+                  description="Thử tải lại trang sau."
+                  className="py-9"
+                />
+              ) : upcoming.length === 0 ? (
+                <EmptyState
+                  icon={<Clock3 size={25} />}
+                  title="Chưa có buổi học sắp tới"
+                  description="Các lịch học đã xác nhận hoặc đang chờ sẽ xuất hiện tại đây."
+                  className="py-9"
                 />
               ) : (
-                <span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-50 text-brand-600">
-                  <GraduationCap size={28} />
-                </span>
+                <ul className="mt-4 divide-y divide-slate-100">
+                  {upcoming.slice(0, 6).map((booking) => (
+                    <li key={booking.bookingId} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {booking.subjectName || "Môn học chưa cập nhật"}
+                          <span className="font-normal text-slate-500"> · {booking.studentName || "Học viên"}</span>
+                        </p>
+                        <p className="mt-1 text-sm text-slate-500">
+                          {dateLabel(booking.scheduledDate, booking.startTime)}
+                          {booking.endTime ? `–${booking.endTime}` : ""}
+                        </p>
+                      </div>
+                      <span className="w-fit rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+                        {bookingStatus(booking.status)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
-              <div className="min-w-0">
-                <p className="truncate text-lg font-bold text-slate-900">{fullName || "Chưa cập nhật họ tên"}</p>
-                <p className="truncate text-sm text-slate-500">{email || "Chưa cập nhật email"}</p>
-                <span className="mt-2 inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700">
-                  Gia sư
-                </span>
+            </section>
+
+            <section className="grid gap-6 md:grid-cols-2">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+                <SectionHeading
+                  icon={BookOpen}
+                  title="Lớp học của tôi"
+                  action={
+                    <Link to="/study-groups" className="text-xs font-semibold text-brand-600 hover:underline">
+                      Khám phá nhóm
+                    </Link>
+                  }
+                />
+                {loading && invites === null ? (
+                  <div className="flex justify-center py-10"><Spinner size="lg" className="text-brand-600" /></div>
+                ) : invites === null ? (
+                  <EmptyState
+                    icon={<BookOpen size={25} />}
+                    title="Không thể tải lớp học"
+                    description="Thử tải lại trang sau."
+                    className="py-8"
+                  />
+                ) : groups.length === 0 ? (
+                  <EmptyState
+                    icon={<BookOpen size={25} />}
+                    title="Chưa có lớp học được phân công"
+                    description="Nhóm học sẽ xuất hiện sau khi bạn chấp nhận lời mời mentor."
+                    className="py-8"
+                  />
+                ) : (
+                  <ul className="mt-4 divide-y divide-slate-100">
+                    {groups.map((group) => (
+                      <li key={group.groupId} className="flex items-start justify-between gap-3 py-4">
+                        <div className="min-w-0">
+                          <Link
+                            to={`/study-groups/${group.groupId}`}
+                            className="font-semibold text-slate-900 hover:text-brand-600"
+                          >
+                            {group.title}
+                          </Link>
+                          <p className="mt-1 text-sm text-slate-500">
+                            {group.subjectName || "Môn học chưa cập nhật"}
+                            {" · "}
+                            {group.detail?.members
+                              ? `${group.detail.members.length} học viên`
+                              : "Chưa có dữ liệu học viên"}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+                          {groupStatus(group.detail?.status)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-              <Link
-                to="/profile"
-                className="text-sm font-semibold text-brand-600 hover:underline sm:ml-auto"
-              >
-                Cập nhật hồ sơ
-              </Link>
-            </div>
-          )}
-        </section>
+
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+                <SectionHeading icon={Mail} title="Yêu cầu dạy học" />
+                {loading && invites === null ? (
+                  <div className="flex justify-center py-10"><Spinner size="lg" className="text-brand-600" /></div>
+                ) : invites === null || bookings === null ? (
+                  <EmptyState
+                    icon={<Mail size={25} />}
+                    title="Không thể tải yêu cầu"
+                    description="Thử tải lại trang sau."
+                    className="py-8"
+                  />
+                ) : pendingRequests.length + pendingBookingRequests.length === 0 ? (
+                  <EmptyState
+                    icon={<Mail size={25} />}
+                    title="Không có yêu cầu đang chờ"
+                    description="Lời mời từ các nhóm học sẽ được hiển thị tại đây."
+                    className="py-8"
+                  />
+                ) : (
+                  <ul className="mt-4 divide-y divide-slate-100">
+                    {pendingBookingRequests.map((booking) => (
+                      <li key={`booking-${booking.bookingId}`} className="flex items-start justify-between gap-3 py-4">
+                        <div className="min-w-0">
+                          <Link
+                            to="/bookings"
+                            className="font-semibold text-slate-900 hover:text-brand-600"
+                          >
+                            {booking.subjectName || "Lịch học mới"}
+                          </Link>
+                          <p className="mt-1 text-sm text-slate-500">
+                            {booking.studentName || "Học viên"}
+                            {" · "}
+                            {dateLabel(booking.scheduledDate, booking.startTime)}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+                          {bookingStatus(booking.status)}
+                        </span>
+                      </li>
+                    ))}
+                    {pendingRequests.map((invite) => (
+                      <li key={`${invite.groupId}-${invite.invitedAt}`} className="flex items-start justify-between gap-3 py-4">
+                        <div className="min-w-0">
+                          <Link
+                            to={`/study-groups/${invite.groupId}`}
+                            className="font-semibold text-slate-900 hover:text-brand-600"
+                          >
+                            {invite.title}
+                          </Link>
+                          <p className="mt-1 text-sm text-slate-500">
+                            {invite.subjectName || "Môn học chưa cập nhật"}
+                            {invite.invitedByName ? ` · Mời bởi ${invite.invitedByName}` : ""}
+                          </p>
+                          {invite.inviteMessage && (
+                            <p className="mt-2 line-clamp-2 text-sm text-slate-600">{invite.inviteMessage}</p>
+                          )}
+                        </div>
+                        <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+                          Chờ phản hồi
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          </div>
+
+          <aside className="space-y-6 lg:col-span-4">
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+              <SectionHeading icon={GraduationCap} title="Thông tin cá nhân" />
+              {loading && !profile ? (
+                <div className="flex justify-center py-8"><Spinner size="lg" className="text-brand-600" /></div>
+              ) : (
+                <div className="mt-4 space-y-4">
+                  <div className="flex items-center gap-3.5">
+                    {avatar ? (
+                      <img
+                        src={avatar}
+                        alt={fullName ? `Ảnh đại diện của ${fullName}` : "Ảnh đại diện"}
+                        className="h-14 w-14 shrink-0 rounded-full object-cover ring-2 ring-brand-50"
+                      />
+                    ) : (
+                      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+                        <GraduationCap size={26} />
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-bold text-slate-900">{fullName || "Chưa cập nhật họ tên"}</p>
+                      <p className="truncate text-xs text-slate-500">{email || "Chưa cập nhật email"}</p>
+                      <span className="mt-1.5 inline-flex rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700">
+                        Gia sư
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                    <Link
+                      to="/profile"
+                      className="inline-flex flex-1 items-center justify-center rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200"
+                    >
+                      Cập nhật hồ sơ
+                    </Link>
+                    <Link
+                      to="/tutor"
+                      className="inline-flex flex-1 items-center justify-center rounded-xl bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100"
+                    >
+                      Hồ sơ dạy học
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl bg-slate-900 p-5 text-white shadow-sm sm:p-6">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                <Sparkles size={14} />
+                Lối tắt gia sư
+              </div>
+              <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                Truy cập nhanh các công cụ nhận lớp mới, giải đáp SOS và điểm danh buổi học.
+              </p>
+              <div className="mt-4 space-y-2">
+                <Link
+                  to="/tutor/bid-board"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
+                >
+                  <span>Bảng dạy / Nhận lớp mới</span>
+                  <ArrowRight size={15} className="text-amber-300" />
+                </Link>
+                <Link
+                  to="/learning-reports"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ClipboardCheck size={15} className="text-brand-300" />
+                    Báo cáo học tập &amp; điểm danh
+                  </span>
+                  <ArrowRight size={15} className="text-slate-400" />
+                </Link>
+              </div>
+            </section>
+          </aside>
+        </div>
       </main>
     </div>
   );

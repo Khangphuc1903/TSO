@@ -8,8 +8,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Sparkles,
-  MapPin,
-  User,
+  Wallet,
 } from "lucide-react";
 
 const WEEKDAYS = [
@@ -139,23 +138,23 @@ export default function MonthlyBookingsCalendar({
   };
 
   return (
-    <div className="bg-white rounded-3xl border border-slate-200/80 shadow-md overflow-hidden mb-8 transition-all">
+    <div className="bg-white rounded-3xl border border-slate-200/80 shadow-lg shadow-slate-200/40 overflow-hidden mb-8 transition-all">
       {/* Header cuốn lịch */}
-      <div className="px-6 py-5 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-brand-50/30">
+      <div className="px-6 py-5 border-b border-slate-100 bg-gradient-to-r from-[#0F294A]/[0.04] via-white to-brand-50/50">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="p-2 rounded-xl bg-brand-100 text-brand-700">
+            <div className="flex items-center gap-3">
+              <span className="p-2.5 rounded-2xl bg-gradient-to-br from-[#0F294A] to-brand-600 text-white shadow-sm">
                 <CalendarIcon size={20} />
               </span>
               <div>
-                <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
                   Tháng {month + 1}, {year}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-500">
                   {isTutor
-                    ? "Cuốn lịch dạy tổng quan theo tháng · Bấm vào ca để chỉnh trạng thái"
-                    : "Cuốn lịch học tổng quan theo tháng · Bấm vào ca để xem chi tiết"}
+                    ? "Bấm vào ca dạy để duyệt, xác nhận hoàn thành hoặc xem thanh toán"
+                    : "Bấm vào buổi học để xem chi tiết, thanh toán hoặc hủy & hoàn tiền"}
                 </p>
               </div>
             </div>
@@ -166,27 +165,27 @@ export default function MonthlyBookingsCalendar({
             <button
               type="button"
               onClick={handleGoToday}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 transition-colors shadow-xs"
+              className="px-3.5 py-2 text-xs font-bold rounded-xl border border-brand-200 bg-brand-50/70 hover:bg-brand-100 text-brand-700 transition-colors cursor-pointer"
             >
               Hôm nay
             </button>
-            <div className="flex items-center bg-slate-100/80 rounded-xl p-1 border border-slate-200/60">
+            <div className="flex items-center bg-slate-100 rounded-xl p-1 border border-slate-200/70">
               <button
                 type="button"
                 onClick={handlePrevMonth}
                 aria-label="Tháng trước"
-                className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition-all shadow-xs"
+                className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition-all cursor-pointer"
               >
                 <ChevronLeft size={18} />
               </button>
-              <span className="px-3 text-xs font-bold text-slate-800 select-none">
+              <span className="px-3 text-xs font-extrabold text-slate-800 select-none">
                 T{month + 1} / {year}
               </span>
               <button
                 type="button"
                 onClick={handleNextMonth}
                 aria-label="Tháng sau"
-                className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition-all shadow-xs"
+                className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition-all cursor-pointer"
               >
                 <ChevronRight size={18} />
               </button>
@@ -301,6 +300,7 @@ export default function MonthlyBookingsCalendar({
                   const isConfirmed = b.status === "Confirmed";
                   const isCompleted = b.status === "Completed";
                   const isPending = b.status === "Pending" || b.status === "AwaitingTutor";
+                  const isPaid = b.paymentStatus === "Success";
 
                   return (
                     <div
@@ -309,27 +309,38 @@ export default function MonthlyBookingsCalendar({
                         e.stopPropagation();
                         onSelectBooking(b);
                       }}
-                      className={`p-1 sm:p-1.5 rounded-lg border text-left shadow-xs transition-all cursor-pointer ${
+                      className={`relative pl-2 pr-1.5 py-1.5 rounded-xl border text-left shadow-2xs transition-all cursor-pointer hover:shadow-sm ${
                         isConfirmed
                           ? "bg-emerald-50/90 border-emerald-200 text-emerald-950 hover:border-emerald-300"
                           : isCompleted
-                          ? "bg-blue-50/90 border-blue-200 text-blue-950 hover:border-blue-300"
+                          ? "bg-sky-50/90 border-sky-200 text-sky-950 hover:border-sky-300"
                           : isPending
                           ? "bg-amber-50/90 border-amber-200 text-amber-950 hover:border-amber-300"
                           : "bg-slate-50 border-slate-200 text-slate-800"
                       }`}
                     >
+                      <span
+                        className={`absolute inset-y-1.5 left-0.5 w-1 rounded-full ${
+                          isConfirmed
+                            ? "bg-emerald-500"
+                            : isCompleted
+                            ? "bg-sky-500"
+                            : isPending
+                            ? "bg-amber-500"
+                            : "bg-slate-400"
+                        }`}
+                      />
                       {/* Dòng 1: Môn học + Badge trạng thái */}
                       <div className="flex items-center justify-between gap-1 leading-tight">
                         <span className="font-extrabold text-[11px] sm:text-xs truncate text-slate-900">
                           {b.subjectName || "Học kèm"}
                         </span>
                         <span
-                          className={`text-[9px] font-bold px-1 rounded whitespace-nowrap ${
+                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md whitespace-nowrap ${
                             isConfirmed
                               ? "bg-emerald-200/80 text-emerald-900"
                               : isCompleted
-                              ? "bg-blue-200/80 text-blue-900"
+                              ? "bg-sky-200/80 text-sky-900"
                               : isPending
                               ? "bg-amber-200/80 text-amber-900"
                               : "bg-slate-200 text-slate-700"
@@ -339,15 +350,26 @@ export default function MonthlyBookingsCalendar({
                         </span>
                       </div>
 
-                      {/* Dòng 2: Thời gian (Giờ bắt đầu - Giờ kết thúc) */}
-                      <div className="flex items-center gap-1 text-[10px] text-slate-600 mt-0.5 font-semibold">
-                        <Clock size={10} className="shrink-0 text-slate-500" />
-                        <span>
+                      {/* Dòng 2: Thời gian */}
+                      <div className="flex items-center justify-between gap-1 text-[10px] text-slate-600 mt-0.5 font-semibold">
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Clock size={10} className="shrink-0 text-slate-500" />
                           {b.startTime} - {b.endTime}
                         </span>
+                        {b.price != null && (
+                          <span
+                            title={isPaid ? "Đã thanh toán ký quỹ" : "Chưa thanh toán"}
+                            className={`hidden sm:inline-flex items-center gap-0.5 text-[9px] font-bold ${
+                              isPaid ? "text-emerald-700" : "text-amber-700"
+                            }`}
+                          >
+                            <Wallet size={9} />
+                            {Math.round(Number(b.price) / 1000)}k
+                          </span>
+                        )}
                       </div>
 
-                      {/* Dòng 3: Tên người học / gia sư (ẩn trên mobile nhỏ để tránh vỡ ô) */}
+                      {/* Dòng 3: Tên người học / gia sư */}
                       {counterpart && (
                         <div className="hidden sm:block text-[9.5px] text-slate-500 truncate mt-0.5">
                           {counterpart}

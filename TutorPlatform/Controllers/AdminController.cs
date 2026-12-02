@@ -18,12 +18,23 @@ public class AdminController : ControllerBase
     private readonly TutorPlatformDbContext _db;
     private readonly IdentityVerificationService _identity;
     private readonly NotificationService _notifications;
+    private readonly CloudinaryStorageService _storage;
 
-    public AdminController(TutorPlatformDbContext db, IdentityVerificationService identity, NotificationService notifications)
+    private static readonly HashSet<string> AllowedProofExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".webp", ".jfif"
+    };
+
+    public AdminController(
+        TutorPlatformDbContext db,
+        IdentityVerificationService identity,
+        NotificationService notifications,
+        CloudinaryStorageService storage)
     {
         _db = db;
         _identity = identity;
         _notifications = notifications;
+        _storage = storage;
     }
 
     private int CurrentUserId
@@ -240,60 +251,236 @@ public class AdminController : ControllerBase
         });
     }
 
+    public record ConfirmTransferProofDto(string ProofUrl);
+
+    [Consumes("multipart/form-data")]
+    [HttpPost("payouts/upload-proof")]
+    public async Task<IActionResult> UploadPayoutProof([FromForm] IFormFile file, CancellationToken cancellationToken)
+    {
+        if (file == null || file.Length == 0)
+            return BadRequest(new { message = "Vui lòng chọn ảnh minh chứng chuyển khoản." });
+        if (file.Length > 10 * 1024 * 1024)
+            return BadRequest(new { message = "Dung lượng ảnh tối đa 10MB." });
+
+        var ext = Path.GetExtension(file.FileName);
+        if (string.IsNullOrEmpty(ext) || !AllowedProofExtensions.Contains(ext))
+            return BadRequest(new { message = "Chỉ chấp nhận ảnh JPG, PNG hoặc WEBP." });
+
+        var safeName = $"proof_{CurrentUserId}_{DateTime.UtcNow.Ticks}{ext.ToLowerInvariant()}";
+        var url = await _storage.UploadFormFileAsync(file, $"payout-proofs/{CurrentUserId}", safeName, cancellationToken);
+        return Ok(new
+        {
+            url,
+            isCloudinary = _storage.IsConfigured,
+            message = _storage.IsConfigured
+                ? "Đã tải ảnh minh chứng chuyển khoản lên Cloudinary."
+                : "Đã tải ảnh minh chứng chuyển khoản (lưu cục bộ vì chưa cấu hình Cloudinary)."
+        });
+    }
+
     [HttpGet("payouts")]
     public async Task<IActionResult> Payouts(CancellationToken cancellationToken)
     {
         var payments = await LoadSettledPaymentsAsync(cancellationToken);
-        var banks = await LoadBanksAsync(payments, cancellationToken);
 
-        var rows = payments.Take(100).Select(p =>
+        var sosSessions = await _db.SosSessions
+            .AsNoTracking()
+            .Include(s => s.Request).ThenInclude(r => r.Subject)
+            .Include(s => s.Student)
+            .Include(s => s.Tutor).ThenInclude(t => t.Tutor)
+            .Where(s => s.Request.PaymentStatus == "Paid")
+            .OrderByDescending(s => s.EndedAt ?? s.StartedAt)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+
+        var refunds = await _db.Refunds
+            .AsNoTracking()
+            .Include(r => r.Booking).ThenInclude(b => b.Student)
+            .Include(r => r.Booking).ThenInclude(b => b.Tutor).ThenInclude(t => t.Tutor)
+            .Include(r => r.Booking).ThenInclude(b => b.Subject)
+            .Include(r => r.Payment)
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+
+        var sosRefundRequests = await _db.SosRequests
+            .AsNoTracking()
+            .Include(r => r.Subject)
+            .Include(r => r.Student)
+            .Where(r => r.PaymentStatus == "Refunded" && (r.Status == "Expired" || r.Status == "Cancelled"))
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+
+        var allUserIds = payments.SelectMany(p => new[] { p.Booking.StudentId, p.Booking.TutorId })
+            .Concat(sosSessions.SelectMany(s => new[] { s.StudentId, s.TutorId }))
+            .Concat(refunds.SelectMany(r => new[] { r.Booking.StudentId, r.Booking.TutorId }))
+            .Concat(sosRefundRequests.Select(r => r.StudentId))
+            .Distinct()
+            .ToList();
+
+        var banks = await _db.UserBankAccounts
+            .AsNoTracking()
+            .Where(b => allUserIds.Contains(b.UserId))
+            .ToListAsync(cancellationToken);
+
+        var bookingPayouts = payments
+            .Where(p => p.Status == "Success"
+                && p.Booking.Status is not ("Cancelled" or "Rejected")
+                && !(p.Booking.Location != null && p.Booking.Location.StartsWith("SOS:", StringComparison.Ordinal)))
+            .Take(100)
+            .Select(p =>
+            {
+                var split = SplitPayment(p);
+                var tutorBank = PickBank(banks, p.Booking.TutorId);
+                return new
+                {
+                    kind = "booking",
+                    id = p.PaymentId,
+                    paymentId = (int?)p.PaymentId,
+                    sessionId = (int?)null,
+                    bookingId = (int?)p.BookingId,
+                    requestId = (int?)null,
+                    subjectName = p.Booking.Subject?.SubjectName,
+                    studentName = p.Booking.Student?.FullName,
+                    tutorName = p.Booking.Tutor?.Tutor?.FullName,
+                    amount = p.Amount,
+                    refunded = split.Refunded,
+                    net = split.Net,
+                    tutorPercent = 80,
+                    platformPercent = 20,
+                    tutorShare = split.TutorShare,
+                    platformFee = split.PlatformFee,
+                    status = p.Status,
+                    paidAt = p.PaidAt,
+                    bookingStatus = p.Booking.Status,
+                    tutorPaidAt = p.TutorPaidAt,
+                    payoutProofUrl = p.PayoutProofUrl,
+                    tutorBankCode = tutorBank?.BankCode,
+                    tutorBankName = tutorBank?.BankName,
+                    tutorAccountNumber = tutorBank?.AccountNumber,
+                    tutorAccountName = tutorBank?.AccountHolderName,
+                    tutorQrCodeUrl = tutorBank?.QrCodeUrl
+                };
+            })
+            .Where(x => x.tutorShare > 0);
+
+        var sosPayouts = sosSessions.Select(s =>
         {
-            var split = SplitPayment(p);
-            var tutorBank = PickBank(banks, p.Booking.TutorId);
-            var studentBank = PickBank(banks, p.Booking.StudentId);
+            const decimal tutorRate = 0.80m;
+            var tutorShare = Math.Round(s.FeeAmount * tutorRate, 0, MidpointRounding.AwayFromZero);
+            var platformFee = s.FeeAmount - tutorShare;
+            var tutorBank = PickBank(banks, s.TutorId);
+            var isDone = s.EndedAt != null || s.EndsAt <= DateTime.UtcNow;
+            var isPaid = s.TutorPaidAt != null || s.PayoutStatus == "Paid";
             return new
             {
-                p.PaymentId,
-                p.BookingId,
-                subjectName = p.Booking.Subject?.SubjectName,
-                studentName = p.Booking.Student?.FullName,
-                tutorName = p.Booking.Tutor?.Tutor?.FullName,
-                amount = p.Amount,
-                refunded = split.Refunded,
-                net = split.Net,
+                kind = "sos",
+                id = s.SessionId,
+                paymentId = (int?)null,
+                sessionId = (int?)s.SessionId,
+                bookingId = s.BookingId,
+                requestId = (int?)s.RequestId,
+                subjectName = s.Request?.Subject?.SubjectName,
+                studentName = s.Student?.FullName,
+                tutorName = s.Tutor?.Tutor?.FullName,
+                amount = s.FeeAmount,
+                refunded = 0m,
+                net = s.FeeAmount,
                 tutorPercent = 80,
                 platformPercent = 20,
-                tutorShare = split.TutorShare,
-                platformFee = split.PlatformFee,
-                status = p.Status,
-                paidAt = p.PaidAt,
+                tutorShare,
+                platformFee,
+                status = s.PayoutStatus,
+                paidAt = (DateTime?)(s.Request?.PaidAt ?? s.StartedAt),
+                bookingStatus = isDone ? "SosCompleted" : "SosActive",
+                tutorPaidAt = isPaid ? (s.TutorPaidAt ?? s.EndedAt ?? s.StartedAt) : (DateTime?)null,
+                payoutProofUrl = s.PayoutProofUrl,
                 tutorBankCode = tutorBank?.BankCode,
                 tutorBankName = tutorBank?.BankName,
                 tutorAccountNumber = tutorBank?.AccountNumber,
                 tutorAccountName = tutorBank?.AccountHolderName,
-                tutorQrCodeUrl = tutorBank?.QrCodeUrl,
-                bookingStatus = p.Booking.Status,
-                tutorPaidAt = p.TutorPaidAt,
-                refunds = p.Refunds.Select(r => new
-                {
-                    r.RefundId,
-                    r.Amount,
-                    r.RefundPercent,
-                    r.Reason,
-                    r.Status,
-                    studentBankName = studentBank?.BankName,
-                    studentAccountNumber = studentBank?.AccountNumber,
-                    studentAccountName = studentBank?.AccountHolderName
-                })
+                tutorQrCodeUrl = tutorBank?.QrCodeUrl
             };
         });
 
-        return Ok(rows);
+        var tutorPayouts = bookingPayouts
+            .Concat(sosPayouts)
+            .OrderBy(x => x.tutorPaidAt != null)
+            .ThenByDescending(x => x.paidAt)
+            .ToList();
+
+        var bookingRefundRows = refunds.Select(r =>
+        {
+            var studentBank = PickBank(banks, r.Booking.StudentId);
+            var byTutor = r.Booking.CancelledBy == r.Booking.TutorId || r.Booking.Status == "Rejected";
+            return new
+            {
+                r.RefundId,
+                r.PaymentId,
+                r.BookingId,
+                subjectName = r.Booking.Subject?.SubjectName,
+                studentName = r.Booking.Student?.FullName,
+                tutorName = r.Booking.Tutor?.Tutor?.FullName,
+                paidAmount = r.Payment.Amount,
+                refundAmount = r.Amount,
+                refundPercent = r.RefundPercent,
+                r.Reason,
+                r.Status,
+                bookingStatus = r.Booking.Status,
+                cancelledByRole = byTutor ? "Tutor" : "Student",
+                r.CreatedAt,
+                r.AdminConfirmedAt,
+                r.RefundProofUrl,
+                studentBankCode = studentBank?.BankCode,
+                studentBankName = studentBank?.BankName,
+                studentAccountNumber = studentBank?.AccountNumber,
+                studentAccountName = studentBank?.AccountHolderName,
+                studentQrCodeUrl = studentBank?.QrCodeUrl
+            };
+        }).ToList();
+
+        var sosRefundRows = sosRefundRequests.Select(r =>
+        {
+            var studentBank = PickBank(banks, r.StudentId);
+            return new
+            {
+                r.RequestId,
+                subjectName = r.Subject?.SubjectName,
+                studentName = r.Student?.FullName,
+                feeAmount = r.FeeAmount,
+                refundPercent = 100m,
+                refundAmount = r.FeeAmount,
+                r.Status,
+                cancelType = r.Status == "Expired"
+                    ? "Hết 30 phút không có gia sư nhận"
+                    : "Học viên tự hủy cứu viện SOS",
+                r.PaidAt,
+                r.CreatedAt,
+                r.RefundConfirmedAt,
+                r.RefundProofUrl,
+                studentBankCode = studentBank?.BankCode,
+                studentBankName = studentBank?.BankName,
+                studentAccountNumber = studentBank?.AccountNumber,
+                studentAccountName = studentBank?.AccountHolderName,
+                studentQrCodeUrl = studentBank?.QrCodeUrl
+            };
+        }).ToList();
+
+        return Ok(new
+        {
+            tutorPayouts,
+            bookingRefunds = bookingRefundRows,
+            sosRefunds = sosRefundRows
+        });
     }
 
     [HttpPost("payouts/{paymentId:int}/confirm")]
-    public async Task<IActionResult> ConfirmPayout(int paymentId, CancellationToken cancellationToken)
+    public async Task<IActionResult> ConfirmPayout(int paymentId, [FromBody] ConfirmTransferProofDto? dto, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(dto?.ProofUrl))
+            return BadRequest(new { message = "Vui lòng tải ảnh minh chứng chuyển khoản trước khi xác nhận." });
+
         var payment = await _db.Payments
             .Include(p => p.Booking)
             .FirstOrDefaultAsync(p => p.PaymentId == paymentId, cancellationToken);
@@ -305,6 +492,7 @@ public class AdminController : ControllerBase
             return Ok(new { message = "Khoản này đã được xác nhận chuyển trước đó." });
 
         payment.TutorPaidAt = DateTime.UtcNow;
+        payment.PayoutProofUrl = dto.ProofUrl.Trim();
         var booking = payment.Booking;
         if (booking.Status is not ("Cancelled" or "Rejected"))
         {
@@ -320,7 +508,7 @@ public class AdminController : ControllerBase
                 ActionType = "ConfirmTutorPayout",
                 TargetEntityType = "Payment",
                 TargetEntityId = payment.PaymentId,
-                Description = $"Đã chuyển tiền gia sư cho buổi #{booking.BookingId}.",
+                Description = $"Đã chuyển tiền gia sư cho buổi #{booking.BookingId} (có ảnh minh chứng).",
                 CreatedAt = DateTime.UtcNow
             });
         }
@@ -336,6 +524,141 @@ public class AdminController : ControllerBase
             cancellationToken);
 
         return Ok(new { message = $"Đã xác nhận chuyển tiền. Buổi học #{booking.BookingId} được ghi hoàn thành." });
+    }
+
+    [HttpPost("payouts/sos-sessions/{sessionId:int}/confirm")]
+    public async Task<IActionResult> ConfirmSosPayout(int sessionId, [FromBody] ConfirmTransferProofDto? dto, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(dto?.ProofUrl))
+            return BadRequest(new { message = "Vui lòng tải ảnh minh chứng chuyển khoản trước khi xác nhận." });
+
+        var session = await _db.SosSessions
+            .Include(s => s.Request)
+            .FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken);
+        if (session == null)
+            return NotFound(new { message = "Không tìm thấy phiên cứu viện SOS." });
+        if (session.Request?.PaymentStatus != "Paid")
+            return BadRequest(new { message = "Phiên SOS này chưa được học viên thanh toán." });
+        if (session.TutorPaidAt != null)
+            return Ok(new { message = "Khoản chi trả SOS này đã được xác nhận trước đó." });
+
+        session.PayoutStatus = "Paid";
+        session.TutorPaidAt = DateTime.UtcNow;
+        session.PayoutProofUrl = dto.ProofUrl.Trim();
+
+        if (CurrentUserId > 0)
+        {
+            _db.AdminActionLogs.Add(new AdminActionLog
+            {
+                AdminId = CurrentUserId,
+                ActionType = "ConfirmSosTutorPayout",
+                TargetEntityType = "SosSession",
+                TargetEntityId = session.SessionId,
+                Description = $"Đã chuyển thù lao cứu viện SOS #{session.SessionId} cho gia sư.",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await _notifications.NotifyAsync(
+            session.TutorId,
+            "TutorPayout",
+            "Đã nhận thù lao cứu viện SOS",
+            $"Quản trị đã chuyển thù lao phiên cứu viện SOS #{session.SessionId} cho bạn.",
+            "SosSession",
+            session.SessionId,
+            cancellationToken);
+
+        return Ok(new { message = $"Đã xác nhận chuyển thù lao cứu viện SOS #{session.SessionId} cho gia sư." });
+    }
+
+    [HttpPost("payouts/refunds/{refundId:int}/confirm")]
+    public async Task<IActionResult> ConfirmBookingRefund(int refundId, [FromBody] ConfirmTransferProofDto? dto, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(dto?.ProofUrl))
+            return BadRequest(new { message = "Vui lòng tải ảnh minh chứng chuyển khoản trước khi xác nhận." });
+
+        var refund = await _db.Refunds
+            .Include(r => r.Booking)
+            .FirstOrDefaultAsync(r => r.RefundId == refundId, cancellationToken);
+        if (refund == null)
+            return NotFound(new { message = "Không tìm thấy yêu cầu hoàn tiền." });
+        if (refund.AdminConfirmedAt != null)
+            return Ok(new { message = "Khoản hoàn tiền này đã được xác nhận chuyển trước đó." });
+
+        refund.RefundProofUrl = dto.ProofUrl.Trim();
+        refund.AdminConfirmedAt = DateTime.UtcNow;
+        refund.Status = "Processed";
+        refund.ProcessedAt ??= DateTime.UtcNow;
+
+        if (CurrentUserId > 0)
+        {
+            _db.AdminActionLogs.Add(new AdminActionLog
+            {
+                AdminId = CurrentUserId,
+                ActionType = "ConfirmBookingRefund",
+                TargetEntityType = "Refund",
+                TargetEntityId = refund.RefundId,
+                Description = $"Đã chuyển hoàn {refund.Amount:N0} ₫ ({refund.RefundPercent}%) cho buổi #{refund.BookingId}.",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await _notifications.NotifyAsync(
+            refund.Booking.StudentId,
+            "RefundConfirmed",
+            "Đã chuyển khoản hoàn tiền buổi học",
+            $"Quản trị đã chuyển khoản hoàn {refund.Amount:N0} ₫ ({refund.RefundPercent}%) cho buổi học #{refund.BookingId}.",
+            "Booking",
+            refund.BookingId,
+            cancellationToken);
+
+        return Ok(new { message = $"Đã xác nhận chuyển hoàn {refund.Amount:N0} ₫ cho buổi học #{refund.BookingId}." });
+    }
+
+    [HttpPost("payouts/sos-requests/{requestId:int}/confirm")]
+    public async Task<IActionResult> ConfirmSosRefund(int requestId, [FromBody] ConfirmTransferProofDto? dto, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(dto?.ProofUrl))
+            return BadRequest(new { message = "Vui lòng tải ảnh minh chứng chuyển khoản trước khi xác nhận." });
+
+        var req = await _db.SosRequests
+            .FirstOrDefaultAsync(r => r.RequestId == requestId, cancellationToken);
+        if (req == null)
+            return NotFound(new { message = "Không tìm thấy yêu cầu SOS." });
+        if (req.PaymentStatus != "Refunded")
+            return BadRequest(new { message = "Yêu cầu SOS này không ở trạng thái chờ hoàn tiền." });
+        if (req.RefundConfirmedAt != null)
+            return Ok(new { message = "Khoản hoàn tiền SOS này đã được xác nhận chuyển trước đó." });
+
+        req.RefundProofUrl = dto.ProofUrl.Trim();
+        req.RefundConfirmedAt = DateTime.UtcNow;
+
+        if (CurrentUserId > 0)
+        {
+            _db.AdminActionLogs.Add(new AdminActionLog
+            {
+                AdminId = CurrentUserId,
+                ActionType = "ConfirmSosRefund",
+                TargetEntityType = "SosRequest",
+                TargetEntityId = req.RequestId,
+                Description = $"Đã chuyển hoàn phí SOS #{req.RequestId} ({req.FeeAmount:N0} ₫) cho học viên.",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await _notifications.NotifyAsync(
+            req.StudentId,
+            "SosRefundConfirmed",
+            "Đã chuyển khoản hoàn phí SOS",
+            $"Quản trị đã chuyển khoản hoàn {req.FeeAmount:N0} ₫ (100%) cho yêu cầu SOS #{req.RequestId}.",
+            "SosRequest",
+            req.RequestId,
+            cancellationToken);
+
+        return Ok(new { message = $"Đã xác nhận chuyển hoàn phí SOS #{req.RequestId} ({req.FeeAmount:N0} ₫) cho học viên." });
     }
 
     [HttpGet("revenue")]

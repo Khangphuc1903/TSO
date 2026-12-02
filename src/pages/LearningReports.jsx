@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
+  ArrowRight,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   Clock3,
@@ -14,6 +16,7 @@ import { getUser, isLoggedIn } from "../auth";
 import { getLearningReports, saveLessonReport } from "../api/study";
 import { Spinner } from "../components/ui/Spinner";
 import EmptyState from "../components/ui/EmptyState";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 import {
   ATTENDANCE_OPTIONS,
   PERFORMANCE_OPTIONS,
@@ -125,31 +128,50 @@ export default function LearningReports() {
   };
 
   return (
-    <div className="min-h-screen bg-surface pb-16">
-      <section className="relative overflow-hidden pt-10 pb-8 px-6">
-        <div
-          className="absolute inset-0 -z-10"
-          style={{
-            background: "radial-gradient(60% 50% at 50% 0%, rgba(59,91,219,0.12), transparent)",
-          }}
-        />
-        <div className="max-w-6xl mx-auto">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-700 bg-brand-50 px-3 py-1.5 rounded-full">
-            <Sparkles size={14} />
-            Theo dõi chuyên cần &amp; tiến độ từng buổi học
-          </span>
-          <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 mt-3">
-            Bảng <span className="text-brand-600">báo cáo học tập &amp; điểm danh</span>
-          </h1>
-          <p className="text-slate-500 mt-2 max-w-2xl text-sm sm:text-base">
-            {isTutor
-              ? "Điểm danh và ghi nhận mức độ tiếp thu, nội dung đã dạy trong buổi học để gửi trực tiếp cho phụ huynh."
-              : "Xem đầy đủ tình hình điểm danh, mức độ học tập (học tốt hay cần cố gắng), nội dung đã học và bài tập về nhà của con."}
-          </p>
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={75} shootingStars />
+        <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 pt-9 pb-18">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 bg-white/10 border border-white/15 backdrop-blur-sm px-3.5 py-1.5 rounded-full">
+                <Sparkles size={14} />
+                Theo dõi chuyên cần &amp; tiến độ từng buổi học
+              </span>
+              <h1 className="text-3xl sm:text-4xl font-bold text-white mt-3 tracking-tight">
+                Bảng <span className="text-brand-300">báo cáo học tập &amp; điểm danh</span>
+              </h1>
+              <p className="text-slate-200/90 mt-2 max-w-2xl text-sm sm:text-base leading-relaxed">
+                {isTutor
+                  ? "Điểm danh và ghi nhận mức độ tiếp thu, nội dung đã dạy trong buổi học để gửi trực tiếp cho phụ huynh."
+                  : "Xem đầy đủ tình hình điểm danh, mức độ học tập (học tốt hay cần cố gắng), nội dung đã học và bài tập về nhà của con."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                to="/bookings"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-sm transition-colors"
+              >
+                <CalendarClock size={16} />
+                Lịch học của tôi
+              </Link>
+              {!isTutor && (
+                <Link
+                  to="/tutors"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-900 bg-amber-300 hover:bg-amber-200 transition-colors shadow-sm"
+                >
+                  Tìm gia sư ngay
+                  <ArrowRight size={15} />
+                </Link>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
-      <main className="max-w-6xl mx-auto px-6 space-y-6">
+      <main className="relative z-20 max-w-[1440px] mx-auto px-4 sm:px-8 -mt-10 space-y-6">
         {error && (
           <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl px-4 py-3">
             {error}
@@ -240,14 +262,34 @@ export default function LearningReports() {
 
             {/* Bảng báo cáo */}
             {filteredItems.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center shadow-xs">
+              <div className="bg-white rounded-3xl border border-slate-200/80 p-8 sm:p-12 text-center shadow-xs">
                 <EmptyState
-                  icon={<ClipboardCheck size={28} className="text-slate-400" />}
+                  icon={<ClipboardCheck size={28} className="text-brand-600" />}
                   title="Chưa có dữ liệu báo cáo học tập"
                   description={
                     isTutor
                       ? "Khi có buổi học đã xác nhận hoặc hoàn thành với tài khoản phụ huynh, bạn có thể điểm danh và lập báo cáo tại đây."
                       : "Khi bạn đặt lịch học với gia sư, bảng điểm danh và nhận xét từng buổi sẽ hiển thị tại đây."
+                  }
+                  action={
+                    <div className="flex flex-wrap items-center justify-center gap-3 mt-1">
+                      <Link
+                        to="/bookings"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition-colors shadow-xs"
+                      >
+                        <CalendarClock size={16} />
+                        Xem lịch học
+                      </Link>
+                      {!isTutor && (
+                        <Link
+                          to="/tutors"
+                          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition-colors"
+                        >
+                          Tìm gia sư phù hợp
+                          <ArrowRight size={15} />
+                        </Link>
+                      )}
+                    </div>
                   }
                 />
               </div>

@@ -30,6 +30,7 @@ import WishlistButton from "../components/WishlistButton";
 import { useCart } from "../context/CartContext";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref, formatVnd, slotHours } from "../utils/format";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 
 const DAY_LABELS = {
   0: "Chủ nhật",
@@ -501,24 +502,41 @@ export default function TutorProfile() {
   const priceText = formatVnd(hourlyRate);
 
   return (
-    <div className="min-h-screen bg-surface">
-      <main className="max-w-6xl mx-auto px-6 py-8">
-        <Link to="/tutors" className="inline-flex items-center gap-1 text-sm text-brand-600 mb-6">
-          <ArrowLeft size={16} />
-          Quay lại danh sách gia sư
-        </Link>
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={75} shootingStars />
+        <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 pt-6 pb-16">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link
+              to="/tutors"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-200 hover:text-white transition-colors"
+            >
+              <ArrowLeft size={16} />
+              Quay lại danh sách gia sư
+            </Link>
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 bg-white/10 border border-white/15 backdrop-blur-sm px-3 py-1 rounded-full">
+              <ShieldCheck size={13} />
+              Hồ sơ gia sư TSGTutor
+            </span>
+          </div>
+        </div>
+      </section>
 
+      <main className="relative z-20 max-w-[1440px] mx-auto px-4 sm:px-8 -mt-10">
         {error && (
-          <div className="mb-4 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+          <div className="mb-4 text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl px-4 py-3 shadow-xs">
             {error}
           </div>
         )}
 
         {loading || !tutor ? (
-          <p className="text-slate-500">Đang tải hồ sơ gia sư...</p>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-8 shadow-sm text-slate-500">
+            Đang tải hồ sơ gia sư...
+          </div>
         ) : (
           <>
-            <div className="bg-white rounded-2xl border border-slate-100 p-6 mb-6">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-7 mb-6">
               <div className="flex flex-col sm:flex-row items-start gap-5">
                 <img
                   src={tutor.photoUrl || avatarUrl(tutor.name)}
@@ -601,7 +619,7 @@ export default function TutorProfile() {
               </div>
             </div>
 
-            <div className="grid lg:grid-cols-[1fr_360px] gap-6">
+            <div className="grid lg:grid-cols-[1fr_390px] gap-6 items-start">
               <div className="space-y-6">
                 <section className="bg-white rounded-2xl border border-slate-100 p-6">
                   <h2 className="font-semibold text-slate-900 mb-3">Giới thiệu</h2>

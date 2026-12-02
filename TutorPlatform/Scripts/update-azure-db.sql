@@ -32,3 +32,20 @@ IF OBJECT_ID(N'dbo.LessonReports', N'U') IS NOT NULL AND COL_LENGTH('dbo.LessonR
     ALTER TABLE dbo.LessonReports
         ADD PerformanceLevel NVARCHAR(30) NOT NULL CONSTRAINT DF_LessonReports_Performance DEFAULT (N'Good');
 GO
+
+-- Bổ sung cột lưu ảnh minh chứng chuyển khoản & thời điểm Admin xác nhận chi trả / hoàn tiền
+IF COL_LENGTH('Payments', 'PayoutProofUrl') IS NULL
+    ALTER TABLE Payments ADD PayoutProofUrl NVARCHAR(500) NULL;
+IF COL_LENGTH('Refunds', 'RefundProofUrl') IS NULL
+    ALTER TABLE Refunds ADD RefundProofUrl NVARCHAR(500) NULL;
+IF COL_LENGTH('Refunds', 'AdminConfirmedAt') IS NULL
+    ALTER TABLE Refunds ADD AdminConfirmedAt DATETIME2 NULL;
+IF COL_LENGTH('SosRequests', 'RefundProofUrl') IS NULL
+    ALTER TABLE SosRequests ADD RefundProofUrl NVARCHAR(500) NULL;
+IF COL_LENGTH('SosRequests', 'RefundConfirmedAt') IS NULL
+    ALTER TABLE SosRequests ADD RefundConfirmedAt DATETIME2 NULL;
+IF COL_LENGTH('SosSessions', 'TutorPaidAt') IS NULL
+    ALTER TABLE SosSessions ADD TutorPaidAt DATETIME2 NULL;
+IF COL_LENGTH('SosSessions', 'PayoutProofUrl') IS NULL
+    ALTER TABLE SosSessions ADD PayoutProofUrl NVARCHAR(500) NULL;
+GO

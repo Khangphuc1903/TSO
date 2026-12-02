@@ -21,6 +21,10 @@ public partial class Refund
 
     public DateTime? ProcessedAt { get; set; }
 
+    public string? RefundProofUrl { get; set; }
+
+    public DateTime? AdminConfirmedAt { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public virtual Booking Booking { get; set; } = null!;
