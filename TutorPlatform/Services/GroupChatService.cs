@@ -12,12 +12,18 @@ public class GroupChatService
     private readonly TutorPlatformDbContext _db;
     private readonly IHubContext<AppHub> _hub;
     private readonly CloudinaryStorageService _storage;
+    private readonly NotificationService _notifications;
 
-    public GroupChatService(TutorPlatformDbContext db, IHubContext<AppHub> hub, CloudinaryStorageService storage)
+    public GroupChatService(
+        TutorPlatformDbContext db,
+        IHubContext<AppHub> hub,
+        CloudinaryStorageService storage,
+        NotificationService notifications)
     {
         _db = db;
         _hub = hub;
         _storage = storage;
+        _notifications = notifications;
     }
 
     public async Task<bool> CanAccessAsync(int userId, int groupId, CancellationToken cancellationToken)
@@ -161,6 +167,44 @@ public class GroupChatService
         };
 
         await _hub.Clients.Group($"group-{groupId}").SendAsync("ReceiveGroupMessage", dto, cancellationToken);
+
+        var group = await _db.StudyGroups
+            .AsNoTracking()
+            .Include(g => g.StudyGroupMembers)
+            .Include(g => g.StudyGroupMentor)
+            .FirstOrDefaultAsync(g => g.GroupId == groupId, cancellationToken);
+
+        if (group != null)
+        {
+            var recipientIds = new HashSet<int> { group.CreatedByUserId };
+            foreach (var m in group.StudyGroupMembers.Where(m => m.Status == "Accepted"))
+                recipientIds.Add(m.UserId);
+            if (group.StudyGroupMentor is { Status: "Accepted", TutorId: var mentorId })
+                recipientIds.Add(mentorId);
+            recipientIds.Remove(userId);
+
+            var preview = ChatAttachmentStore.PreviewText(msg.Content, msg.AttachmentType);
+            foreach (var recipientId in recipientIds)
+            {
+                await _hub.Clients.User(recipientId.ToString()).SendAsync("ReceiveGroupMessage", dto, cancellationToken);
+                try
+                {
+                    await _notifications.NotifyAsync(
+                        recipientId,
+                        "NewGroupMessage",
+                        $"Tin nhắn mới trong nhóm {group.Title}",
+                        $"{sender.FullName}: {preview}",
+                        "StudyGroup",
+                        groupId,
+                        cancellationToken);
+                }
+                catch
+                {
+                    /* Lỗi gửi thông báo cho 1 thành viên không làm gián đoạn thành viên khác */
+                }
+            }
+        }
+
         return dto;
     }
 

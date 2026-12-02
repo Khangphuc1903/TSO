@@ -403,10 +403,20 @@ export default function StudyGroups() {
                     </span>
                   </div>
 
-                  {/* Mô tả */}
-                  <p className="mb-4 line-clamp-2 text-sm leading-relaxed text-slate-600">
-                    {copy.goal || "Cùng nhau học đúng trình độ, để mỗi buổi đều chạm đúng chỗ mình đang hổng."}
+                  {/* Khẩu hiệu & Mục tiêu */}
+                  {g.slogan && (
+                    <p className="mb-2 text-xs font-semibold italic text-amber-700 line-clamp-1">
+                      “{g.slogan}”
+                    </p>
+                  )}
+                  <p className="mb-3 line-clamp-2 text-sm leading-relaxed text-slate-600">
+                    {g.studyGoal || copy.goal || "Cùng nhau học đúng trình độ, để mỗi buổi đều chạm đúng chỗ mình đang hổng."}
                   </p>
+                  {g.targetAudience && (
+                    <p className="mb-3 text-xs text-slate-500 line-clamp-1">
+                      <span className="font-semibold text-slate-700">Đối tượng:</span> {g.targetAudience}
+                    </p>
+                  )}
                   {seekingTutor && (
                     <p className="mb-4 text-xs font-semibold text-amber-800">
                       Học sinh khác có thể xin vào nhóm. Gia sư chỉ gửi hồ sơ ứng tuyển.

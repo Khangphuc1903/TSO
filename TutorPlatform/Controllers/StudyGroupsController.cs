@@ -83,7 +83,16 @@ public class StudyGroupsController : ControllerBase
     {
         if (UserId is not int id) return Unauthorized();
         if (await IsUnverifiedTutorAsync(cancellationToken)) return UnverifiedTutorResult();
-        var result = await _feed.CreateAsync(id, dto.Title, dto.Description, dto.SubjectId, cancellationToken);
+        var result = await _feed.CreateAsync(
+            id,
+            dto.Title,
+            dto.Description,
+            dto.SubjectId,
+            dto.StudyGoal,
+            dto.TutorRequirements,
+            dto.TargetAudience,
+            dto.Slogan,
+            cancellationToken);
         return result.Success
             ? StatusCode(result.Status, new { message = result.Message, groupId = result.GroupId })
             : StatusCode(result.Status, new { message = result.Message });

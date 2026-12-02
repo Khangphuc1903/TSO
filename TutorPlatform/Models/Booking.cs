@@ -37,6 +37,8 @@ public partial class Booking
 
     public DateTime? ConfirmedAt { get; set; }
 
+    public DateTime? PaymentDeadlineAt { get; set; }
+
     public DateTime? CompletedAt { get; set; }
 
     public DateTime? CancelledAt { get; set; }

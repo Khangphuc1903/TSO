@@ -148,6 +148,7 @@ public partial class TutorPlatformDbContext : DbContext
             entity.Property(e => e.CancelledAt).HasColumnType("datetime");
             entity.Property(e => e.CompletedAt).HasColumnType("datetime");
             entity.Property(e => e.ConfirmedAt).HasColumnType("datetime");
+            entity.Property(e => e.PaymentDeadlineAt).HasColumnType("datetime");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("(getdate())")
                 .HasColumnType("datetime");
@@ -593,12 +594,14 @@ public partial class TutorPlatformDbContext : DbContext
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .HasDefaultValue("Open");
-            entity.Property(e => e.StudyGoal).HasMaxLength(50);
+            entity.Property(e => e.StudyGoal).HasMaxLength(500);
             entity.Property(e => e.Title).HasMaxLength(200);
             entity.Property(e => e.HiringMode).HasMaxLength(20).HasDefaultValue("Standard");
             entity.Property(e => e.BudgetPerSession).HasColumnType("decimal(10, 0)");
             entity.Property(e => e.BidDeadline).HasColumnType("datetime");
             entity.Property(e => e.TutorRequirements).HasMaxLength(1000);
+            entity.Property(e => e.TargetAudience).HasMaxLength(300);
+            entity.Property(e => e.Slogan).HasMaxLength(300);
 
             entity.HasOne(d => d.CreatedByUser).WithMany(p => p.StudyGroups)
                 .HasForeignKey(d => d.CreatedByUserId)

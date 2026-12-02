@@ -6,19 +6,23 @@ import {
   CalendarClock,
   ClipboardCheck,
   Clock3,
+  Flag,
   GraduationCap,
   Mail,
   Sparkles,
+  Star,
   Users,
 } from "lucide-react";
 import { avatarUrl, getUser } from "../auth";
 import { getMyBookings, getMyProfile, getTutorInvites } from "../api/study";
+import { getTutorReviews } from "../api/reviews";
 import { getStudyGroup } from "../api/studyGroups";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref } from "../utils/format";
 import EmptyState from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
 import StarfieldCanvas from "../components/StarfieldCanvas";
+import ReportModal from "../components/ReportModal";
 
 const UPCOMING_STATUSES = new Set(["Pending", "AwaitingTutor", "Confirmed"]);
 const PENDING_STATUSES = new Set(["Pending", "AwaitingTutor"]);
@@ -92,6 +96,8 @@ export default function TutorDashboard() {
   const [invites, setInvites] = useState(null);
   const [groups, setGroups] = useState([]);
   const [profile, setProfile] = useState(null);
+  const [reviewSummary, setReviewSummary] = useState(null);
+  const [reportTargetReview, setReportTargetReview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errors, setErrors] = useState([]);
   const [now] = useState(() => Date.now());
@@ -100,10 +106,11 @@ export default function TutorDashboard() {
     let active = true;
     const load = async () => {
       const failures = [];
-      const [bookingResult, inviteResult, profileResult] = await Promise.allSettled([
+      const [bookingResult, inviteResult, profileResult, reviewResult] = await Promise.allSettled([
         getMyBookings(),
         getTutorInvites(),
         getMyProfile(),
+        user?.userId ? getTutorReviews(user.userId) : Promise.resolve(null),
       ]);
       if (!active) return;
 
@@ -143,6 +150,12 @@ export default function TutorDashboard() {
         failures.push("Không tải được thông tin cá nhân.");
       }
 
+      if (reviewResult.status === "fulfilled" && reviewResult.value) {
+        setReviewSummary(reviewResult.value);
+      } else {
+        setReviewSummary({ averageRating: null, totalReviews: 0, reviews: [] });
+      }
+
       if (active) {
         setErrors(failures);
         setLoading(false);
@@ -153,6 +166,15 @@ export default function TutorDashboard() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!loading && window.location.hash === "#reviews") {
+      const el = document.getElementById("reviews");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  }, [loading]);
 
   const upcoming = useMemo(() => {
     return (bookings || [])
@@ -455,6 +477,85 @@ export default function TutorDashboard() {
                 )}
               </div>
             </section>
+
+            <section id="reviews" className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+              <SectionHeading
+                icon={Star}
+                title={`Đánh giá từ học viên (${reviewSummary?.totalReviews ?? 0})`}
+                action={
+                  reviewSummary?.averageRating != null ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 border border-amber-200">
+                      <Star size={13} className="fill-amber-400 text-amber-500" />
+                      {Number(reviewSummary.averageRating).toFixed(2)} / 5.0
+                    </span>
+                  ) : null
+                }
+              />
+              {loading && reviewSummary === null ? (
+                <div className="flex justify-center py-8"><Spinner size="lg" className="text-brand-600" /></div>
+              ) : !reviewSummary?.reviews?.length ? (
+                <EmptyState
+                  icon={Star}
+                  title="Chưa có đánh giá nào"
+                  description="Đánh giá từ học viên và phụ huynh sau khi hoàn thành buổi học sẽ hiển thị đầy đủ tại đây."
+                />
+              ) : (
+                <ul className="mt-4 max-h-[520px] space-y-3 overflow-y-auto pr-1">
+                  {reviewSummary.reviews.map((review) => (
+                    <li
+                      key={review.reviewId}
+                      className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 transition-colors hover:border-slate-300"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold text-slate-900">{review.reviewerName || "Học viên"}</p>
+                            {review.subjectName && (
+                              <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-medium text-brand-700">
+                                {review.subjectName}
+                              </span>
+                            )}
+                            {review.scheduledDate && (
+                              <span className="text-xs text-slate-400">
+                                Buổi {review.scheduledDate}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex items-center gap-2">
+                            <span className="text-sm text-amber-500" aria-label={`${review.rating} sao`}>
+                              {"★".repeat(review.rating)}{"☆".repeat(Math.max(0, 5 - review.rating))}
+                            </span>
+                            <span className="text-xs text-slate-400">
+                              {review.createdAt ? new Date(review.createdAt).toLocaleString("vi-VN") : ""}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setReportTargetReview(review)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 cursor-pointer"
+                          title="Báo cáo đánh giá sai sự thật cho Admin xử lý"
+                        >
+                          <Flag size={12} />
+                          Báo cáo
+                        </button>
+                      </div>
+                      {review.comment ? (
+                        <p className="mt-2 text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">{review.comment}</p>
+                      ) : (
+                        <p className="mt-2 text-xs italic text-slate-400">Học viên không để lại nhận xét chi tiết.</p>
+                      )}
+                      {review.tutorReply && (
+                        <div className="mt-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                          <span className="font-semibold text-slate-800">Phản hồi của bạn: </span>
+                          {review.tutorReply}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
 
           <aside className="space-y-6 lg:col-span-4">
@@ -533,6 +634,18 @@ export default function TutorDashboard() {
           </aside>
         </div>
       </main>
+      <ReportModal
+        isOpen={Boolean(reportTargetReview)}
+        onClose={() => setReportTargetReview(null)}
+        targetType="Review"
+        targetId={reportTargetReview?.reviewId}
+        targetName={`Đánh giá của ${reportTargetReview?.reviewerName || "học viên"}`}
+        subInfo={
+          reportTargetReview
+            ? `${reportTargetReview.rating}★${reportTargetReview.comment ? ` · ${reportTargetReview.comment}` : ""}`
+            : ""
+        }
+      />
     </div>
   );
 }

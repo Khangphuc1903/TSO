@@ -65,6 +65,8 @@ public class CreateStudyGroupDto
     public decimal? BudgetPerSession { get; set; }
     public DateTime? BidDeadline { get; set; }
     public string? TutorRequirements { get; set; }
+    public string? TargetAudience { get; set; }
+    public string? Slogan { get; set; }
 }
 
 public class StudyGroupSearchRequest
@@ -271,8 +273,10 @@ public class BookingListItemDto
     public string? PaymentType { get; set; }
     public string? PaymentStatus { get; set; }
     public bool HasReview { get; set; }
+    public int? ReviewId { get; set; }
     public byte? ReviewRating { get; set; }
     public string? ReviewComment { get; set; }
+    public DateTime? PaymentDeadlineAt { get; set; }
     public string? PaymentUrl { get; set; }
     public bool TutorCompleted { get; set; }
     public bool StudentCompleted { get; set; }

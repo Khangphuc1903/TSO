@@ -350,13 +350,20 @@ export default function MonthlyBookingsCalendar({
                         </span>
                       </div>
 
-                      {/* Dòng 2: Thời gian */}
+                      {/* Dòng 2: Thời gian & Đánh giá */}
                       <div className="flex items-center justify-between gap-1 text-[10px] text-slate-600 mt-0.5 font-semibold">
                         <span className="inline-flex items-center gap-1 truncate">
                           <Clock size={10} className="shrink-0 text-slate-500" />
                           {b.startTime} - {b.endTime}
                         </span>
-                        {b.price != null && (
+                        {b.hasReview ? (
+                          <span
+                            title={`Đã có đánh giá ${b.reviewRating || 5}★${b.reviewComment ? `: ${b.reviewComment}` : ""}`}
+                            className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800 shrink-0"
+                          >
+                            ★ {b.reviewRating || 5}
+                          </span>
+                        ) : b.price != null ? (
                           <span
                             title={isPaid ? "Đã thanh toán ký quỹ" : "Chưa thanh toán"}
                             className={`hidden sm:inline-flex items-center gap-0.5 text-[9px] font-bold ${
@@ -366,7 +373,7 @@ export default function MonthlyBookingsCalendar({
                             <Wallet size={9} />
                             {Math.round(Number(b.price) / 1000)}k
                           </span>
-                        )}
+                        ) : null}
                       </div>
 
                       {/* Dòng 3: Tên người học / gia sư */}

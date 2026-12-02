@@ -52,6 +52,14 @@ const FILTERS = [
   { id: "completed", label: "Hoàn thành" },
 ];
 
+function localTodayStr() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export default function MyBookings() {
   const navigate = useNavigate();
   const { refreshCart } = useCart();
@@ -72,8 +80,8 @@ export default function MyBookings() {
   const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
   const [rejectBookingId, setRejectBookingId] = useState(null);
 
-  // Báo cáo học viên vi phạm
-  const [reportStudentOpen, setReportStudentOpen] = useState(false);
+  // Báo cáo học viên / đánh giá vi phạm
+  const [reportModal, setReportModal] = useState(null);
 
   // Đánh giá review (cho tutor xem review của học sinh)
   const [reviewRating, setReviewRating] = useState(5);
@@ -191,6 +199,7 @@ export default function MyBookings() {
     const canComplete =
       b.status === "Confirmed" &&
       ((teaching && !b.tutorCompleted) || (!teaching && !b.studentCompleted));
+    const beforeScheduledDate = teaching && b.scheduledDate > localTodayStr();
     const canCancel =
       b.status === "Confirmed" ||
       (!teaching && (b.status === "Pending" || b.status === "AwaitingTutor"));
@@ -250,7 +259,14 @@ export default function MyBookings() {
         {canComplete && (
           <button
             type="button"
+            disabled={beforeScheduledDate}
+            title={
+              beforeScheduledDate
+                ? `Chưa đến ngày dạy (${b.scheduledDate}), gia sư chưa thể xác nhận hoàn thành`
+                : ""
+            }
             onClick={async () => {
+              if (beforeScheduledDate) return;
               try {
                 const res = await completeBooking(b.bookingId);
                 setInfo(res.message);
@@ -260,10 +276,14 @@ export default function MyBookings() {
                 setError(err.response?.data?.message || "Không xác nhận hoàn thành được.");
               }
             }}
-            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
           >
             <CheckCircle2 size={14} />
-            {teaching ? "Xác nhận đã dạy xong" : "Xác nhận đã học xong"}
+            {beforeScheduledDate
+              ? "Chưa đến ngày dạy"
+              : teaching
+              ? "Xác nhận đã dạy xong"
+              : "Xác nhận đã học xong"}
           </button>
         )}
 
@@ -645,10 +665,14 @@ export default function MyBookings() {
                         {popupTeaching && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setReportStudentOpen(true);
-                              setPopupOpen(false);
-                            }}
+                            onClick={() =>
+                              setReportModal({
+                                targetType: "Student",
+                                targetId: popupBooking.studentId,
+                                targetName: `Học viên ${popupBooking.studentName || `#${popupBooking.studentId}`}`,
+                                subInfo: `Buổi học môn ${popupBooking.subjectName} (${popupBooking.scheduledDate})`,
+                              })
+                            }
                             className="w-full h-10 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:text-red-600 hover:border-red-200 hover:bg-red-50/50 transition-colors flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <Flag size={14} /> Báo cáo học viên
@@ -661,15 +685,26 @@ export default function MyBookings() {
                   {popupBooking.status === "Completed" && (
                     <div className="mt-6">
                       <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Đánh giá buổi học</h4>
-                      {reviewSent ? (
+                      {(popupBooking.hasReview || reviewSent) ? (
                         <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-4">
                           <div className="flex items-center justify-between mb-2">
-                            <p className="text-xs font-semibold text-amber-800">Đánh giá của bạn</p>
-                            {popupBooking.hasReview && (
+                            <p className="text-xs font-semibold text-amber-800">
+                              {popupTeaching ? "Đánh giá của học viên" : "Đánh giá của bạn"}
+                            </p>
+                            {popupTeaching && popupBooking.hasReview && (
                               <button
                                 type="button"
-                                onClick={() => setReviewSent(false)}
-                                className="text-[11px] font-semibold text-red-600 hover:text-red-700 flex items-center gap-1 hover:underline"
+                                onClick={() =>
+                                  setReportModal({
+                                    targetType: "Review",
+                                    targetId: popupBooking.reviewId || popupBooking.bookingId,
+                                    targetName: `Đánh giá của ${popupBooking.studentName || "học viên"} (${popupBooking.subjectName})`,
+                                    subInfo:
+                                      popupBooking.reviewComment ||
+                                      `${popupBooking.reviewRating || reviewRating} sao`,
+                                  })
+                                }
+                                className="text-[11px] font-semibold text-red-600 hover:text-red-700 flex items-center gap-1 hover:underline cursor-pointer"
                               >
                                 <Flag size={11} /> Báo cáo đánh giá sai sự thật
                               </button>
@@ -716,16 +751,6 @@ export default function MyBookings() {
                       )}
                     </div>
                   )}
-
-                  {/* Báo cáo học viên vi phạm modal */}
-                  <ReportModal
-                    isOpen={reportStudentOpen}
-                    onClose={() => setReportStudentOpen(false)}
-                    targetType="Student"
-                    targetId={popupBooking.studentId}
-                    targetName={`Học viên ${popupBooking.studentName || `#${popupBooking.studentId}`}`}
-                    subInfo={`Buổi học môn ${popupBooking.subjectName} (${popupBooking.scheduledDate})`}
-                  />
 
                   {/* Báo cáo học tập & điểm danh cho phụ huynh */}
                   {(popupBooking.status === "Completed" || popupBooking.status === "Confirmed") &&
@@ -928,6 +953,15 @@ export default function MyBookings() {
             }}
           />
         )}
+
+        <ReportModal
+          isOpen={Boolean(reportModal)}
+          onClose={() => setReportModal(null)}
+          targetType={reportModal?.targetType || "Review"}
+          targetId={reportModal?.targetId}
+          targetName={reportModal?.targetName || ""}
+          subInfo={reportModal?.subInfo || ""}
+        />
 
         <p className="text-xs text-slate-400 mt-6">
           Đến ngày học, hệ thống tự gửi thông báo nhắc cho học viên và gia sư.

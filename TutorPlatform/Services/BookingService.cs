@@ -92,12 +92,11 @@ public class BookingService
         }
 
         var nowVn = DateTime.UtcNow.AddHours(7);
-        var today = DateOnly.FromDateTime(nowVn);
-        var nowTime = TimeOnly.FromDateTime(nowVn);
-        if (scheduledDate < today)
+        var lessonStartVn = scheduledDate.ToDateTime(startTime);
+        if (lessonStartVn <= nowVn)
             return (false, StatusCodes.Status400BadRequest, "Không thể đặt lịch trong quá khứ.", null);
-        if (scheduledDate == today && startTime <= nowTime)
-            return (false, StatusCodes.Status400BadRequest, "Khung giờ hôm nay đã qua.", null);
+        if (lessonStartVn < nowVn.AddHours(13))
+            return (false, StatusCodes.Status400BadRequest, "Không thể đặt lịch trong vòng 13 giờ trước khi buổi học bắt đầu.", null);
 
         var tutorOverlap = await _db.Bookings.AnyAsync(b =>
             b.TutorId == dto.TutorId &&
@@ -152,6 +151,9 @@ public class BookingService
             ? "AwaitingTutor"
             : (price <= 0 ? "Confirmed" : "Pending");
 
+        var nowLocal = DateTime.Now;
+        var paymentDeadline = initialStatus == "Pending" ? nowLocal.AddHours(12) : (DateTime?)null;
+
         var booking = new Booking
         {
             StudentId = studentId,
@@ -166,8 +168,9 @@ public class BookingService
             Price = price,
             PaymentType = "Online",
             Status = initialStatus,
-            ConfirmedAt = initialStatus == "Confirmed" ? DateTime.Now : null,
-            CreatedAt = DateTime.Now
+            ConfirmedAt = initialStatus == "Confirmed" ? nowLocal : null,
+            PaymentDeadlineAt = paymentDeadline,
+            CreatedAt = nowLocal
         };
 
         _db.Bookings.Add(booking);
@@ -203,8 +206,10 @@ public class BookingService
         }
 
         var responseMsg = isCustomRequest
-            ? "Đã đặt lịch theo yêu cầu — cần đợi gia sư xác nhận. Đơn đã được lưu vào giỏ hàng ở trạng thái chờ."
-            : "Đặt lịch thành công.";
+            ? "Đã đặt lịch theo yêu cầu — cần đợi gia sư xác nhận. Sau khi gia sư đồng ý, bạn cần thanh toán trong vòng 12 giờ."
+            : (initialStatus == "Pending"
+                ? "Đặt lịch thành công. Vui lòng thanh toán trong vòng 12 giờ, nếu không lịch sẽ tự động hủy."
+                : "Đặt lịch thành công.");
 
         return (true, StatusCodes.Status201Created, responseMsg, new
         {
@@ -218,6 +223,7 @@ public class BookingService
             booking.TeachingMode,
             booking.Price,
             booking.Status,
+            booking.PaymentDeadlineAt,
             isCustomRequest,
             needsTutorApproval = isCustomRequest
         });
@@ -270,8 +276,10 @@ public class BookingService
                 PaymentType = "Online",
                 PaymentStatus = lastPayment?.Status ?? (b.Status == "Confirmed" ? "Success" : "Unpaid"),
                 HasReview = b.Review != null,
+                ReviewId = b.Review?.ReviewId,
                 ReviewRating = b.Review?.Rating,
                 ReviewComment = b.Review?.Comment,
+                PaymentDeadlineAt = b.PaymentDeadlineAt ?? (b.Status == "Pending" && b.Price > 0 ? b.CreatedAt.AddHours(12) : null),
                 PaymentUrl = lastPayment?.PaymentUrl,
                 TutorCompleted = b.TutorCompleted,
                 StudentCompleted = b.StudentCompleted,
@@ -405,6 +413,8 @@ public class BookingService
             booking.Status = booking.Price <= 0 ? "Confirmed" : "Pending";
             if (booking.Status == "Confirmed")
                 booking.ConfirmedAt = DateTime.Now;
+            else
+                booking.PaymentDeadlineAt = DateTime.Now.AddHours(12);
 
             await _db.SaveChangesAsync(cancellationToken);
 
@@ -424,13 +434,13 @@ public class BookingService
             await _notifications.NotifyAsync(
                 booking.StudentId,
                 "BookingApprovedForPayment",
-                "Gia sư đã xác nhận lịch học — Vui lòng thanh toán",
-                $"Gia sư đã đồng ý lịch học theo yêu cầu ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}). Vui lòng vào Giỏ hàng hoặc Lịch học để thanh toán giữ chỗ.",
+                "Gia sư đã xác nhận lịch học — Vui lòng thanh toán trong 12 giờ",
+                $"Gia sư đã đồng ý lịch học theo yêu cầu ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}). Vui lòng thanh toán trong vòng 12 giờ (trước {booking.PaymentDeadlineAt:HH:mm dd/MM/yyyy}), nếu không lịch sẽ tự động bị hủy.",
                 "Booking",
                 booking.BookingId,
                 cancellationToken);
 
-            return (true, 200, "Đã xác nhận yêu cầu đặt lịch và gửi thông báo yêu cầu học viên thanh toán.");
+            return (true, 200, "Đã xác nhận yêu cầu đặt lịch và gửi thông báo yêu cầu học viên thanh toán trong 12 giờ.");
         }
 
         if (booking.Status != "Pending")
@@ -478,6 +488,12 @@ public class BookingService
             return (false, 400, "Chỉ hoàn thành được buổi đã được xác nhận.");
 
         var isTutor = booking.TutorId == userId;
+        var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        if (isTutor && booking.ScheduledDate > todayVn)
+        {
+            return (false, 400, $"Chưa đến ngày dạy ({booking.ScheduledDate:dd/MM/yyyy}), gia sư chưa thể xác nhận hoàn thành buổi dạy.");
+        }
+
         if (isTutor)
         {
             if (booking.TutorCompleted)
@@ -678,6 +694,68 @@ public class BookingService
             NeedsImprovementCount = rows.Count(r => r.PerformanceLevel == "NeedsImprovement"),
             Items = rows
         };
+    }
+
+    public async Task<int> CancelExpiredUnpaidBookingsAsync(CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.Now;
+        var expired = await _db.Bookings
+            .Include(b => b.Slot)
+            .Include(b => b.Payments)
+            .Where(b => b.Status == "Pending"
+                        && b.Price > 0
+                        && !b.Payments.Any(p => p.Status == "Success")
+                        && (b.PaymentDeadlineAt != null
+                            ? b.PaymentDeadlineAt <= now
+                            : b.CreatedAt.AddHours(12) <= now))
+            .ToListAsync(cancellationToken);
+
+        if (expired.Count == 0)
+            return 0;
+
+        foreach (var booking in expired)
+        {
+            booking.Status = "Cancelled";
+            booking.CancelledAt = now;
+            booking.CancellationReason = "Tự động hủy do học viên không thanh toán trong vòng 12 giờ.";
+            if (booking.Slot != null && !booking.Slot.IsRecurring)
+                booking.Slot.IsBooked = false;
+
+            foreach (var pendingPayment in booking.Payments.Where(p => p.Status == "Pending"))
+                pendingPayment.Status = "Cancelled";
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        foreach (var booking in expired)
+        {
+            try
+            {
+                await _notifications.NotifyAsync(
+                    booking.StudentId,
+                    "BookingAutoCancelled",
+                    "Lịch học đã tự động hủy do quá hạn thanh toán",
+                    $"Buổi học ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}) đã tự động hủy vì chưa được thanh toán trong vòng 12 giờ.",
+                    "Booking",
+                    booking.BookingId,
+                    cancellationToken);
+
+                await _notifications.NotifyAsync(
+                    booking.TutorId,
+                    "BookingAutoCancelled",
+                    "Lịch học đã tự động hủy do học viên quá hạn thanh toán",
+                    $"Buổi học ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}) đã tự động hủy vì học viên không thanh toán trong vòng 12 giờ.",
+                    "Booking",
+                    booking.BookingId,
+                    cancellationToken);
+            }
+            catch
+            {
+                /* Lỗi gửi thông báo không làm gián đoạn vòng lặp hủy đơn */
+            }
+        }
+
+        return expired.Count;
     }
 
     private static bool MatchesDay(byte slotDay, DateOnly date)

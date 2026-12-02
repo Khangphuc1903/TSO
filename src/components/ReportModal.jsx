@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -64,6 +64,18 @@ export default function ReportModal({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setReason("");
+      setDescription("");
+      setEvidence("");
+      setUploadedFile(null);
+      setError("");
+      setSuccess(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }, [isOpen, targetType, targetId]);
 
   const handleFileUpload = async (file) => {
     if (!file) return;
@@ -153,7 +165,7 @@ export default function ReportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
       <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden relative max-h-[90vh] flex flex-col">
         {/* Modal Header */}
         <div className="p-5 border-b border-slate-100 bg-gradient-to-r from-red-50/50 via-white to-amber-50/30 flex items-center justify-between">
