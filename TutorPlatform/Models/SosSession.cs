@@ -16,6 +16,8 @@ public partial class SosSession
     public DateTime? EndedAt { get; set; }
     public decimal FeeAmount { get; set; }
     public string PayoutStatus { get; set; } = null!;
+    public DateTime? TutorPaidAt { get; set; }
+    public string? PayoutProofUrl { get; set; }
     public int? BookingId { get; set; }
     public string? GatewayTransactionId { get; set; }
 

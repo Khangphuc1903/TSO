@@ -148,6 +148,22 @@ try
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<TutorPlatformDbContext>();
     await KnowledgeTopicSeeder.SeedTopicsAsync(db);
+    await db.Database.ExecuteSqlRawAsync(@"
+        IF OBJECT_ID(N'dbo.Payments', N'U') IS NOT NULL AND COL_LENGTH('dbo.Payments', 'PayoutProofUrl') IS NULL
+            ALTER TABLE dbo.Payments ADD PayoutProofUrl NVARCHAR(500) NULL;
+        IF OBJECT_ID(N'dbo.Refunds', N'U') IS NOT NULL AND COL_LENGTH('dbo.Refunds', 'RefundProofUrl') IS NULL
+            ALTER TABLE dbo.Refunds ADD RefundProofUrl NVARCHAR(500) NULL;
+        IF OBJECT_ID(N'dbo.Refunds', N'U') IS NOT NULL AND COL_LENGTH('dbo.Refunds', 'AdminConfirmedAt') IS NULL
+            ALTER TABLE dbo.Refunds ADD AdminConfirmedAt DATETIME2 NULL;
+        IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosRequests', 'RefundProofUrl') IS NULL
+            ALTER TABLE dbo.SosRequests ADD RefundProofUrl NVARCHAR(500) NULL;
+        IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosRequests', 'RefundConfirmedAt') IS NULL
+            ALTER TABLE dbo.SosRequests ADD RefundConfirmedAt DATETIME2 NULL;
+        IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosSessions', 'TutorPaidAt') IS NULL
+            ALTER TABLE dbo.SosSessions ADD TutorPaidAt DATETIME2 NULL;
+        IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosSessions', 'PayoutProofUrl') IS NULL
+            ALTER TABLE dbo.SosSessions ADD PayoutProofUrl NVARCHAR(500) NULL;
+    ");
 }
 catch (Exception ex)
 {

@@ -447,3 +447,20 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Review_SosSession')
         EXEC(N'ALTER TABLE dbo.Reviews ADD CONSTRAINT FK_Review_SosSession FOREIGN KEY (SosSessionId) REFERENCES dbo.SosSessions(SessionId)');
 END
+
+-- Chi trả 3 phần & ảnh minh chứng chuyển khoản cho Admin
+IF OBJECT_ID(N'dbo.Payments', N'U') IS NOT NULL AND COL_LENGTH('dbo.Payments', 'PayoutProofUrl') IS NULL
+    ALTER TABLE dbo.Payments ADD PayoutProofUrl NVARCHAR(500) NULL;
+IF OBJECT_ID(N'dbo.Refunds', N'U') IS NOT NULL AND COL_LENGTH('dbo.Refunds', 'RefundProofUrl') IS NULL
+    ALTER TABLE dbo.Refunds ADD RefundProofUrl NVARCHAR(500) NULL;
+IF OBJECT_ID(N'dbo.Refunds', N'U') IS NOT NULL AND COL_LENGTH('dbo.Refunds', 'AdminConfirmedAt') IS NULL
+    ALTER TABLE dbo.Refunds ADD AdminConfirmedAt DATETIME2 NULL;
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosRequests', 'RefundProofUrl') IS NULL
+    ALTER TABLE dbo.SosRequests ADD RefundProofUrl NVARCHAR(500) NULL;
+IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosRequests', 'RefundConfirmedAt') IS NULL
+    ALTER TABLE dbo.SosRequests ADD RefundConfirmedAt DATETIME2 NULL;
+IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosSessions', 'TutorPaidAt') IS NULL
+    ALTER TABLE dbo.SosSessions ADD TutorPaidAt DATETIME2 NULL;
+IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosSessions', 'PayoutProofUrl') IS NULL
+    ALTER TABLE dbo.SosSessions ADD PayoutProofUrl NVARCHAR(500) NULL;
+GO

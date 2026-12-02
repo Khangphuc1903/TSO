@@ -96,7 +96,13 @@ export default function MyBookings() {
 
   const load = () =>
     getMyBookings()
-      .then(setItems)
+      .then((rows) =>
+        setItems(
+          (Array.isArray(rows) ? rows : []).filter(
+            (b) => b.status !== "Cancelled" && b.status !== "Rejected"
+          )
+        )
+      )
       .finally(() => setLoading(false));
 
   useEffect(() => {

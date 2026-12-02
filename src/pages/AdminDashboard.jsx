@@ -118,21 +118,24 @@ function media(path) {
 
 const BOOKING_STATUS = {
   Pending: "Chờ xác nhận",
+  AwaitingTutor: "Chờ gia sư",
   Confirmed: "Đã xác nhận",
   Completed: "Hoàn thành",
   Cancelled: "Đã hủy",
   Rejected: "Từ chối",
+  SosCompleted: "SOS đã kết thúc",
+  SosActive: "SOS đang diễn ra",
 };
 
-function payoutQr(row) {
-  const bank = VIETNAMESE_BANKS.find((item) => item.code === row.tutorBankCode);
-  const amount = Math.round(Number(row.tutorShare) || 0);
-  if (bank && row.tutorAccountNumber && amount > 0) {
-    const info = encodeURIComponent(`TSG ${row.bookingId}`.slice(0, 25));
-    const name = encodeURIComponent(row.tutorAccountName || "");
-    return `https://img.vietqr.io/image/${bank.bin}-${row.tutorAccountNumber}-compact2.png?amount=${amount}&addInfo=${info}&accountName=${name}`;
+function recipientQr({ bankCode, accountNumber, accountName, qrCodeUrl, amount, label }) {
+  const bank = VIETNAMESE_BANKS.find((item) => item.code === bankCode);
+  const rounded = Math.round(Number(amount) || 0);
+  if (bank && accountNumber && rounded > 0) {
+    const info = encodeURIComponent((label || "TSG").slice(0, 25));
+    const name = encodeURIComponent(accountName || "");
+    return `https://img.vietqr.io/image/${bank.bin}-${accountNumber}-compact2.png?amount=${rounded}&addInfo=${info}&accountName=${name}`;
   }
-  return media(row.tutorQrCodeUrl);
+  return media(qrCodeUrl);
 }
 
 const emptyQuestion = {
@@ -179,7 +182,10 @@ export default function AdminDashboard() {
   const [editId, setEditId] = useState(null);
   const [subjects, setSubjects] = useState([]);
   const [settings, setSettings] = useState([]);
-  const [payouts, setPayouts] = useState([]);
+  const [payouts, setPayouts] = useState({ tutorPayouts: [], bookingRefunds: [], sosRefunds: [], legacyMode: false });
+  const [payoutSubTab, setPayoutSubTab] = useState("tutor");
+  const [proofUrls, setProofUrls] = useState({});
+  const [uploadingProofKey, setUploadingProofKey] = useState("");
   const [revenue, setRevenue] = useState(null);
 
   useEffect(() => {
@@ -209,7 +215,40 @@ export default function AdminDashboard() {
     }
     if (tab === "settings") setSettings(await adminApi.settings());
     if (tab === "revenue") setRevenue(await adminApi.revenue());
-    if (tab === "payouts") setPayouts(await adminApi.payouts());
+    if (tab === "payouts") {
+      const data = await adminApi.payouts();
+      if (Array.isArray(data)) {
+        const legacyTutors = data
+          .filter((row) => !["Cancelled", "Rejected"].includes(row.bookingStatus) && Number(row.tutorShare) > 0)
+          .map((row) => ({ ...row, kind: "booking", id: row.paymentId }));
+        const legacyRefunds = data.flatMap((row) =>
+          (row.refunds || []).map((rf) => ({
+            ...rf,
+            paymentId: row.paymentId,
+            bookingId: row.bookingId,
+            subjectName: row.subjectName,
+            studentName: row.studentName,
+            tutorName: row.tutorName,
+            paidAmount: row.amount,
+            refundAmount: rf.amount,
+            cancelledByRole: row.bookingStatus === "Rejected" ? "Tutor" : "Student",
+          }))
+        );
+        setPayouts({
+          tutorPayouts: legacyTutors,
+          bookingRefunds: legacyRefunds,
+          sosRefunds: [],
+          legacyMode: true,
+        });
+      } else {
+        setPayouts({
+          tutorPayouts: Array.isArray(data?.tutorPayouts) ? data.tutorPayouts : [],
+          bookingRefunds: Array.isArray(data?.bookingRefunds) ? data.bookingRefunds : [],
+          sosRefunds: Array.isArray(data?.sosRefunds) ? data.sosRefunds : [],
+          legacyMode: false,
+        });
+      }
+    }
   };
 
   useEffect(() => {
@@ -1391,76 +1430,367 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {tab === "payouts" && (
-          <div className="space-y-3">
-            <p className="text-sm text-slate-500">
-              Mỗi buổi đã thu tiền có mã QR của gia sư và số tiền cần chuyển (sau khi trừ hoàn và 20% nền tảng). Bấm xác nhận khi đã chuyển xong, đơn được ghi hoàn thành.
-            </p>
-            {payouts.length === 0 ? (
-              <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có thanh toán thành công.</div>
-            ) : payouts.map((row) => (
-              <article key={row.paymentId} className="bg-white rounded-2xl border p-4 text-sm">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-bold text-slate-900">Buổi học #{row.bookingId} · {row.subjectName || "Môn học"}</p>
-                    <p className="text-slate-500 mt-1">{row.studentName} thanh toán cho {row.tutorName}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs text-slate-500">Chuyển cho gia sư</p>
-                    <p className="font-extrabold text-brand-700">{vnd(row.tutorShare)}</p>
-                  </div>
-                </div>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                  <p>Học viên trả: <span className="font-bold">{vnd(row.amount)}</span></p>
-                  <p>Đã hoàn: <span className="font-bold">{vnd(row.refunded)}</span></p>
-                  <p>Khấu trừ web 20%: <span className="font-bold">{vnd(row.platformFee)}</span></p>
-                  <p>Gia sư nhận: <span className="font-bold">{vnd(row.tutorShare)}</span></p>
-                </div>
-                <div className="mt-4 flex flex-wrap items-start gap-4">
-                  {payoutQr(row) ? (
-                    <img src={payoutQr(row)} alt="Mã QR của gia sư" className="w-44 rounded-xl border bg-white" />
-                  ) : (
-                    <p className="text-sm text-amber-700">Gia sư chưa lưu QR hoặc số tài khoản.</p>
-                  )}
-                  <div>
-                    <p className="text-xs text-slate-500">Số tiền cần chuyển</p>
-                    <p className="text-2xl font-extrabold text-brand-700">{vnd(row.tutorShare)}</p>
-                    <p className="mt-1 text-sm text-slate-600">
-                      Trạng thái đơn: {BOOKING_STATUS[row.bookingStatus] || row.bookingStatus || "—"}
-                    </p>
-                    <p className="mt-1 text-sm text-slate-700">
-                      {row.tutorBankName && row.tutorAccountNumber
-                        ? `${row.tutorBankName} · ${row.tutorAccountNumber} · ${row.tutorAccountName}`
-                        : "Gia sư chưa lưu số tài khoản."}
-                    </p>
-                    {row.tutorPaidAt ? (
-                      <p className="mt-3 text-sm font-semibold text-emerald-700">
-                        Đã chuyển · đơn hoàn thành · {new Date(row.tutorPaidAt).toLocaleString("vi-VN")}
-                      </p>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busy || Number(row.tutorShare) <= 0}
-                        onClick={() => run(() => adminApi.confirmPayout(row.paymentId))}
-                        className="mt-3 h-10 px-4 rounded-lg bg-emerald-600 text-white text-sm font-semibold disabled:opacity-50"
-                      >
-                        Xác nhận đã chuyển
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {(row.refunds || []).map((refund) => (
-                  <p key={refund.refundId} className="mt-2 rounded-xl bg-amber-50 border border-amber-100 px-3 py-2 text-amber-900">
-                    Hoàn {Number(refund.amount || 0).toLocaleString("vi-VN")} ₫ ({refund.refundPercent}%).
-                    {" "}Tài khoản học viên: {refund.studentBankName && refund.studentAccountNumber
-                      ? `${refund.studentBankName} · ${refund.studentAccountNumber} · ${refund.studentAccountName}`
-                      : "Học viên chưa lưu số tài khoản."}
+        {tab === "payouts" && (() => {
+          const tutorList = payouts.tutorPayouts || [];
+          const bookingRefundList = payouts.bookingRefunds || [];
+          const sosRefundList = payouts.sosRefunds || [];
+
+          const handleUploadProof = async (key, file) => {
+            if (!file) return;
+            setUploadingProofKey(key);
+            setError("");
+            try {
+              const res = await adminApi.uploadPayoutProof(file);
+              if (res?.url) {
+                setProofUrls((prev) => ({ ...prev, [key]: res.url }));
+                setInfo(res.message || "Đã tải ảnh minh chứng chuyển khoản.");
+              }
+            } catch (e) {
+              setError(e.response?.data?.message || "Không tải được ảnh minh chứng chuyển khoản.");
+            } finally {
+              setUploadingProofKey("");
+            }
+          };
+
+          const renderProofBlock = ({ itemKey, confirmedAt, confirmedProofUrl, amount, onConfirm }) => {
+            const uploadedUrl = proofUrls[itemKey] || "";
+            const isUploading = uploadingProofKey === itemKey;
+            if (confirmedAt) {
+              return (
+                <div className="mt-3 space-y-2">
+                  <p className="text-sm font-semibold text-emerald-700">
+                    Đã chuyển · {new Date(confirmedAt).toLocaleString("vi-VN")}
                   </p>
+                  {confirmedProofUrl && (
+                    <a
+                      href={media(confirmedProofUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2 text-xs font-medium text-emerald-800 hover:bg-emerald-100/70"
+                    >
+                      <img src={media(confirmedProofUrl)} alt="Ảnh chuyển khoản" className="h-12 w-12 rounded-lg object-cover border" />
+                      <span>Xem ảnh minh chứng chuyển khoản</span>
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
+                </div>
+              );
+            }
+            return (
+              <div className="mt-3 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                    <Paperclip size={14} />
+                    {isUploading ? "Đang tải ảnh..." : uploadedUrl ? "Đổi ảnh chuyển khoản" : "Upload ảnh chuyển khoản"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      disabled={isUploading || busy}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        handleUploadProof(itemKey, file);
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busy || isUploading || !uploadedUrl || Number(amount) <= 0}
+                    onClick={() => onConfirm(uploadedUrl)}
+                    className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    Xác nhận đã chuyển
+                  </button>
+                </div>
+                {uploadedUrl ? (
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50/60 p-2 text-xs text-brand-800">
+                    <img src={media(uploadedUrl)} alt="Xem trước ảnh chuyển khoản" className="h-12 w-12 rounded-lg object-cover border" />
+                    <span>Đã đính kèm ảnh chuyển khoản — sẵn sàng xác nhận.</span>
+                  </div>
+                ) : (
+                  <p className="text-xs text-amber-700">
+                    Vui lòng upload ảnh minh chứng chuyển khoản trước khi bấm Xác nhận đã chuyển.
+                  </p>
+                )}
+              </div>
+            );
+          };
+
+          const subTabs = [
+            {
+              id: "tutor",
+              label: "1. Chi trả gia sư (Buổi dạy & SOS)",
+              total: tutorList.length,
+              pending: tutorList.filter((x) => !x.tutorPaidAt && Number(x.tutorShare) > 0).length,
+            },
+            {
+              id: "bookingRefund",
+              label: "2. Hoàn tiền hủy buổi",
+              total: bookingRefundList.length,
+              pending: bookingRefundList.filter((x) => !x.adminConfirmedAt).length,
+            },
+            {
+              id: "sosRefund",
+              label: "3. Hoàn tiền SOS",
+              total: sosRefundList.length,
+              pending: sosRefundList.filter((x) => !x.refundConfirmedAt).length,
+            },
+          ];
+
+          return (
+            <div className="space-y-4">
+              {payouts.legacyMode && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  <strong>Backend đang chạy bản cũ:</strong> Bạn cần tắt và khởi động lại backend (<code>dotnet run</code> hoặc <code>TutorPlatform.exe</code>) rồi bấm <code>F5</code> để kích hoạt dữ liệu SOS, hoàn tiền 20% và chức năng upload ảnh chuyển khoản.
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {subTabs.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setPayoutSubTab(st.id)}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold border transition-colors ${
+                      payoutSubTab === st.id
+                        ? "bg-brand-600 text-white border-brand-600 shadow-xs"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span>{st.label}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs ${
+                      payoutSubTab === st.id ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                    }`}>
+                      {st.total}
+                    </span>
+                    {st.pending > 0 && (
+                      <span className="rounded-full bg-amber-400 text-slate-900 px-2 py-0.5 text-[11px] font-bold">
+                        {st.pending} chờ chuyển
+                      </span>
+                    )}
+                  </button>
                 ))}
-              </article>
-            ))}
-          </div>
-        )}
+              </div>
+
+              {payoutSubTab === "tutor" && (
+                <div className="space-y-3">
+                  <p className="text-sm text-slate-500">
+                    Chi trả 80% học phí cho gia sư sau khi hoàn thành buổi dạy hoặc hoàn thành cứu viện SOS (đã trừ 20% phí nền tảng). Upload ảnh chuyển khoản trước khi xác nhận.
+                  </p>
+                  {tutorList.length === 0 ? (
+                    <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có khoản chi trả gia sư nào.</div>
+                  ) : tutorList.map((row) => {
+                    const isSos = row.kind === "sos";
+                    const itemKey = isSos ? `sos-session-${row.sessionId}` : `booking-${row.paymentId}`;
+                    const qrSrc = recipientQr({
+                      bankCode: row.tutorBankCode,
+                      accountNumber: row.tutorAccountNumber,
+                      accountName: row.tutorAccountName,
+                      qrCodeUrl: row.tutorQrCodeUrl,
+                      amount: row.tutorShare,
+                      label: isSos ? `TSG SOS ${row.sessionId}` : `TSG ${row.bookingId}`,
+                    });
+                    return (
+                      <article key={itemKey} className="bg-white rounded-2xl border p-4 text-sm">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                isSos ? "bg-rose-50 text-rose-700" : "bg-brand-50 text-brand-700"
+                              }`}>
+                                {isSos ? `Cứu viện SOS #${row.sessionId}` : `Buổi học #${row.bookingId}`}
+                              </span>
+                              <p className="font-bold text-slate-900">{row.subjectName || "Môn học"}</p>
+                            </div>
+                            <p className="text-slate-500 mt-1">{row.studentName} thanh toán cho {row.tutorName}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-xs text-slate-500">Chuyển cho gia sư</p>
+                            <p className="font-extrabold text-brand-700">{vnd(row.tutorShare)}</p>
+                          </div>
+                        </div>
+                        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                          <p>Học viên trả: <span className="font-bold">{vnd(row.amount)}</span></p>
+                          <p>Đã hoàn: <span className="font-bold">{vnd(row.refunded)}</span></p>
+                          <p>Khấu trừ web 20%: <span className="font-bold">{vnd(row.platformFee)}</span></p>
+                          <p>Gia sư nhận: <span className="font-bold">{vnd(row.tutorShare)}</span></p>
+                        </div>
+                        <div className="mt-4 flex flex-wrap items-start gap-4">
+                          {qrSrc ? (
+                            <img src={qrSrc} alt="Mã QR của gia sư" className="w-44 rounded-xl border bg-white" />
+                          ) : (
+                            <p className="text-sm text-amber-700">Gia sư chưa lưu QR hoặc số tài khoản.</p>
+                          )}
+                          <div className="flex-1 min-w-[240px]">
+                            <p className="text-xs text-slate-500">Số tiền cần chuyển</p>
+                            <p className="text-2xl font-extrabold text-brand-700">{vnd(row.tutorShare)}</p>
+                            <p className="mt-1 text-sm text-slate-600">
+                              Trạng thái: {BOOKING_STATUS[row.bookingStatus] || row.bookingStatus || "—"}
+                            </p>
+                            <p className="mt-1 text-sm text-slate-700">
+                              {row.tutorBankName && row.tutorAccountNumber
+                                ? `${row.tutorBankName} · ${row.tutorAccountNumber} · ${row.tutorAccountName}`
+                                : "Gia sư chưa lưu số tài khoản."}
+                            </p>
+                            {renderProofBlock({
+                              itemKey,
+                              confirmedAt: row.tutorPaidAt,
+                              confirmedProofUrl: row.payoutProofUrl,
+                              amount: row.tutorShare,
+                              onConfirm: (proofUrl) => run(() =>
+                                isSos
+                                  ? adminApi.confirmSosPayout(row.sessionId, proofUrl)
+                                  : adminApi.confirmPayout(row.paymentId, proofUrl)
+                              ),
+                            })}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              {payoutSubTab === "bookingRefund" && (
+                <div className="space-y-3">
+                  <p className="text-sm text-slate-500">
+                    Hoàn tiền cho học viên / phụ huynh khi hủy buổi học: Gia sư hủy hoàn 100%; Học viên hủy trước 24h hoàn 100%, trước 12h–24h hoàn 50%, trong vòng 12h hoàn 20%.
+                  </p>
+                  {bookingRefundList.length === 0 ? (
+                    <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có yêu cầu hoàn tiền hủy buổi nào.</div>
+                  ) : bookingRefundList.map((row) => {
+                    const itemKey = `refund-${row.refundId}`;
+                    const qrSrc = recipientQr({
+                      bankCode: row.studentBankCode,
+                      accountNumber: row.studentAccountNumber,
+                      accountName: row.studentAccountName,
+                      qrCodeUrl: row.studentQrCodeUrl,
+                      amount: row.refundAmount,
+                      label: `HOAN ${row.bookingId}`,
+                    });
+                    return (
+                      <article key={itemKey} className="bg-white rounded-2xl border p-4 text-sm">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                row.cancelledByRole === "Tutor"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-slate-100 text-slate-700"
+                              }`}>
+                                {row.cancelledByRole === "Tutor" ? "Gia sư hủy / từ chối" : "Học viên / Phụ huynh hủy"}
+                              </span>
+                              <p className="font-bold text-slate-900">Buổi học #{row.bookingId} · {row.subjectName || "Môn học"}</p>
+                            </div>
+                            <p className="text-slate-500 mt-1">
+                              Học viên: {row.studentName} · Gia sư: {row.tutorName}
+                            </p>
+                            {row.reason && <p className="text-xs text-slate-600 mt-1">Lý do: {row.reason}</p>}
+                          </div>
+                          <div className="text-right">
+                            <p className="text-xs text-slate-500">Hoàn {row.refundPercent}%</p>
+                            <p className="font-extrabold text-amber-700">{vnd(row.refundAmount)}</p>
+                          </div>
+                        </div>
+                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                          <p>Học viên đã trả: <span className="font-bold">{vnd(row.paidAmount)}</span></p>
+                          <p>Tỉ lệ hoàn: <span className="font-bold">{row.refundPercent}%</span></p>
+                          <p>Số tiền hoàn lại: <span className="font-bold text-amber-700">{vnd(row.refundAmount)}</span></p>
+                        </div>
+                        <div className="mt-4 flex flex-wrap items-start gap-4">
+                          {qrSrc ? (
+                            <img src={qrSrc} alt="Mã QR của học viên" className="w-44 rounded-xl border bg-white" />
+                          ) : (
+                            <p className="text-sm text-amber-700">Học viên chưa lưu QR hoặc số tài khoản nhận hoàn.</p>
+                          )}
+                          <div className="flex-1 min-w-[240px]">
+                            <p className="text-xs text-slate-500">Số tiền cần chuyển hoàn</p>
+                            <p className="text-2xl font-extrabold text-amber-700">{vnd(row.refundAmount)}</p>
+                            <p className="mt-1 text-sm text-slate-700">
+                              {row.studentBankName && row.studentAccountNumber
+                                ? `${row.studentBankName} · ${row.studentAccountNumber} · ${row.studentAccountName}`
+                                : "Học viên chưa lưu số tài khoản."}
+                            </p>
+                            {renderProofBlock({
+                              itemKey,
+                              confirmedAt: row.adminConfirmedAt,
+                              confirmedProofUrl: row.refundProofUrl,
+                              amount: row.refundAmount,
+                              onConfirm: (proofUrl) => run(() => adminApi.confirmBookingRefund(row.refundId, proofUrl)),
+                            })}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              {payoutSubTab === "sosRefund" && (
+                <div className="space-y-3">
+                  <p className="text-sm text-slate-500">
+                    Hoàn 100% phí SOS cho học viên khi quá 30 phút không có gia sư nhận cứu viện hoặc học viên chủ động hủy trước khi có gia sư nhận.
+                  </p>
+                  {sosRefundList.length === 0 ? (
+                    <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có yêu cầu hoàn tiền SOS nào.</div>
+                  ) : sosRefundList.map((row) => {
+                    const itemKey = `sos-req-${row.requestId}`;
+                    const qrSrc = recipientQr({
+                      bankCode: row.studentBankCode,
+                      accountNumber: row.studentAccountNumber,
+                      accountName: row.studentAccountName,
+                      qrCodeUrl: row.studentQrCodeUrl,
+                      amount: row.refundAmount,
+                      label: `HOAN SOS ${row.requestId}`,
+                    });
+                    return (
+                      <article key={itemKey} className="bg-white rounded-2xl border p-4 text-sm">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
+                                {row.cancelType}
+                              </span>
+                              <p className="font-bold text-slate-900">Yêu cầu SOS #{row.requestId} · {row.subjectName || "Môn học"}</p>
+                            </div>
+                            <p className="text-slate-500 mt-1">Học viên: {row.studentName}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-xs text-slate-500">Hoàn 100% phí SOS</p>
+                            <p className="font-extrabold text-amber-700">{vnd(row.refundAmount)}</p>
+                          </div>
+                        </div>
+                        <div className="mt-4 flex flex-wrap items-start gap-4">
+                          {qrSrc ? (
+                            <img src={qrSrc} alt="Mã QR của học viên" className="w-44 rounded-xl border bg-white" />
+                          ) : (
+                            <p className="text-sm text-amber-700">Học viên chưa lưu QR hoặc số tài khoản nhận hoàn.</p>
+                          )}
+                          <div className="flex-1 min-w-[240px]">
+                            <p className="text-xs text-slate-500">Số tiền cần chuyển hoàn</p>
+                            <p className="text-2xl font-extrabold text-amber-700">{vnd(row.refundAmount)}</p>
+                            <p className="mt-1 text-sm text-slate-700">
+                              {row.studentBankName && row.studentAccountNumber
+                                ? `${row.studentBankName} · ${row.studentAccountNumber} · ${row.studentAccountName}`
+                                : "Học viên chưa lưu số tài khoản."}
+                            </p>
+                            {renderProofBlock({
+                              itemKey,
+                              confirmedAt: row.refundConfirmedAt,
+                              confirmedProofUrl: row.refundProofUrl,
+                              amount: row.refundAmount,
+                              onConfirm: (proofUrl) => run(() => adminApi.confirmSosRefund(row.requestId, proofUrl)),
+                            })}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {tab === "settings" && (
           <form

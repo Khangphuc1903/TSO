@@ -24,6 +24,8 @@ public partial class SosRequest
     public DateTime CreatedAt { get; set; }
     public DateTime ExpiresAt { get; set; }
     public DateTime? ClaimedAt { get; set; }
+    public string? RefundProofUrl { get; set; }
+    public DateTime? RefundConfirmedAt { get; set; }
 
     public virtual User Student { get; set; } = null!;
     public virtual Subject Subject { get; set; } = null!;
