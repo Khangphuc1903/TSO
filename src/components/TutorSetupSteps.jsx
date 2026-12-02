@@ -1,8 +1,13 @@
 import { Check, ClipboardList, CalendarClock, ScanLine } from "lucide-react";
 import { Link } from "react-router-dom";
 
-export default function TutorSetupSteps({ passedTestCount = 0, identityCompleted = false, current = "tests" }) {
-  const testsDone = passedTestCount > 0;
+export default function TutorSetupSteps({
+  passedTestCount = 0,
+  allTestsPassed = false,
+  identityCompleted = false,
+  current = "tests",
+}) {
+  const testsDone = Boolean(allTestsPassed);
   const steps = [
     {
       id: "identity",
@@ -19,8 +24,8 @@ export default function TutorSetupSteps({ passedTestCount = 0, identityCompleted
       n: 2,
       title: "Bài kiểm tra chuyên môn",
       desc: testsDone
-        ? `Đã đạt ${passedTestCount} bài chuyên môn. Làm tiếp an toàn và sư phạm.`
-        : "Chọn THCS/THPT, xác nhận môn, làm đề 25 phút rồi bài an toàn và sư phạm.",
+        ? `Đã đạt tất cả bài test${passedTestCount > 0 ? ` (${passedTestCount} bài)` : ""}.`
+        : "Hoàn thành tất cả bài test chuyên môn đã chọn và bài an toàn, sư phạm.",
       done: testsDone,
       to: "/tutor-tests",
     },
@@ -30,10 +35,10 @@ export default function TutorSetupSteps({ passedTestCount = 0, identityCompleted
       title: "Mở lịch dạy",
       desc:
         testsDone && identityCompleted
-          ? "Đã đủ điều kiện thêm lịch trống."
-          : "Khóa đến khi xác thực CCCD và đạt ít nhất 1 bài test.",
+          ? "Đã đủ điều kiện mở Dashboard gia sư."
+          : "Khóa đến khi xác thực CCCD và đạt tất cả bài test.",
       done: testsDone && identityCompleted,
-      to: testsDone && identityCompleted ? "/tutor" : undefined,
+      to: testsDone && identityCompleted ? "/tutor/dashboard" : undefined,
     },
   ];
 

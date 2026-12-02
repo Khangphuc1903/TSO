@@ -24,14 +24,16 @@ export function loadTutorGate(force = false) {
   ])
     .then(([identity, common, history, ws]) => {
       const identityCompleted = Boolean(identity?.identityCompleted);
-      const pedagogyPassed = (common || []).some((item) => item.status === "Đạt");
+      const requiredCommon = (common || []).filter(
+        (item) => (item.testType || "").toLowerCase() !== "ielts"
+      );
+      const pedagogyPassed =
+        requiredCommon.length > 0 &&
+        requiredCommon.every((item) => item.status === "Đạt");
       const registeredSubjects = Array.isArray(ws?.subjects) ? ws.subjects : [];
       const professionalPassed =
-        registeredSubjects.length > 0
-          ? registeredSubjects.every((s) => Boolean(s.isVerified))
-          : (history || []).some(
-              (item) => item.isPassed && (item.testType === "Professional" || item.subjectId)
-            );
+        registeredSubjects.length > 0 &&
+        registeredSubjects.every((s) => Boolean(s.isVerified));
       cache = {
         ready: identityCompleted && pedagogyPassed && professionalPassed,
         identityCompleted,

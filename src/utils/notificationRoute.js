@@ -7,33 +7,33 @@ export function getNotificationTarget(n, userRole = "") {
 
   // 1. Đánh giá mới / Review
   if (type === "NewReview" || entity === "Review") {
-    return "/tutor/dashboard#reviews";
+    return isAdmin ? "/admin?tab=reviews" : "/tutor/dashboard#reviews";
   }
 
   // 2. Báo cáo học tập & điểm danh
   if (type === "LessonReport") {
-    return "/learning-reports";
+    return isAdmin ? "/admin" : "/learning-reports";
   }
 
   // 3. Thanh toán / Hoàn tiền / Giải ngân
   if (type === "BookingApprovedForPayment") {
-    return id ? `/checkout/${id}` : "/cart";
+    return isAdmin ? "/admin?tab=payouts" : (id ? `/checkout/${id}` : "/cart");
   }
-  if (type === "TutorPayout" || type === "RefundConfirmed" || type === "SosRefundConfirmed") {
-    return "/payments";
+  if (type === "TutorPayout" || type === "RefundConfirmed" || type === "SosRefundConfirmed" || type.includes("Payout") || type.includes("Refund")) {
+    return isAdmin ? "/admin?tab=payouts" : "/payments";
   }
 
   // 4. Lịch học / Đặt lịch (Booking)
   if (entity === "Booking" || type.includes("Booking") || type === "LessonReminder" || type === "PaymentSuccess") {
-    return "/bookings";
+    return isAdmin ? "/admin?tab=payouts" : "/bookings";
   }
 
   // 5. Cứu viện bài tập SOS
   if (entity === "SosSession" && id) {
-    return `/sos/session/${id}`;
+    return isAdmin ? "/admin?tab=payouts" : `/sos/session/${id}`;
   }
   if (entity === "SosRequest" || type.includes("Sos")) {
-    return "/sos";
+    return isAdmin ? "/admin?tab=payouts" : "/sos";
   }
 
   // 6. Nhóm học (Study Group) & Lời mời Mentor
@@ -52,7 +52,7 @@ export function getNotificationTarget(n, userRole = "") {
 
   // 7. Xác minh danh tính / Hồ sơ gia sư
   if (entity === "IdentityDocument" || type.includes("Identity")) {
-    return "/tutor-identity";
+    return isAdmin ? "/admin?tab=identity" : "/tutor-identity";
   }
 
   // 8. Tin nhắn / Hội thoại
@@ -68,7 +68,7 @@ export function getNotificationTarget(n, userRole = "") {
 
   // 9. Báo cáo vi phạm / Cảnh cáo
   if (entity === "Report" || type.includes("Report")) {
-    return isAdmin ? "/admin" : "/profile";
+    return isAdmin ? "/admin?tab=reports" : "/profile";
   }
 
   return null;
