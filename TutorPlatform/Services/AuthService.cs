@@ -175,21 +175,29 @@ namespace TutorPlatform.API.Services
         // ---------------- FORGOT PASSWORD ----------------
         public async Task<(bool Success, string Message)> ForgotPasswordAsync(ForgotPasswordDto dto)
         {
-            var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == dto.Email);
+            var email = (dto.Email ?? "").Trim();
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
 
             // Không tiết lộ email có tồn tại hay không (tránh dò email người khác)
             if (user == null)
                 return (true, "If this email exists, a reset code has been sent.");
 
+            var now = DateTime.Now;
+            if (user.PasswordResetExpiry != null && user.PasswordResetExpiry > now.AddMinutes(14))
+            {
+                var remaining = (int)Math.Ceiling((user.PasswordResetExpiry.Value - now.AddMinutes(14)).TotalSeconds);
+                return (false, $"Please wait {remaining} seconds before requesting a new reset code.");
+            }
+
             var code = EmailService.GenerateOtpCode();
             user.PasswordResetToken = code;
-            user.PasswordResetExpiry = DateTime.Now.AddMinutes(10);
+            user.PasswordResetExpiry = now.AddMinutes(15);
             await _db.SaveChangesAsync();
 
             await _email.SendEmailAsync(
                 user.Email,
                 "Reset your TSG password",
-                $"<p>Your password reset code is:</p><h2>{code}</h2><p>This code expires in 10 minutes. If you did not request this, please ignore this email.</p>"
+                $"<p>Your password reset code is:</p><h2>{code}</h2><p>This code expires in 15 minutes. If you did not request this, please ignore this email.</p>"
             );
 
             return (true, "If this email exists, a reset code has been sent.");
@@ -198,11 +206,18 @@ namespace TutorPlatform.API.Services
         // ---------------- RESET PASSWORD ----------------
         public async Task<(bool Success, string Message)> ResetPasswordAsync(ResetPasswordDto dto)
         {
-            var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == dto.Email);
+            if (string.IsNullOrWhiteSpace(dto.NewPassword) || dto.NewPassword.Length < 6)
+                return (false, "New password must be at least 6 characters.");
+
+            if (dto.ConfirmNewPassword != null && dto.NewPassword != dto.ConfirmNewPassword)
+                return (false, "New password and confirmation do not match.");
+
+            var email = (dto.Email ?? "").Trim();
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
             if (user == null)
                 return (false, "Invalid request.");
 
-            if (user.PasswordResetToken != dto.Code)
+            if (user.PasswordResetToken != dto.Code?.Trim())
                 return (false, "Invalid reset code.");
 
             if (user.PasswordResetExpiry == null || user.PasswordResetExpiry < DateTime.Now)

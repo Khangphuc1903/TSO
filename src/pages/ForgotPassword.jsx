@@ -15,7 +15,7 @@ export default function ForgotPassword() {
     setLoading(true);
     try {
       await axiosClient.post("/Auth/forgot-password", { email });
-      navigate("/reset-password", { state: { email } });
+      navigate("/reset-password", { state: { email, codeSentAt: Date.now() } });
     } catch (err) {
       setError(err.response?.data?.message || "Something went wrong.");
     } finally {
