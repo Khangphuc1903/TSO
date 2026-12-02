@@ -23,10 +23,11 @@ import {
   MessageSquare,
   Zap,
 } from "lucide-react";
-import { diagnoseHomework, getMyDiagnoses, getDiagnosisById } from "../api/ai";
+import { diagnoseHomework, getMyDiagnoses } from "../api/ai";
 import { isLoggedIn, loginPath, logout } from "../auth";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref } from "../utils/format";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 
 function normalizeDiagnosis(d) {
   if (!d) return null;
@@ -231,55 +232,63 @@ export default function AiDiagnosis() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 flex flex-col font-sans">
+      {/* HERO BANNER ĐỒNG BỘ TRANG CHỦ */}
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-85" starCount={85} shootingStars />
+        <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-300/15 blur-3xl pointer-events-none" />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
-        {/* HERO TITLE */}
-        <div className="text-center max-w-3xl mx-auto mb-8">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-purple-100 to-brand-100 border border-purple-200 text-purple-900 text-xs font-bold mb-3 shadow-2xs">
-            <Sparkles size={14} className="text-purple-600 animate-pulse" />
-            AI Smart Matchmaker &amp; Khảo Thí GDPT 2018
-          </div>
-          <h1 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            Chẩn đoán Lỗ hổng Kiến thức qua Ảnh
-          </h1>
-          <p className="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-            Học sinh không còn phải lo lắng khi chỉ biết mình "học kém". Tải ảnh bài tập làm sai hoặc
-            đề kiểm tra, <strong>AI Gemini</strong> sẽ chỉ ra chính xác chuyên đề bạn đang bị hổng và
-            gợi ý <strong>Top 3 Gia sư</strong> có điểm thi chuyên môn cao nhất về phần đó!
-          </p>
+        <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 pt-10 pb-16">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="max-w-3xl">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-teal-100 text-xs font-bold mb-3 backdrop-blur-md">
+                <Sparkles size={14} className="text-amber-300 animate-pulse" />
+                AI Smart Matchmaker &amp; Khảo Thí GDPT 2018
+              </div>
+              <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight">
+                Chẩn đoán <span className="bg-gradient-to-r from-teal-200 to-emerald-200 bg-clip-text text-transparent">Lỗ hổng Kiến thức</span> qua Ảnh
+              </h1>
+              <p className="mt-2.5 text-xs sm:text-sm text-white/75 leading-relaxed max-w-2xl">
+                Tải ảnh bài tập làm sai hoặc đề kiểm tra, <strong className="text-white">AI Gemini</strong> sẽ chỉ ra chính xác chuyên đề bạn đang bị hổng và gợi ý <strong className="text-teal-200">Top 3 Gia sư</strong> có điểm thi chuyên môn cao nhất về phần đó.
+              </p>
+            </div>
 
-          {/* TABS SELECTOR */}
-          <div className="inline-flex p-1 bg-slate-200/70 rounded-2xl mt-6 border border-slate-300/50">
-            <button
-              type="button"
-              onClick={() => setActiveTab("diagnose")}
-              className={`px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
-                activeTab === "diagnose"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Brain size={16} className="text-brand-600" />
-              Chẩn đoán qua ảnh
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("history");
-                loadHistory();
-              }}
-              className={`px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
-                activeTab === "history"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <History size={16} className="text-purple-600" />
-              Lịch sử chẩn đoán
-            </button>
+            {/* TABS SELECTOR */}
+            <div className="inline-flex p-1 bg-slate-950/40 backdrop-blur-md rounded-2xl border border-white/15 self-start lg:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab("diagnose")}
+                className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
+                  activeTab === "diagnose"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-white/80 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                <Brain size={16} className="text-brand-600" />
+                Chẩn đoán qua ảnh
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("history");
+                  loadHistory();
+                }}
+                className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-2 cursor-pointer ${
+                  activeTab === "history"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-white/80 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                <History size={16} className="text-purple-500" />
+                Lịch sử chẩn đoán
+              </button>
+            </div>
           </div>
         </div>
+      </section>
+
+      <main className="relative z-20 flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-8 -mt-8 pb-16">
 
         {error && (
           <div className="mb-6 p-4 bg-red-50 border border-red-200 text-red-800 rounded-2xl text-xs sm:text-sm flex items-center gap-3 shadow-xs">
@@ -291,9 +300,10 @@ export default function AiDiagnosis() {
         {/* TAB 1: CHẨN ĐOÁN BÀI TẬP */}
         {activeTab === "diagnose" && (
           <div className="space-y-8">
-            {/* KHUNG TẢI ẢNH NẾU CHƯA CÓ KẾT QUẢ HOẶC ĐANG CHỌN ẢNH */}
+            {/* KHUNG TẢI ẢNH + HƯỚNG DẪN BÊN PHẢI */}
             {!result && (
-              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm max-w-3xl mx-auto space-y-6">
+              <div className="grid lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-8 bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-lg shadow-slate-200/50 space-y-6">
                 <input
                   ref={problemInputRef}
                   type="file"
@@ -401,6 +411,65 @@ export default function AiDiagnosis() {
                     Hủy
                   </button>
                 </div>
+              </div>
+
+              {/* CỘT PHẢI LẤP KHOẢNG TRỐNG */}
+              <aside className="lg:col-span-4 space-y-4">
+                <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-lg shadow-slate-200/40 space-y-3.5">
+                  <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <Sparkles size={16} className="text-brand-600" />
+                    AI phân tích 4 bước
+                  </h2>
+                  <ol className="space-y-2.5 text-xs text-slate-600">
+                    <li className="flex items-start gap-2.5">
+                      <span className="h-5 w-5 rounded-full bg-brand-50 text-brand-700 font-extrabold grid place-items-center shrink-0">1</span>
+                      <span>Đọc đề bài &amp; từng dòng bài giải bằng Gemini Vision.</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="h-5 w-5 rounded-full bg-brand-50 text-brand-700 font-extrabold grid place-items-center shrink-0">2</span>
+                      <span>Khoanh vùng bước làm sai và nguyên nhân mất gốc.</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="h-5 w-5 rounded-full bg-brand-50 text-brand-700 font-extrabold grid place-items-center shrink-0">3</span>
+                      <span>Định danh đúng chuyên đề GDPT 2018 &amp; lộ trình bù hổng.</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="h-5 w-5 rounded-full bg-brand-50 text-brand-700 font-extrabold grid place-items-center shrink-0">4</span>
+                      <span>Đề xuất Top 3 Gia sư có điểm kiểm tra chuyên đề cao nhất.</span>
+                    </li>
+                  </ol>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm space-y-2.5">
+                  <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <CheckCircle2 size={16} className="text-emerald-600" />
+                    Mẹo chụp ảnh chuẩn xác
+                  </h3>
+                  <ul className="text-xs text-slate-600 space-y-1.5 list-disc pl-4">
+                    <li>Chụp đủ sáng, thẳng góc, không bị mờ chữ viết tay.</li>
+                    <li>Tách riêng ảnh đề bài và ảnh phần bài làm của học sinh.</li>
+                    <li>Ghi chú thêm chỗ đang vướng để AI chẩn đoán sát hơn.</li>
+                  </ul>
+                </div>
+
+                <div className="rounded-3xl bg-hero text-white p-5 shadow-lg space-y-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-teal-200 bg-white/10 border border-white/15 px-2.5 py-1 rounded-full">
+                    <Zap size={12} /> Cần hỏi gia sư ngay?
+                  </span>
+                  <p className="text-sm font-bold leading-snug">Cứu viện bài tập 15 phút (SOS)</p>
+                  <p className="text-xs text-white/75 leading-relaxed">
+                    Kết nối trực tiếp với gia sư đang online qua chat &amp; audio để sửa bài ngay lập tức.
+                  </p>
+                  <div className="flex flex-wrap gap-3 pt-1">
+                    <Link to="/sos" className="text-xs font-bold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1">
+                      Mở SOS <ArrowRight size={12} />
+                    </Link>
+                    <Link to="/tutors" className="text-xs font-bold text-teal-200 hover:text-white inline-flex items-center gap-1">
+                      Tìm gia sư <ArrowRight size={12} />
+                    </Link>
+                  </div>
+                </div>
+              </aside>
               </div>
             )}
 

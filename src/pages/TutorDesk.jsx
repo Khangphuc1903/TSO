@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  ArrowRight,
   Award,
   CalendarClock,
+  ClipboardCheck,
   Clock,
   FileUp,
   Sparkles,
@@ -11,6 +13,7 @@ import {
 } from "lucide-react";
 import TutorSetupSteps from "../components/TutorSetupSteps";
 import WeeklyScheduleManager from "../components/WeeklyScheduleManager";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 import { getUser, isLoggedIn } from "../auth";
 import { getSubjects } from "../api/tutorSearch";
 import { API_ORIGIN } from "../api/axiosClient";
@@ -313,123 +316,80 @@ export default function TutorDesk() {
   };
 
   return (
-    <div className="min-h-screen bg-surface">
-      <section className="relative overflow-hidden pt-12 pb-8 px-6">
-        <div
-          className="absolute inset-0 -z-10"
-          style={{
-            background: "radial-gradient(60% 50% at 50% 0%, rgba(59,91,219,0.12), transparent)",
-          }}
-        />
-        <div className="max-w-5xl mx-auto">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-700 bg-brand-50 px-3 py-1.5 rounded-full mb-4">
-            <Sparkles size={14} />
-            Bảng làm việc gia sư
-          </span>
-          <h1 className="text-3xl sm:text-4xl font-bold text-slate-900">
-            Bảng <span className="text-brand-600">làm việc</span>
-          </h1>
-          <p className="text-slate-500 mt-2 max-w-xl">
-            {canOpenSchedule
-              ? "Hồ sơ đã xác thực. Quản lý lịch dạy, chào thầu và SOS."
-              : "Cập nhật hồ sơ dạy học. Lịch trống mở sau khi xác thực CCCD và đạt bài kiểm tra chuyên môn."}
-          </p>
-          {showSetup && (
-          <div className="mt-6">
-            <TutorSetupSteps passedTestCount={passedTestCount} identityCompleted={identityCompleted} current={setupCurrent} />
-          </div>
-          )}
-          <div className="flex flex-wrap gap-3 mt-5">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={75} shootingStars />
+        <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 pt-9 pb-18">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 bg-white/10 border border-white/15 backdrop-blur-sm px-3.5 py-1.5 rounded-full">
+                <Sparkles size={14} />
+                Bảng làm việc gia sư
+              </span>
+              <h1 className="text-3xl sm:text-4xl font-bold text-white mt-3 tracking-tight">
+                Bảng <span className="text-brand-300">làm việc</span>
+              </h1>
+              <p className="text-slate-200/90 mt-2 max-w-2xl text-sm sm:text-base leading-relaxed">
+                {canOpenSchedule
+                  ? "Hồ sơ đã xác thực. Quản lý hồ sơ dạy học, chứng chỉ, lịch trống, chào thầu và SOS."
+                  : "Cập nhật hồ sơ dạy học. Lịch trống mở sau khi xác thực CCCD và đạt bài kiểm tra chuyên môn."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               {showSetup && (
-              <Link
-                to="/tutor-identity"
-                className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium"
-              >
-                <Sparkles size={16} />
-                Xác thực CCCD
-              </Link>
+                <Link
+                  to="/tutor-identity"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-900 text-sm font-semibold transition-colors shadow-sm"
+                >
+                  <Sparkles size={15} />
+                  Xác thực CCCD
+                </Link>
               )}
               {showSetup && (
-              <Link
-                to="/tutor-tests"
-                className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-slate-200 text-slate-700 text-sm font-medium hover:bg-white"
-              >
-                Làm bài test
-              </Link>
+                <Link
+                  to="/tutor-tests"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold backdrop-blur-sm transition-colors"
+                >
+                  Làm bài test
+                </Link>
               )}
               {canOpenSchedule && (
-              <Link
-                to="/sos"
-                className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium"
-              >
-                Cứu viện SOS
-              </Link>
+                <Link
+                  to="/sos"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-sm font-semibold transition-colors shadow-sm"
+                >
+                  Cứu viện SOS
+                </Link>
               )}
               {canOpenSchedule && (
-              <Link
-                to="/bookings"
-                className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-slate-200 text-slate-700 text-sm font-medium hover:bg-white"
-              >
-              <CalendarClock size={16} />
-              Lịch dạy
-            </Link>
+                <Link
+                  to="/bookings"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold backdrop-blur-sm transition-colors"
+                >
+                  <CalendarClock size={16} />
+                  Lịch dạy
+                </Link>
               )}
-            {canOpenSchedule && user?.userId && (
-              <Link
-                to={`/tutors/${user.userId}`}
-                className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-slate-200 text-slate-700 text-sm font-medium hover:bg-white"
-              >
-                Xem hồ sơ công khai
-              </Link>
-            )}
+              {canOpenSchedule && user?.userId && (
+                <Link
+                  to={`/tutors/${user.userId}`}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-900 text-sm font-semibold transition-colors shadow-sm"
+                >
+                  Hồ sơ công khai
+                  <ArrowRight size={15} />
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
-      {canOpenSchedule && (
-        <section className="max-w-5xl mx-auto px-6 pb-2">
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
-            <h2 className="text-lg font-bold text-slate-900">Lịch sử SOS</h2>
-            <p className="text-sm text-slate-500 mt-1">Xem lại hướng dẫn và mở buổi học đã tạo từ phiên cứu viện.</p>
-            {sosHistory.length === 0 ? (
-              <p className="text-sm text-slate-400 mt-4">Chưa có phiên SOS nào.</p>
-            ) : (
-              <ul className="mt-4 divide-y divide-slate-100">
-                {sosHistory.map((item) => (
-                  <li key={item.sessionId} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-slate-800">
-                        {item.subjectName || "SOS"} · {item.studentName || "Học sinh"}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {item.endedAt ? "Đã kết thúc" : "Đang diễn ra"}
-                        {item.questionNote ? ` · ${item.questionNote}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <Link
-                        to={`/sos/session/${item.sessionId}`}
-                        className="h-9 px-3 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 inline-flex items-center"
-                      >
-                        Xem lại hướng dẫn
-                      </Link>
-                      <Link
-                        to={item.bookingId ? `/bookings` : `/sos/session/${item.sessionId}`}
-                        className="h-9 px-3 rounded-lg bg-brand-600 text-white text-sm font-medium inline-flex items-center"
-                      >
-                        Vào lịch dạy
-                      </Link>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
-      )}
-
-      <main className="max-w-5xl mx-auto px-6 pb-16">
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-3 mb-6">
+      <main className="relative z-20 max-w-[1440px] mx-auto px-4 sm:px-8 -mt-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-8">
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-3 mb-6">
           <div className="flex overflow-x-auto">
             {visibleTabs.map((t) => (
               <button
@@ -823,6 +783,94 @@ export default function TutorDesk() {
             ))}
           </ul>
         )}
+          </div>
+
+          <aside className="lg:col-span-4 space-y-6">
+            {showSetup && (
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+                <TutorSetupSteps passedTestCount={passedTestCount} identityCompleted={identityCompleted} current={setupCurrent} />
+              </div>
+            )}
+
+            {canOpenSchedule && (
+              <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+                <h2 className="text-lg font-bold text-slate-900">Lịch sử SOS</h2>
+                <p className="text-xs text-slate-500 mt-1">Xem lại hướng dẫn và mở buổi học đã tạo từ phiên cứu viện.</p>
+                {sosHistory.length === 0 ? (
+                  <p className="text-sm text-slate-400 mt-4 py-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70">
+                    Chưa có phiên SOS nào.
+                  </p>
+                ) : (
+                  <ul className="mt-4 divide-y divide-slate-100">
+                    {sosHistory.map((item) => (
+                      <li key={item.sessionId} className="py-3 space-y-2">
+                        <div>
+                          <p className="font-semibold text-sm text-slate-800">
+                            {item.subjectName || "SOS"} · {item.studentName || "Học sinh"}
+                          </p>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {item.endedAt ? "Đã kết thúc" : "Đang diễn ra"}
+                            {item.questionNote ? ` · ${item.questionNote}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Link
+                            to={`/sos/session/${item.sessionId}`}
+                            className="h-8 px-3 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 inline-flex items-center hover:bg-slate-50"
+                          >
+                            Xem lại hướng dẫn
+                          </Link>
+                          <Link
+                            to={item.bookingId ? `/bookings` : `/sos/session/${item.sessionId}`}
+                            className="h-8 px-3 rounded-lg bg-brand-600 text-white text-xs font-medium inline-flex items-center hover:bg-brand-700"
+                          >
+                            Vào lịch dạy
+                          </Link>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
+            <section className="rounded-2xl bg-slate-900 p-5 sm:p-6 text-white shadow-sm space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                <Sparkles size={14} />
+                Điều hướng nhanh
+              </div>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Quản lý lớp học, nhận yêu cầu mới và theo dõi điểm danh từng buổi dạy.
+              </p>
+              <div className="space-y-2 pt-1">
+                <Link
+                  to="/tutor/dashboard"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+                >
+                  <span>Dashboard gia sư</span>
+                  <ArrowRight size={15} className="text-amber-300" />
+                </Link>
+                <Link
+                  to="/tutor/bid-board"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+                >
+                  <span>Bảng dạy / Nhận lớp mới</span>
+                  <ArrowRight size={15} className="text-slate-400" />
+                </Link>
+                <Link
+                  to="/learning-reports"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ClipboardCheck size={15} className="text-emerald-300" />
+                    Báo cáo học tập &amp; điểm danh
+                  </span>
+                  <ArrowRight size={15} className="text-slate-400" />
+                </Link>
+              </div>
+            </section>
+          </aside>
+        </div>
       </main>
     </div>
   );

@@ -445,12 +445,40 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT ĐỊNH DẠNG JSON HỢP LỆ (KHÔNG THÊM 
 
     private async Task<(string? Text, string Error, int Status)> SendOnceAsync(string model, string jsonContent, CancellationToken ct)
     {
-        var isVertexExpressKey = ApiKey.StartsWith("AQ.", StringComparison.Ordinal);
-        var url = isVertexExpressKey
-            ? $"https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent?key={Uri.EscapeDataString(ApiKey)}"
-            : $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
+        var primary = await SendToEndpointAsync(
+            $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            useHeaderKey: true,
+            model,
+            jsonContent,
+            ct);
+
+        if (primary.Text != null)
+            return primary;
+
+        if (ApiKey.StartsWith("AQ.", StringComparison.Ordinal) && primary.Status is 400 or 401 or 403 or 404)
+        {
+            var vertexFallback = await SendToEndpointAsync(
+                $"https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent?key={Uri.EscapeDataString(ApiKey)}",
+                useHeaderKey: false,
+                model,
+                jsonContent,
+                ct);
+            if (vertexFallback.Text != null)
+                return vertexFallback;
+        }
+
+        return primary;
+    }
+
+    private async Task<(string? Text, string Error, int Status)> SendToEndpointAsync(
+        string url,
+        bool useHeaderKey,
+        string model,
+        string jsonContent,
+        CancellationToken ct)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
-        if (!isVertexExpressKey)
+        if (useHeaderKey)
             request.Headers.TryAddWithoutValidation("x-goog-api-key", ApiKey);
         request.Content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
 

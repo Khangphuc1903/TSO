@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Bell,
   CalendarClock,
+  ClipboardCheck,
   CreditCard,
   Camera,
   Eye,
@@ -38,6 +39,7 @@ import LocationFields from "../components/LocationFields";
 import BankAccountManager from "../components/BankAccountManager";
 import { loadTutorGate } from "../tutorGate";
 import { normalizeLocation, phoneError, regionError } from "../data/locations";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 
 const TABS = [
   { id: "info", label: "Thông tin", icon: UserRound },
@@ -272,98 +274,166 @@ export default function Profile() {
   const locationText = [profile?.district, profile?.city].filter(Boolean).join(", ") || "Chưa cập nhật khu vực";
 
   return (
-    <div className="min-h-screen bg-surface">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={75} shootingStars />
+        <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 pt-9 pb-18">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 bg-white/10 border border-white/15 backdrop-blur-sm px-3.5 py-1.5 rounded-full">
+                <Sparkles size={14} />
+                {isTutor ? "Hồ sơ gia sư" : "Tài khoản đã xác thực trên TSG"}
+              </span>
+              <h1 className="text-3xl sm:text-4xl font-bold text-white mt-3 tracking-tight">
+                Trang <span className="text-brand-300">cá nhân</span>
+              </h1>
+              <p className="text-slate-200/90 mt-2 max-w-2xl text-sm sm:text-base leading-relaxed">
+                {isTutor
+                  ? tutorReady
+                    ? "Hồ sơ cá nhân, tài khoản nhận tiền và lịch dạy."
+                    : "Chỉ hồ sơ, tài khoản nhận tiền và mật khẩu. Lịch dạy mở sau khi xác thực CCCD và đạt bài test."
+                  : "Quản lý hồ sơ, đổi mật khẩu, theo dõi lịch học và đơn chờ xác nhận trong một nơi."}
+              </p>
+            </div>
 
-      <section className="relative overflow-hidden pt-12 pb-8 px-6">
-        <div
-          className="absolute inset-0 -z-10"
-          style={{
-            background: "radial-gradient(60% 50% at 50% 0%, rgba(59,91,219,0.12), transparent)",
-          }}
-        />
-        <div className="max-w-5xl mx-auto">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-700 bg-brand-50 px-3 py-1.5 rounded-full mb-4">
-            <Sparkles size={14} />
-            {isTutor ? "Hồ sơ gia sư" : "Tài khoản đã xác thực trên TSG"}
-          </span>
-          <h1 className="text-3xl sm:text-4xl font-bold text-slate-900">
-            Trang <span className="text-brand-600">cá nhân</span>
-          </h1>
-          <p className="text-slate-500 mt-2 max-w-xl">
-            {isTutor
-              ? tutorReady
-                ? "Hồ sơ cá nhân, tài khoản nhận tiền và lịch dạy."
-                : "Chỉ hồ sơ, tài khoản nhận tiền và mật khẩu. Lịch dạy mở sau khi xác thực CCCD và đạt bài test."
-              : "Quản lý hồ sơ, đổi mật khẩu, theo dõi lịch học và đơn chờ xác nhận trong một nơi."}
-          </p>
-          {isTutor && (
-            <>
-            {tutorGateLoaded && !tutorReady && (
-            <Link
-              to="/tutor-identity"
-              className="inline-flex mt-4 mr-3 h-10 items-center px-4 rounded-lg border border-brand-200 text-brand-700 text-sm font-medium hover:bg-brand-50"
-            >
-              Xác thực CCCD
-            </Link>
-            )}
-            {tutorGateLoaded && !tutorReady && (
-            <Link
-              to="/tutor-tests"
-              className="inline-flex mt-4 mr-3 h-10 items-center px-4 rounded-lg border border-brand-200 text-brand-700 text-sm font-medium hover:bg-brand-50"
-            >
-              Làm bài kiểm tra
-            </Link>
-            )}
-            <Link
-              to="/tutor"
-              className="inline-flex mt-4 h-10 items-center px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium"
-            >
-              Mở bảng gia sư
-            </Link>
-            </>
-          )}
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {isTutor ? (
+                <>
+                  {tutorGateLoaded && !tutorReady && (
+                    <Link
+                      to="/tutor-identity"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-sm transition-colors"
+                    >
+                      Xác thực CCCD
+                    </Link>
+                  )}
+                  {tutorGateLoaded && !tutorReady && (
+                    <Link
+                      to="/tutor-tests"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-sm transition-colors"
+                    >
+                      Làm bài kiểm tra
+                    </Link>
+                  )}
+                  <Link
+                    to="/tutor"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-900 bg-amber-300 hover:bg-amber-200 transition-colors shadow-sm"
+                  >
+                    Mở bảng gia sư
+                    <ArrowRight size={15} />
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link
+                    to="/bookings"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-sm transition-colors"
+                  >
+                    <CalendarClock size={16} />
+                    Lịch học của tôi
+                  </Link>
+                  <Link
+                    to="/tutors"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-900 bg-amber-300 hover:bg-amber-200 transition-colors shadow-sm"
+                  >
+                    Tìm gia sư
+                    <ArrowRight size={15} />
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
-      <main className="max-w-5xl mx-auto px-6 pb-16">
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-6 sm:p-8 mb-6">
-          <div className="flex flex-col sm:flex-row items-start gap-5">
-            <div className="relative shrink-0">
-              <img src={photo} alt="" className="h-24 w-24 rounded-full object-cover ring-4 ring-brand-50" />
-              <label
-                title="Đổi ảnh đại diện"
-                aria-label="Đổi ảnh đại diện"
-                className="absolute bottom-0 right-0 h-8 w-8 rounded-full bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center cursor-pointer shadow-sm"
-              >
-                <Camera size={14} />
-                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={onAvatarChange} disabled={avatarBusy} />
-              </label>
-            </div>
-            <div className="flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-2xl font-bold text-slate-900">{profile?.fullName || "Hồ sơ của bạn"}</h2>
-                <span className="inline-flex items-center gap-1 text-xs font-medium bg-verified-50 text-verified-600 px-2 py-1 rounded-full">
-                  <ShieldCheck size={12} />
-                  {profile?.role || session?.role || "User"}
-                </span>
+      <main className="relative z-20 max-w-[1440px] mx-auto px-4 sm:px-8 -mt-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <aside className="lg:col-span-4 space-y-6">
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-6">
+              <div className="flex items-start gap-4">
+                <div className="relative shrink-0">
+                  <img src={photo} alt="" className="h-20 w-20 rounded-full object-cover ring-4 ring-brand-50" />
+                  <label
+                    title="Đổi ảnh đại diện"
+                    aria-label="Đổi ảnh đại diện"
+                    className="absolute bottom-0 right-0 h-8 w-8 rounded-full bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center cursor-pointer shadow-sm"
+                  >
+                    <Camera size={14} />
+                    <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={onAvatarChange} disabled={avatarBusy} />
+                  </label>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-bold text-slate-900 truncate">{profile?.fullName || "Hồ sơ của bạn"}</h2>
+                    <span className="inline-flex items-center gap-1 text-xs font-medium bg-verified-50 text-verified-600 px-2 py-0.5 rounded-full">
+                      <ShieldCheck size={12} />
+                      {profile?.role || session?.role || "User"}
+                    </span>
+                  </div>
+                  <p className="text-sm text-slate-500 mt-1 truncate">{profile?.email || session?.email}</p>
+                  <p className="flex items-center gap-1.5 text-xs text-slate-500 mt-2">
+                    <MapPin size={14} className="shrink-0 text-slate-400" />
+                    <span className="truncate">{locationText}</span>
+                  </p>
+                </div>
               </div>
-              <p className="text-sm text-slate-500 mt-1">{profile?.email || session?.email}</p>
-              <p className="flex items-center gap-1.5 text-sm text-slate-500 mt-2">
-                <MapPin size={14} /> {locationText}
-              </p>
+
+              {!isAdmin && (
+                <div className="grid grid-cols-3 gap-2.5 mt-5 pt-5 border-t border-slate-100">
+                  <StatChip label="Hôm nay" value={today.length} />
+                  <StatChip label="Chờ duyệt" value={pending.length} />
+                  <StatChip label={isTutor ? "Tổng ca" : "Tổng lịch"} value={bookings.length} />
+                </div>
+              )}
             </div>
-          </div>
 
-          {!isAdmin && (
-          <div className="grid sm:grid-cols-3 gap-3 mt-6">
-            <StatChip label="Buổi hôm nay" value={today.length} />
-            <StatChip label="Chờ xác nhận" value={pending.length} />
-            <StatChip label={isTutor ? "Tổng ca dạy" : "Tổng lịch học"} value={bookings.length} />
-          </div>
-          )}
-        </div>
+            <div className="rounded-2xl bg-slate-900 p-5 sm:p-6 text-white shadow-sm space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                <Sparkles size={14} />
+                Tiện ích tài khoản
+              </div>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Theo dõi thông báo mới nhất, lịch học sắp tới và báo cáo tiến độ từng buổi học.
+              </p>
+              <div className="space-y-2 pt-1">
+                <Link
+                  to="/notifications"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Bell size={15} className="text-amber-300" />
+                    Tất cả thông báo
+                  </span>
+                  <ArrowRight size={15} className="text-slate-400" />
+                </Link>
+                {(!isTutor || tutorReady) && (
+                  <Link
+                    to="/bookings"
+                    className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <CalendarClock size={15} className="text-brand-300" />
+                      {isTutor ? "Lịch dạy" : "Trang lịch học"}
+                    </span>
+                    <ArrowRight size={15} className="text-slate-400" />
+                  </Link>
+                )}
+                <Link
+                  to="/learning-reports"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ClipboardCheck size={15} className="text-emerald-300" />
+                    Báo cáo học tập &amp; điểm danh
+                  </span>
+                  <ArrowRight size={15} className="text-slate-400" />
+                </Link>
+              </div>
+            </div>
+          </aside>
 
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-100 overflow-hidden">
+          <div className="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
           <div className="flex overflow-x-auto border-b border-slate-100 px-2">
             {visibleTabs.map((t) => {
               const Icon = t.icon;
@@ -613,24 +683,6 @@ export default function Profile() {
             {tab === "bank" && <BankAccountManager />}
           </div>
         </div>
-
-        <div className="grid sm:grid-cols-2 gap-4 mt-6">
-          <Link
-            to="/notifications"
-            className="bg-white rounded-2xl border border-slate-100 p-5 hover:shadow-md transition-shadow flex items-center justify-between"
-          >
-            <span className="font-medium text-slate-900">Tất cả thông báo</span>
-            <ArrowRight size={16} className="text-brand-600" />
-          </Link>
-          {(!isTutor || tutorReady) && (
-          <Link
-            to="/bookings"
-            className="bg-white rounded-2xl border border-slate-100 p-5 hover:shadow-md transition-shadow flex items-center justify-between"
-          >
-            <span className="font-medium text-slate-900">{isTutor ? "Lịch dạy" : "Trang lịch học"}</span>
-            <ArrowRight size={16} className="text-brand-600" />
-          </Link>
-          )}
         </div>
       </main>
     </div>
