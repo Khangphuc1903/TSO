@@ -49,3 +49,10 @@ IF COL_LENGTH('SosSessions', 'TutorPaidAt') IS NULL
 IF COL_LENGTH('SosSessions', 'PayoutProofUrl') IS NULL
     ALTER TABLE SosSessions ADD PayoutProofUrl NVARCHAR(500) NULL;
 GO
+
+-- Google Meet & Google Calendar cho từng buổi học
+IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'MeetingUrl') IS NULL
+    ALTER TABLE dbo.Bookings ADD MeetingUrl NVARCHAR(500) NULL;
+IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'GoogleEventId') IS NULL
+    ALTER TABLE dbo.Bookings ADD GoogleEventId NVARCHAR(200) NULL;
+GO

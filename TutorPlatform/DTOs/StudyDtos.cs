@@ -269,6 +269,8 @@ public class BookingListItemDto
     public decimal Price { get; set; }
     public string TeachingMode { get; set; } = null!;
     public string? Location { get; set; }
+    public string? MeetingUrl { get; set; }
+    public string? MeetingError { get; set; }
     public bool IsToday { get; set; }
     public string? PaymentType { get; set; }
     public string? PaymentStatus { get; set; }

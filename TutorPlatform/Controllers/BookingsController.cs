@@ -126,4 +126,17 @@ public class BookingsController : ControllerBase
         var result = await _bookingService.GetLearningReportsAsync(userId, role, cancellationToken);
         return Ok(result);
     }
+
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/meet-link")]
+    public async Task<IActionResult> EnsureMeetLink(int id, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.EnsureMeetLinkAsync(userId, id, cancellationToken);
+        return result.Success
+            ? Ok(new { meetingUrl = result.MeetingUrl, message = result.Message })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
 }
