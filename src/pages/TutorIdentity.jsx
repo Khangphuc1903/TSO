@@ -4,7 +4,7 @@ import { Camera, CheckCircle2, IdCard, Loader2, Sparkles, X } from "lucide-react
 import TutorSetupSteps from "../components/TutorSetupSteps";
 import { getUser, isLoggedIn } from "../auth";
 import { applyEkycResult, getEkycConfig, getTutorIdentity, getTutorWorkspace, submitManualIdentity } from "../api/study";
-import { invalidateTutorGate } from "../tutorGate";
+import { invalidateTutorGate, loadTutorGate } from "../tutorGate";
 
 function genderLabel(value) {
   if (value === "Male" || value === "Nam") return "Nam";
@@ -157,6 +157,11 @@ export default function TutorIdentity() {
       setInfo(res.message || "VNPT đã trả kết quả.");
       invalidateTutorGate();
       setSdkOpen(false);
+      const gate = await loadTutorGate(true);
+      if (gate?.ready) {
+        window.location.assign("/tutor/dashboard");
+        return;
+      }
     } catch (err) {
       setError(apiMessage(err, "Không lưu được kết quả VNPT."));
     } finally {
