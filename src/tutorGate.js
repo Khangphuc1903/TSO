@@ -55,22 +55,46 @@ export function loadTutorGate(force = false) {
   return inflight;
 }
 
-const BASIC_PATHS = ["/profile", "/tutor", "/tutor/dashboard", "/notifications", "/messages"];
+const BASIC_PATHS = ["/profile", "/notifications"];
 const SETUP_PATHS = ["/tutor-identity", "/tutor-tests"];
+const AUTH_PATHS = ["/login", "/register", "/verify-email", "/forgot-password", "/reset-password"];
+const READY_EXTRA_PATHS = [
+  "/tutor",
+  "/tutor/dashboard",
+  "/messages",
+  "/bookings",
+  "/learning-reports",
+  "/study-groups/bids",
+  "/sos",
+  "/payments",
+  "/faq",
+  "/about",
+  "/contact",
+  "/help",
+];
+
+export function isAuthPath(pathname) {
+  const path = (pathname || "/").split("?")[0];
+  return path === "/onboarding" || AUTH_PATHS.includes(path);
+}
+
+export function tutorFallbackPath(gate) {
+  if (!gate) return "/tutor-identity";
+  if (gate.ready) return "/tutor/dashboard";
+  return gate.identityCompleted ? "/tutor-tests" : "/tutor-identity";
+}
 
 export function tutorPathAllowed(pathname, ready) {
   const path = (pathname || "/").split("?")[0];
-  if (path === "/onboarding") return true;
-  if (!ready && SETUP_PATHS.includes(path)) return true;
+  if (isAuthPath(path)) return true;
+  if (SETUP_PATHS.includes(path)) return true;
   if (BASIC_PATHS.includes(path)) return true;
-  if (path === "/sos" || path.startsWith("/sos/")) return true;
   if (!ready) return false;
+  if (path === "/sos" || path.startsWith("/sos/")) return true;
   if (path === "/study-groups" || path.startsWith("/study-groups/")) return true;
-  if (["/bookings", "/learning-reports", "/study-groups/bids", "/sos", "/payments", "/faq", "/about", "/contact", "/help"].includes(path)) {
-    return true;
-  }
+  if (READY_EXTRA_PATHS.includes(path)) return true;
   if (/^\/study-groups\/\d+$/.test(path)) return true;
   const ownId = String(getUser()?.userId || "");
   if (ownId && path === `/tutors/${ownId}`) return true;
-  return path.startsWith("/sos/");
+  return false;
 }

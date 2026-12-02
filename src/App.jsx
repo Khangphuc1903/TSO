@@ -11,7 +11,7 @@ import Messages from "./pages/Messages";
 import { CartProvider } from "./context/CartContext";
 import { ToastProvider } from "./components/ui/Toast";
 import { getUser, homeForRole, isLoggedIn } from "./auth";
-import { loadTutorGate, tutorPathAllowed } from "./tutorGate";
+import { isAuthPath, loadTutorGate, tutorFallbackPath, tutorPathAllowed } from "./tutorGate";
 
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -89,18 +89,16 @@ function TutorAreaGate({ children }) {
   }, [isTutor]);
 
   if (!isTutor) return children;
+  if (isAuthPath(loc.pathname)) return children;
   if (!gate) {
-    if (loc.pathname === "/tutor-identity" || loc.pathname === "/tutor-tests") {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-surface text-sm text-slate-500">
-          Đang kiểm tra trạng thái gia sư...
-        </div>
-      );
-    }
-    return children;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-surface text-sm text-slate-500">
+        Đang kiểm tra trạng thái gia sư...
+      </div>
+    );
   }
   if (!tutorPathAllowed(loc.pathname, gate.ready)) {
-    return <Navigate to="/tutor" replace />;
+    return <Navigate to={tutorFallbackPath(gate)} replace />;
   }
   return children;
 }

@@ -391,7 +391,8 @@ export default function TutorTests() {
       invalidateTutorGate();
       const gate = await loadTutorGate(true);
       if (data?.isPassed && gate?.ready && !readyBeforeRef.current) {
-        setWelcome(true);
+        window.location.assign("/tutor/dashboard");
+        return;
       }
       readyBeforeRef.current = Boolean(gate?.ready);
     } catch (err) {

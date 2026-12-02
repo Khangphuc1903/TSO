@@ -190,18 +190,19 @@ export default function Navbar() {
         ]
       : isTutor
         ? [
-            { label: "Dashboard", to: "/tutor/dashboard" },
-            { label: "Hồ sơ", to: "/profile" },
-            { label: "Bảng dạy", to: "/tutor" },
-            { label: "SOS", to: "/sos" },
             ...(tutorGateLoaded && !tutorReady
               ? [
                   { label: "CCCD", to: "/tutor-identity" },
                   { label: "Bài test", to: "/tutor-tests" },
+                  { label: "Hồ sơ", to: "/profile" },
                 ]
               : []),
             ...(tutorReady
               ? [
+                  { label: "Dashboard", to: "/tutor/dashboard" },
+                  { label: "Hồ sơ", to: "/profile" },
+                  { label: "Bảng dạy", to: "/tutor" },
+                  { label: "SOS", to: "/sos" },
                   { label: "Nhóm", to: "/study-groups" },
                   { label: "Nhóm của tôi", to: "/study-groups/mine" },
                   { label: "Lịch dạy", to: "/bookings" },

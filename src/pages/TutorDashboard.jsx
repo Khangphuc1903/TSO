@@ -495,7 +495,7 @@ export default function TutorDashboard() {
                 <div className="flex justify-center py-8"><Spinner size="lg" className="text-brand-600" /></div>
               ) : !reviewSummary?.reviews?.length ? (
                 <EmptyState
-                  icon={Star}
+                  icon={<Star size={25} />}
                   title="Chưa có đánh giá nào"
                   description="Đánh giá từ học viên và phụ huynh sau khi hoàn thành buổi học sẽ hiển thị đầy đủ tại đây."
                 />
