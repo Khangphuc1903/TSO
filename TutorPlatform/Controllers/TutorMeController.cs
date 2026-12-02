@@ -341,6 +341,7 @@ public class TutorMeController : ControllerBase
         return Ok(await _identity.GetStatusAsync(id, cancellationToken));
     }
 
+    [ApiExplorerSettings(IgnoreApi = true)]
     [HttpPost("identity/manual")]
     public async Task<IActionResult> ManualIdentity(
         IFormFile? front,
@@ -360,6 +361,7 @@ public class TutorMeController : ControllerBase
             : StatusCode(result.Status, new { message = result.Message, data = result.Data });
     }
 
+    [ApiExplorerSettings(IgnoreApi = true)]
     [HttpPost("identity/card")]
     public async Task<IActionResult> UploadCard(IFormFile? front, IFormFile? back, CancellationToken cancellationToken)
     {
@@ -370,6 +372,7 @@ public class TutorMeController : ControllerBase
             : StatusCode(result.Status, new { message = result.Message, data = result.Data });
     }
 
+    [ApiExplorerSettings(IgnoreApi = true)]
     [HttpPost("identity/face")]
     public async Task<IActionResult> VerifyFace(IFormFile? selfie, CancellationToken cancellationToken)
     {

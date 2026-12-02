@@ -133,6 +133,7 @@ public class StudyGroupsController : ControllerBase
     }
 
     [Authorize]
+    [ApiExplorerSettings(IgnoreApi = true)]
     [HttpPost("{id:int}/feed/posts")]
     [RequestSizeLimit(20_000_000)]
     public async Task<IActionResult> FeedPost(int id, [FromForm] string? body, [FromForm] List<IFormFile>? files, CancellationToken cancellationToken)
@@ -152,6 +153,7 @@ public class StudyGroupsController : ControllerBase
     }
 
     [Authorize]
+    [ApiExplorerSettings(IgnoreApi = true)]
     [HttpPost("{id:int}/feed/posts/{postId:int}/comments")]
     [RequestSizeLimit(20_000_000)]
     public async Task<IActionResult> FeedComment(int id, int postId, [FromForm] string? body, [FromForm] int? parentCommentId, [FromForm] List<IFormFile>? files, CancellationToken cancellationToken)
