@@ -26,9 +26,14 @@ public class ReviewableBookingDto
 public class ReviewListItemDto
 {
     public int ReviewId { get; set; }
+    public int? BookingId { get; set; }
     public string ReviewerName { get; set; } = null!;
+    public string? SubjectName { get; set; }
+    public string? ScheduledDate { get; set; }
     public byte Rating { get; set; }
     public string? Comment { get; set; }
+    public string? TutorReply { get; set; }
+    public DateTime? RepliedAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 

@@ -8,10 +8,12 @@ namespace TutorPlatform.Services;
 public class ReviewService
 {
     private readonly TutorPlatformDbContext _db;
+    private readonly NotificationService _notifications;
 
-    public ReviewService(TutorPlatformDbContext db)
+    public ReviewService(TutorPlatformDbContext db, NotificationService notifications)
     {
         _db = db;
+        _notifications = notifications;
     }
 
     public async Task<(bool Success, int StatusCode, string Message, TutorReviewsDto? Data)> GetTutorReviewsAsync(
@@ -34,9 +36,14 @@ public class ReviewService
             .Select(review => new ReviewListItemDto
             {
                 ReviewId = review.ReviewId,
+                BookingId = review.BookingId,
                 ReviewerName = review.Student.FullName,
+                SubjectName = review.Booking != null ? review.Booking.Subject.SubjectName : null,
+                ScheduledDate = review.Booking != null ? review.Booking.ScheduledDate.ToString("yyyy-MM-dd") : null,
                 Rating = review.Rating,
                 Comment = review.Comment,
+                TutorReply = review.TutorReply,
+                RepliedAt = review.RepliedAt,
                 CreatedAt = review.CreatedAt
             })
             .ToListAsync(cancellationToken);
@@ -121,7 +128,7 @@ public class ReviewService
             sosSessionId = parsedSosId;
         }
 
-        _db.Reviews.Add(new Review
+        var newReview = new Review
         {
             BookingId = booking.BookingId,
             SosSessionId = sosSessionId,
@@ -131,10 +138,36 @@ public class ReviewService
             Comment = string.IsNullOrWhiteSpace(dto.Comment) ? null : dto.Comment.Trim(),
             IsHidden = false,
             CreatedAt = DateTime.UtcNow
-        });
+        };
+        _db.Reviews.Add(newReview);
 
         await _db.SaveChangesAsync(cancellationToken);
         await RefreshTutorRatingAsync(tutorId, cancellationToken);
+
+        var studentName = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.UserId == userId)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var commentPreview = string.IsNullOrWhiteSpace(dto.Comment)
+            ? string.Empty
+            : $": \"{dto.Comment.Trim()}\"";
+        try
+        {
+            await _notifications.NotifyAsync(
+                tutorId,
+                "NewReview",
+                "Bạn nhận được đánh giá mới",
+                $"{studentName ?? "Học viên"} đã đánh giá {dto.Rating}★{commentPreview}",
+                "Review",
+                newReview.ReviewId,
+                cancellationToken);
+        }
+        catch
+        {
+            /* Lỗi gửi thông báo không làm hỏng kết quả tạo đánh giá */
+        }
 
         var result = await GetTutorReviewsAsync(tutorId, cancellationToken);
         return (true, StatusCodes.Status201Created, "Gửi đánh giá thành công.", result.Data);

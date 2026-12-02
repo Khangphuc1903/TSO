@@ -110,6 +110,8 @@ export default function Notifications() {
                   else if (n.relatedEntityType === "StudyGroup" && id) navigate(`/study-groups/${id}`);
                   else if (n.relatedEntityType === "Booking" || type.includes("Booking"))
                     navigate("/bookings");
+                  else if (type === "NewReview" || n.relatedEntityType === "Review")
+                    navigate("/tutor-dashboard#reviews");
                   else await load();
                 }}
                 className={`w-full text-left bg-white rounded-2xl border px-5 py-4 hover:shadow-md transition-shadow ${

@@ -61,6 +61,13 @@ function localTodayStr() {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+function isWithinMinAdvanceHours(dateStr, startTimeStr, minHours = 13) {
+  if (!dateStr || !startTimeStr) return false;
+  const start = new Date(`${dateStr}T${startTimeStr}:00`);
+  if (Number.isNaN(start.getTime())) return false;
+  return start.getTime() - Date.now() < minHours * 60 * 60 * 1000;
+}
+
 export function getUpcomingDatesForSlot(slot, count = 4) {
   if (!slot || !slot.isRecurring || slot.dayOfWeek == null) return [];
   const targetDay = slot.dayOfWeek === 7 ? 0 : Number(slot.dayOfWeek);
@@ -294,6 +301,14 @@ export default function TutorProfile() {
     return Array.isArray(selectedSlot.bookedDates) && selectedSlot.bookedDates.includes(scheduledDate);
   }, [selectedSlot, scheduledDate]);
 
+  const presetTooClose = useMemo(() => {
+    if (bookingMode !== "preset" || !selectedSlot) return false;
+    const effectiveDate = selectedSlot.specificDate
+      ? String(selectedSlot.specificDate).slice(0, 10)
+      : scheduledDate;
+    return isWithinMinAdvanceHours(effectiveDate, selectedSlot.startTime, 13);
+  }, [bookingMode, selectedSlot, scheduledDate]);
+
   const customTimeCheck = useMemo(() => {
     if (bookingMode !== "custom") return { valid: true, message: "", overlap: null, matchesPreset: false };
     if (!scheduledDate) return { valid: false, message: "Vui lòng chọn ngày học.", overlap: null, matchesPreset: false };
@@ -314,6 +329,14 @@ export default function TutorProfile() {
       if (customStart <= nowTimeStr) {
         return { valid: false, message: "Giờ bắt đầu hôm nay đã qua.", overlap: null, matchesPreset: false };
       }
+    }
+    if (isWithinMinAdvanceHours(scheduledDate, customStart, 13)) {
+      return {
+        valid: false,
+        message: "Không thể đặt lịch trong vòng 13 giờ trước khi buổi học bắt đầu.",
+        overlap: null,
+        matchesPreset: false,
+      };
     }
     const busyList = Array.isArray(tutor?.busySlots) ? tutor.busySlots : [];
     const overlap = busyList.find(
@@ -921,7 +944,7 @@ export default function TutorProfile() {
                             </p>
                           )}
                           <p className="text-[11px] text-slate-600 leading-relaxed">
-                            Lịch theo yêu cầu cần đợi gia sư xác nhận. Sau khi gia sư đồng ý, hệ thống sẽ gửi thông báo để bạn thanh toán.
+                            Lịch theo yêu cầu cần đợi gia sư xác nhận. Sau khi gia sư đồng ý, bạn cần thanh toán trong vòng 12 giờ (không thể đặt trong vòng 13 giờ trước buổi học).
                           </p>
                         </div>
                       ) : selectedSlot?.isRecurring && !selectedSlot?.specificDate && (
@@ -1044,11 +1067,17 @@ export default function TutorProfile() {
                           </p>
                           <p className="text-slate-600 mt-0.5 text-[11px] leading-relaxed">
                             {bookingMode === "custom"
-                              ? "Đơn theo yêu cầu sẽ vào giỏ hàng ở trạng thái chờ duyệt. Khi gia sư đồng ý, bạn sẽ nhận thông báo thanh toán qua PayOS (VietQR)."
-                              : "Lịch gia sư mở sẵn không cần chờ duyệt thêm — thanh toán bảo đảm qua PayOS (VietQR) là buổi học được xác nhận luôn."}
+                              ? "Đơn theo yêu cầu sẽ vào giỏ hàng ở trạng thái chờ duyệt. Khi gia sư đồng ý, bạn cần thanh toán qua PayOS trong vòng 12 giờ, nếu không lịch sẽ tự động hủy."
+                              : "Lịch gia sư mở sẵn không cần chờ duyệt thêm — vui lòng thanh toán qua PayOS trong vòng 12 giờ sau khi đặt, nếu không lịch sẽ tự động hủy."}
                           </p>
                         </div>
                       </div>
+
+                      {presetTooClose && (
+                        <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 font-medium">
+                          Không thể đặt lịch trong vòng 13 giờ trước khi buổi học bắt đầu.
+                        </p>
+                      )}
 
                       {bookingMode === "custom" ? (
                         <div className="pt-2">
@@ -1065,7 +1094,7 @@ export default function TutorProfile() {
                           <button
                             type="button"
                             onClick={(e) => handleBook(e, true)}
-                            disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked}
+                            disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked || presetTooClose}
                             className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
                           >
                             {bookingLoading ? (
@@ -1080,7 +1109,7 @@ export default function TutorProfile() {
                           <button
                             type="button"
                             onClick={(e) => handleBook(e, false)}
-                            disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked}
+                            disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked || presetTooClose}
                             className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
                           >
                             <ShoppingCart size={16} />

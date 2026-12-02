@@ -148,6 +148,7 @@ public partial class TutorPlatformDbContext : DbContext
             entity.Property(e => e.CancelledAt).HasColumnType("datetime");
             entity.Property(e => e.CompletedAt).HasColumnType("datetime");
             entity.Property(e => e.ConfirmedAt).HasColumnType("datetime");
+            entity.Property(e => e.PaymentDeadlineAt).HasColumnType("datetime");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("(getdate())")
                 .HasColumnType("datetime");

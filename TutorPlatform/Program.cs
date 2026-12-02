@@ -108,6 +108,7 @@ builder.Services.AddSingleton(new PayOS.PayOSClient(
 ));
 
 builder.Services.AddHostedService<LessonReminderService>();
+builder.Services.AddHostedService<BookingPaymentExpiryService>();
 builder.Services.AddHostedService<SosSessionExpiryService>();
 builder.Services.AddHostedService<TutorTestRunExpiryService>();
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
@@ -163,6 +164,8 @@ try
             ALTER TABLE dbo.SosSessions ADD TutorPaidAt DATETIME2 NULL;
         IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosSessions', 'PayoutProofUrl') IS NULL
             ALTER TABLE dbo.SosSessions ADD PayoutProofUrl NVARCHAR(500) NULL;
+        IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'PaymentDeadlineAt') IS NULL
+            ALTER TABLE dbo.Bookings ADD PaymentDeadlineAt DATETIME2 NULL;
     ");
 }
 catch (Exception ex)

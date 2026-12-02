@@ -75,6 +75,25 @@ public class PaymentService
         if (booking.Status == "Cancelled" || booking.Status == "Rejected")
             return (false, StatusCodes.Status400BadRequest, "Buổi học này đã bị hủy hoặc từ chối.", null);
 
+        if (booking.Status == "Pending" && booking.Price > 0)
+        {
+            var deadline = booking.PaymentDeadlineAt ?? booking.CreatedAt.AddHours(12);
+            if (DateTime.Now > deadline)
+            {
+                booking.Status = "Cancelled";
+                booking.CancelledAt = DateTime.Now;
+                booking.CancellationReason = "Tự động hủy do học viên không thanh toán trong vòng 12 giờ.";
+                if (booking.SlotId is int slotId)
+                {
+                    var slot = await _db.AvailabilitySlots.FirstOrDefaultAsync(s => s.SlotId == slotId, ct);
+                    if (slot is { IsRecurring: false })
+                        slot.IsBooked = false;
+                }
+                await _db.SaveChangesAsync(ct);
+                return (false, StatusCodes.Status400BadRequest, "Đơn đặt lịch đã quá hạn thanh toán 12 giờ và đã tự động bị hủy.", null);
+            }
+        }
+
         var existingSuccess = await _db.Payments
             .FirstOrDefaultAsync(p => p.BookingId == booking.BookingId && p.Status == "Success", ct);
         if (existingSuccess != null)

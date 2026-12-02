@@ -52,6 +52,14 @@ const FILTERS = [
   { id: "completed", label: "Hoàn thành" },
 ];
 
+function localTodayStr() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export default function MyBookings() {
   const navigate = useNavigate();
   const { refreshCart } = useCart();
@@ -191,6 +199,7 @@ export default function MyBookings() {
     const canComplete =
       b.status === "Confirmed" &&
       ((teaching && !b.tutorCompleted) || (!teaching && !b.studentCompleted));
+    const beforeScheduledDate = teaching && b.scheduledDate > localTodayStr();
     const canCancel =
       b.status === "Confirmed" ||
       (!teaching && (b.status === "Pending" || b.status === "AwaitingTutor"));
@@ -250,7 +259,14 @@ export default function MyBookings() {
         {canComplete && (
           <button
             type="button"
+            disabled={beforeScheduledDate}
+            title={
+              beforeScheduledDate
+                ? `Chưa đến ngày dạy (${b.scheduledDate}), gia sư chưa thể xác nhận hoàn thành`
+                : ""
+            }
             onClick={async () => {
+              if (beforeScheduledDate) return;
               try {
                 const res = await completeBooking(b.bookingId);
                 setInfo(res.message);
@@ -260,10 +276,14 @@ export default function MyBookings() {
                 setError(err.response?.data?.message || "Không xác nhận hoàn thành được.");
               }
             }}
-            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
           >
             <CheckCircle2 size={14} />
-            {teaching ? "Xác nhận đã dạy xong" : "Xác nhận đã học xong"}
+            {beforeScheduledDate
+              ? "Chưa đến ngày dạy"
+              : teaching
+              ? "Xác nhận đã dạy xong"
+              : "Xác nhận đã học xong"}
           </button>
         )}
 
