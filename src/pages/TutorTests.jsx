@@ -291,10 +291,11 @@ export default function TutorTests() {
   const toggleLevel = (lv) => {
     setSelectedLevels((prev) => {
       if (prev.includes(lv)) {
-        setPickedCombos((combos) => combos.filter((c) => c.gradeLevel !== lv));
-        return prev.filter((x) => x !== lv);
+        setPickedCombos([]);
+        return [];
       }
-      return ["Tiểu học", "THCS", "THPT"].filter((x) => x === lv || prev.includes(x));
+      setPickedCombos((combos) => combos.filter((c) => c.gradeLevel === lv));
+      return [lv];
     });
   };
   const toggleCombo = (subject, gradeLevel) => {
@@ -965,9 +966,9 @@ function WizardView({
       {!subjectsLocked ? (
         <>
           <div className="bg-white rounded-2xl border border-slate-100 p-6">
-            <h2 className="text-sm font-bold text-slate-800 mb-1">1. Chọn cấp học (có thể chọn nhiều cấp)</h2>
+            <h2 className="text-sm font-bold text-slate-800 mb-1">1. Chọn cấp học</h2>
             <p className="text-xs text-slate-500 mb-3">
-              Chọn Tiểu học, THCS hoặc THPT. Tiểu học chỉ có Toán và Tiếng Việt. Nếu dạy nhiều cấp, bạn sẽ làm bài test cho từng cấp đã chọn.
+              Chọn 1 cấp học: Tiểu học, THCS hoặc THPT. Tiểu học chỉ có Toán và Tiếng Việt.
             </p>
             <div className="flex flex-wrap gap-3">
               {levels.map((lv) => {
@@ -992,9 +993,9 @@ function WizardView({
           {selectedLevels.length > 0 && (
             <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
               <div>
-                <h2 className="text-sm font-bold text-slate-800 mb-1">2. Chọn môn muốn dạy theo từng cấp</h2>
+                <h2 className="text-sm font-bold text-slate-800 mb-1">2. Chọn môn muốn dạy ở cấp đã chọn</h2>
                 <p className="text-xs text-slate-500">
-                  Có thể chọn nhiều môn ở nhiều cấp khác nhau. Mỗi tổ hợp (Môn · Cấp) tương ứng 1 bài test chuyên môn và bạn cần đạt tất cả để được duyệt giảng dạy.
+                  Có thể chọn nhiều môn trong cấp đang chọn. Mỗi môn tương ứng 1 bài test chuyên môn và bạn cần đạt tất cả để được duyệt giảng dạy.
                 </p>
               </div>
 
@@ -1107,10 +1108,13 @@ function WizardView({
         </div>
       )}
 
+      {(pickedCombos.some((c) => subjectKey(c.subjectName) === "ielts")
+        || chosenSubjects.some((c) => subjectKey(c.subjectName) === "ielts")
+        || common.some((item) => (item.testType || "").toLowerCase() === "ielts" && item.status && item.status !== "Chưa làm")) && (
       <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100">
           <h2 className="text-sm font-bold text-slate-800">Bài test IELTS</h2>
-          <p className="text-xs text-slate-500">Bài riêng, không phụ thuộc môn đã khóa. 25 phút, đạt từ 70%.</p>
+          <p className="text-xs text-slate-500">Bài riêng cho gia sư chọn dạy IELTS. 25 phút, đạt từ 70%.</p>
         </div>
         <div className="divide-y divide-slate-100">
           {(common.some((item) => (item.testType || "").toLowerCase() === "ielts")
@@ -1145,6 +1149,7 @@ function WizardView({
           })}
         </div>
       </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-100 overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 flex items-center gap-2">
