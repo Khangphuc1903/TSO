@@ -37,14 +37,20 @@
             clearTimeout(timer);
             endCall();
             if (res.status === 401 || res.status === 403) {
-              res.clone().json().then(function (data) {
-                var reason = String((data && (data.error || data.message)) || "");
+              res.clone().text().then(function (rawBody) {
+                var reason = "";
+                try {
+                  var data = JSON.parse(rawBody);
+                  reason = String((data && (data.error_description || data.error || data.message || data.detail)) || "");
+                } catch (_) {
+                  reason = String(rawBody || "").slice(0, 160);
+                }
                 var message = reason.toLowerCase().indexOf("deactive") >= 0 || reason.toLowerCase().indexOf("token id") >= 0
-                  ? "Token ID của VNPT đã bị khóa. Hãy copy lại Token ID, Token Key và Access Token mới cùng lúc, rồi chạy lại API."
-                  : "VNPT từ chối bộ token. Hãy lấy Token ID, Token Key và Access Token mới cùng lúc.";
+                  ? "Token ID của VNPT đã bị khóa (" + res.status + "): " + reason
+                  : "VNPT từ chối bộ token (" + res.status + (reason ? ": " + reason : "") + "). Hãy kiểm tra lại Token ID, Token Key, Access Token hoặc hạn mức gói cước VNPT.";
                 parent.postMessage({ type: "VNPT_ERROR", message: message }, "*");
               }).catch(function () {
-                parent.postMessage({ type: "VNPT_ERROR", message: "VNPT từ chối bộ token. Hãy lấy Token ID, Token Key và Access Token mới cùng lúc." }, "*");
+                parent.postMessage({ type: "VNPT_ERROR", message: "VNPT từ chối bộ token (" + res.status + "). Hãy kiểm tra lại Token ID, Token Key và Access Token trên Azure." }, "*");
               });
             }
             return res;
@@ -70,9 +76,16 @@
             xhr.addEventListener("loadend", function () {
               endCall();
               if (xhr.status === 401 || xhr.status === 403) {
+                var xhrReason = "";
+                try {
+                  var parsed = JSON.parse(xhr.responseText || "{}");
+                  xhrReason = String(parsed.error_description || parsed.error || parsed.message || parsed.detail || "");
+                } catch (_) {
+                  xhrReason = String(xhr.responseText || "").slice(0, 160);
+                }
                 parent.postMessage({
                   type: "VNPT_ERROR",
-                  message: "VNPT từ chối bộ token hoặc Access Token đã hết hạn. Hãy gửi ảnh bên dưới để Admin duyệt."
+                  message: "VNPT từ chối bộ token (" + xhr.status + (xhrReason ? ": " + xhrReason : "") + "). Hãy kiểm tra lại Token ID, Token Key, Access Token hoặc hạn mức gói cước VNPT."
                 }, "*");
               } else if (xhr.status === 0) {
                 parent.postMessage({ type: "VNPT_TIMEOUT", message: "AI quá tải." }, "*");
