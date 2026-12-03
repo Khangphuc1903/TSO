@@ -32,9 +32,9 @@ public class IdentityVerificationService
 
     public object GetEkycConfig()
     {
-        var tokenId = _config["VnptEkyc:TokenId"];
-        var tokenKey = _config["VnptEkyc:TokenKey"];
-        var accessToken = _config["VnptEkyc:AccessToken"];
+        var tokenId = Regex.Replace(_config["VnptEkyc:TokenId"] ?? "", @"\s+", "");
+        var tokenKey = Regex.Replace(_config["VnptEkyc:TokenKey"] ?? "", @"\s+", "");
+        var accessToken = Regex.Replace(StripBearer(_config["VnptEkyc:AccessToken"]) ?? "", @"\s+", "");
         var configured = !string.IsNullOrWhiteSpace(tokenId)
             && !string.IsNullOrWhiteSpace(tokenKey)
             && !string.IsNullOrWhiteSpace(accessToken);
@@ -44,13 +44,13 @@ public class IdentityVerificationService
             message = configured
                 ? "Sẵn sàng mở VNPT eKYC."
                 : "Chưa có TokenId, TokenKey và AccessToken của VNPT trong appsettings (mục VnptEkyc).",
-            backendUrl = (_config["VnptEkyc:BackendUrl"] ?? "https://api.idg.vnpt.vn").TrimEnd('/'),
+            backendUrl = (_config["VnptEkyc:BackendUrl"] ?? "https://api.idg.vnpt.vn").Trim().TrimEnd('/'),
             tokenId,
             tokenKey,
-            authorization = StripBearer(accessToken),
+            authorization = accessToken,
             challengeCode = string.IsNullOrWhiteSpace(_config["VnptEkyc:ChallengeCode"])
                 ? Guid.NewGuid().ToString("N")[..16]
-                : _config["VnptEkyc:ChallengeCode"]
+                : _config["VnptEkyc:ChallengeCode"]!.Trim()
         };
     }
 
