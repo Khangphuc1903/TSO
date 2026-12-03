@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Camera, CheckCircle2, IdCard, Loader2, Sparkles, X } from "lucide-react";
 import TutorSetupSteps from "../components/TutorSetupSteps";
+import LocationFields from "../components/LocationFields";
 import { getUser, isLoggedIn } from "../auth";
 import { applyEkycResult, getEkycConfig, getTutorIdentity, getTutorWorkspace, submitManualIdentity } from "../api/study";
 import { invalidateTutorGate, loadTutorGate } from "../tutorGate";
@@ -45,16 +46,17 @@ export default function TutorIdentity() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [sdkOpen, setSdkOpen] = useState(false);
+  const [scanLeft, setScanLeft] = useState(45);
   const [waitingAi, setWaitingAi] = useState(false);
   const scanStarted = useRef(0);
-  const failTimer = useRef(0);
   const formRef = useRef(null);
   const [manual, setManual] = useState({
     fullName: "",
     idNumber: "",
     dateOfBirth: "",
     gender: "Nam",
-    address: "",
+    city: "",
+    district: "",
     front: null,
     selfie: null,
   });
@@ -74,7 +76,6 @@ export default function TutorIdentity() {
       ...current,
       fullName: current.fullName || data?.fullName || user?.fullName || "",
       dateOfBirth: current.dateOfBirth || data?.dateOfBirth || "",
-      address: current.address || data?.address || data?.originLocation || "",
       gender: data?.gender === "Female" || data?.gender === "Nữ" ? "Nữ" : current.gender,
     }));
     return data;
@@ -91,16 +92,31 @@ export default function TutorIdentity() {
   }, []);
 
   useEffect(() => {
+    if (!sdkOpen) return undefined;
+    setScanLeft(45);
+    const tick = window.setInterval(() => {
+      setScanLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    const timeout = window.setTimeout(() => {
+      openManual(
+        "Máy quét VNPT quá 45 giây chưa hoàn tất. Hãy chụp hoặc tải ảnh CCCD và ảnh khuôn mặt bên dưới để gửi Admin duyệt."
+      );
+    }, 45000);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(timeout);
+    };
+  }, [sdkOpen]);
+
+  useEffect(() => {
     function onMessage(event) {
       if (event.origin !== window.location.origin) return;
       const data = event.data || {};
       if (data.type === "VNPT_READY" && configRef.current && frameRef.current?.contentWindow) {
-        window.clearTimeout(failTimer.current);
         frameRef.current.contentWindow.postMessage({ type: "VNPT_LAUNCH", config: configRef.current }, window.location.origin);
         return;
       }
       if (data.type === "VNPT_TIMEOUT" || data.type === "VNPT_ERROR") {
-        window.clearTimeout(failTimer.current);
         openManual(data.message || AI_OVERLOAD);
         return;
       }
@@ -122,7 +138,6 @@ export default function TutorIdentity() {
       ...current,
       fullName: current.fullName || status?.fullName || user?.fullName || "",
       dateOfBirth: current.dateOfBirth || status?.dateOfBirth || "",
-      address: current.address || status?.address || status?.originLocation || "",
     }));
     window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
@@ -137,11 +152,16 @@ export default function TutorIdentity() {
       setError("Hãy chọn hoặc chụp ảnh khuôn mặt đối chiếu.");
       return;
     }
+    if (!manual.city || !manual.district) {
+      setError("Hãy chọn tỉnh/thành và quận/huyện.");
+      return;
+    }
     setBusy(true);
     setError("");
     setInfo("");
     try {
-      const res = await submitManualIdentity(manual);
+      const address = `${manual.district}, ${manual.city}`;
+      const res = await submitManualIdentity({ ...manual, address });
       setStatus(res.data);
       setInfo(res.message || "Đã gửi ảnh căn cước và ảnh người. Admin sẽ đối chiếu.");
       invalidateTutorGate();
@@ -153,7 +173,6 @@ export default function TutorIdentity() {
   };
 
   const submitResult = async (result) => {
-    window.clearTimeout(failTimer.current);
     setWaitingAi(false);
     setBusy(true);
     setError("");
@@ -166,7 +185,7 @@ export default function TutorIdentity() {
       setSdkOpen(false);
       const gate = await loadTutorGate(true);
       if (gate?.ready) {
-        window.location.assign("/tutor/dashboard");
+        window.location.assign("/tutor/dashboard?welcome=1");
         return;
       }
     } catch (err) {
@@ -202,8 +221,6 @@ export default function TutorIdentity() {
         DEFAULT_LANGUAGE: "vi",
       };
       setSdkOpen(true);
-      window.clearTimeout(failTimer.current);
-      failTimer.current = window.setTimeout(() => openManual(AI_OVERLOAD), 60000);
     } catch {
       openManual(AI_OVERLOAD);
     } finally {
@@ -358,10 +375,17 @@ export default function TutorIdentity() {
                     </select>
                   </label>
                 </div>
-                <label className="block text-sm">
-                  Địa chỉ
-                  <input value={manual.address} onChange={(e) => setManual((m) => ({ ...m, address: e.target.value }))} className="mt-1 h-10 w-full rounded-lg border px-3" />
-                </label>
+                <div>
+                  <span className="block text-sm mb-1">Địa chỉ (Tỉnh/Thành &amp; Quận/Huyện)</span>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <LocationFields
+                      required
+                      city={manual.city}
+                      district={manual.district}
+                      onChange={({ city, district }) => setManual((m) => ({ ...m, city, district }))}
+                    />
+                  </div>
+                </div>
                 <button disabled={busy} className="h-10 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white disabled:opacity-60">
                   {busy ? "Đang gửi..." : "Gửi để admin đối chiếu"}
                 </button>
@@ -378,11 +402,14 @@ export default function TutorIdentity() {
       {sdkOpen && (
         <div className="fixed inset-0 z-50 flex flex-col bg-[#0F294A]">
           <div className="flex items-center justify-between gap-3 px-4 py-2 text-white">
-            <p className="text-sm">Đang mở máy quét VNPT eKYC. Vui lòng hoàn tất chụp/tải ảnh CCCD và khuôn mặt để xác thực.</p>
+            <p className="text-sm">
+              Đang mở máy quét VNPT eKYC (tự chuyển sang gửi Admin duyệt sau{" "}
+              <span className="font-bold text-amber-300">{scanLeft}s</span> nếu chưa xong).
+            </p>
             <button
               type="button"
-              onClick={() => setSdkOpen(false)}
-              className="inline-flex h-9 items-center gap-1 rounded-lg bg-white px-3 text-sm font-semibold text-slate-800"
+              onClick={() => openManual("Đã đóng máy quét VNPT. Hãy gửi ảnh CCCD và khuôn mặt bên dưới để Admin duyệt.")}
+              className="inline-flex h-9 items-center gap-1 rounded-lg bg-white px-3 text-sm font-semibold text-slate-800 shrink-0"
             >
               <X size={16} /> Đóng
             </button>
