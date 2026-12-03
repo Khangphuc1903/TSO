@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
   BookOpen,
   CalendarClock,
+  CheckCircle2,
   ClipboardCheck,
   Clock3,
   Flag,
@@ -92,6 +93,9 @@ function SectionHeading({ icon: Icon, title, action }) {
 
 export default function TutorDashboard() {
   const user = getUser();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [showWelcome, setShowWelcome] = useState(() => searchParams.get("welcome") === "1");
   const [bookings, setBookings] = useState(null);
   const [invites, setInvites] = useState(null);
   const [groups, setGroups] = useState([]);
@@ -229,8 +233,56 @@ export default function TutorDashboard() {
   const avatar = fileHref(profile?.avatarUrl || user?.avatarUrl, API_ORIGIN) ||
     (fullName || email ? avatarUrl(fullName || email) : "");
 
+  const dismissWelcome = () => {
+    setShowWelcome(false);
+    if (searchParams.has("welcome")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("welcome");
+      setSearchParams(next, { replace: true });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
+      {showWelcome && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center px-6">
+          <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs" onClick={dismissWelcome} />
+          <div className="relative w-full max-w-md rounded-3xl bg-white px-8 py-9 text-center shadow-2xl border border-emerald-100">
+            <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+              <CheckCircle2 size={30} />
+            </span>
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">
+              Hoàn tất đăng ký gia sư
+            </p>
+            <h2 className="mt-2 text-2xl font-bold text-slate-900">
+              Chúc mừng bạn đã đăng ký thành công!
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-slate-500">
+              Hồ sơ CCCD và toàn bộ bài kiểm tra năng lực của bạn đã đạt. Hãy vào Bảng dạy để sắp xếp lịch rảnh và bắt đầu nhận học viên.
+            </p>
+            <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  dismissWelcome();
+                  navigate("/tutor");
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 transition-colors cursor-pointer"
+              >
+                <CalendarClock size={16} />
+                Sắp xếp lịch dạy
+              </button>
+              <button
+                type="button"
+                onClick={dismissWelcome}
+                className="flex-1 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                Xem Dashboard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0 bg-hero" />
         <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-80" starCount={75} shootingStars />
