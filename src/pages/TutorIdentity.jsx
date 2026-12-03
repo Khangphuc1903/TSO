@@ -46,7 +46,8 @@ export default function TutorIdentity() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [sdkOpen, setSdkOpen] = useState(false);
-  const [scanLeft, setScanLeft] = useState(45);
+  const [scanning, setScanning] = useState(false);
+  const [scanLeft, setScanLeft] = useState(30);
   const [waitingAi, setWaitingAi] = useState(false);
   const scanStarted = useRef(0);
   const formRef = useRef(null);
@@ -92,21 +93,21 @@ export default function TutorIdentity() {
   }, []);
 
   useEffect(() => {
-    if (!sdkOpen) return undefined;
-    setScanLeft(45);
+    if (!sdkOpen || !scanning) return undefined;
+    setScanLeft(30);
     const tick = window.setInterval(() => {
       setScanLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     const timeout = window.setTimeout(() => {
       openManual(
-        "Máy quét VNPT quá 45 giây chưa hoàn tất. Hãy chụp hoặc tải ảnh CCCD và ảnh khuôn mặt bên dưới để gửi Admin duyệt."
+        "Máy quét VNPT quá 30 giây chưa hoàn tất. Hãy chụp hoặc tải ảnh CCCD và ảnh khuôn mặt bên dưới để gửi Admin duyệt."
       );
-    }, 45000);
+    }, 30000);
     return () => {
       window.clearInterval(tick);
       window.clearTimeout(timeout);
     };
-  }, [sdkOpen]);
+  }, [sdkOpen, scanning]);
 
   useEffect(() => {
     function onMessage(event) {
@@ -116,11 +117,21 @@ export default function TutorIdentity() {
         frameRef.current.contentWindow.postMessage({ type: "VNPT_LAUNCH", config: configRef.current }, window.location.origin);
         return;
       }
+      if (data.type === "VNPT_SCAN_START") {
+        setScanning(true);
+        return;
+      }
+      if (data.type === "VNPT_SCAN_IDLE") {
+        setScanning(false);
+        return;
+      }
       if (data.type === "VNPT_TIMEOUT" || data.type === "VNPT_ERROR") {
+        setScanning(false);
         openManual(data.message || AI_OVERLOAD);
         return;
       }
       if (data.type === "VNPT_RESULT") {
+        setScanning(false);
         setSdkOpen(false);
         submitResult(data.result);
       }
@@ -130,6 +141,7 @@ export default function TutorIdentity() {
   }, []);
 
   const openManual = (message) => {
+    setScanning(false);
     setSdkOpen(false);
     setWaitingAi(false);
     setError("");
@@ -220,6 +232,7 @@ export default function TutorIdentity() {
         COMPARE_FACE: true,
         DEFAULT_LANGUAGE: "vi",
       };
+      setScanning(false);
       setSdkOpen(true);
     } catch {
       openManual(AI_OVERLOAD);
@@ -403,8 +416,14 @@ export default function TutorIdentity() {
         <div className="fixed inset-0 z-50 flex flex-col bg-[#0F294A]">
           <div className="flex items-center justify-between gap-3 px-4 py-2 text-white">
             <p className="text-sm">
-              Đang mở máy quét VNPT eKYC (tự chuyển sang gửi Admin duyệt sau{" "}
-              <span className="font-bold text-amber-300">{scanLeft}s</span> nếu chưa xong).
+              {scanning ? (
+                <>
+                  Đang quét xác thực VNPT eKYC (tự chuyển sang gửi Admin duyệt sau{" "}
+                  <span className="font-bold text-amber-300">{scanLeft}s</span> nếu chưa xong).
+                </>
+              ) : (
+                "Máy quét VNPT eKYC"
+              )}
             </p>
             <button
               type="button"

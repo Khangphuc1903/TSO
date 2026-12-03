@@ -11,15 +11,31 @@
     </style>
     <script>
       (function () {
-        var orig = window.fetch;
+        var activeCalls = 0;
+        function beginCall() {
+          activeCalls++;
+          if (activeCalls === 1) {
+            parent.postMessage({ type: "VNPT_SCAN_START" }, "*");
+          }
+        }
+        function endCall() {
+          if (activeCalls > 0) activeCalls--;
+          if (activeCalls === 0) {
+            parent.postMessage({ type: "VNPT_SCAN_IDLE" }, "*");
+          }
+        }
+
+        var origFetch = window.fetch;
         window.fetch = function (input, init) {
           var url = typeof input === "string" ? input : (input && input.url) || "";
-          if (url.indexOf("vnpt.vn") === -1) return orig.apply(this, arguments);
+          if (url.indexOf("vnpt.vn") === -1) return origFetch.apply(this, arguments);
+          beginCall();
           var ctrl = new AbortController();
-          var timer = setTimeout(function () { ctrl.abort(); }, 45000);
+          var timer = setTimeout(function () { ctrl.abort(); }, 30000);
           var next = Object.assign({}, init || {}, { signal: ctrl.signal });
-          return orig.call(window, input, next).then(function (res) {
+          return origFetch.call(window, input, next).then(function (res) {
             clearTimeout(timer);
+            endCall();
             if (res.status === 401 || res.status === 403) {
               res.clone().json().then(function (data) {
                 var reason = String((data && (data.error || data.message)) || "");
@@ -34,9 +50,36 @@
             return res;
           }, function (err) {
             clearTimeout(timer);
+            endCall();
             parent.postMessage({ type: "VNPT_TIMEOUT", message: "AI quá tải." }, "*");
             return Promise.reject(err);
           });
+        };
+
+        var origOpen = XMLHttpRequest.prototype.open;
+        var origSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function (method, url) {
+          this.__vnptUrl = typeof url === "string" ? url : "";
+          return origOpen.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function () {
+          if (this.__vnptUrl && this.__vnptUrl.indexOf("vnpt.vn") !== -1) {
+            var xhr = this;
+            beginCall();
+            xhr.timeout = xhr.timeout || 30000;
+            xhr.addEventListener("loadend", function () {
+              endCall();
+              if (xhr.status === 401 || xhr.status === 403) {
+                parent.postMessage({
+                  type: "VNPT_ERROR",
+                  message: "VNPT từ chối bộ token hoặc Access Token đã hết hạn. Hãy gửi ảnh bên dưới để Admin duyệt."
+                }, "*");
+              } else if (xhr.status === 0) {
+                parent.postMessage({ type: "VNPT_TIMEOUT", message: "AI quá tải." }, "*");
+              }
+            });
+          }
+          return origSend.apply(this, arguments);
         };
       })();
     </script>
