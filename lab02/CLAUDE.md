@@ -21,7 +21,10 @@ Run all commands from the `lab02/` root unless noted:
 - **Run server only:** `npm run dev --workspace=server` (http://localhost:3001)
 - **Type-check & build all:** `npm run build`
 - **Lint all:** `npm run lint`
-- **Test all:** `npm test`
+- **Test all (unit + API):** `npm test`
+- **Test server only (Vitest + Supertest):** `npm run test --workspace=server`
+- **Test client only (Vitest + Testing Library):** `npm run test --workspace=client`
+- **Test E2E (Playwright):** `npm run test:e2e`
 
 ## Folder Structure
 ```text
@@ -54,7 +57,8 @@ Run all commands from the `lab02/` root unless noted:
     ├── prisma/
     │   └── schema.prisma     # SQLite datasource + Event model
     └── src/
-        ├── index.ts          # Express app entry & error middleware
+        ├── app.ts            # Express app export (without listen) for tests
+        ├── index.ts          # Server startup (calls app.listen)
         ├── lib/prisma.ts     # Singleton PrismaClient
         ├── schemas/event.ts  # Zod validation schemas
         └── routes/events.ts  # CRUD router for /api/events
@@ -76,3 +80,4 @@ Run all commands from the `lab02/` root unless noted:
 5. **Prisma schema changes:** Always run `npx prisma migrate dev --name <change>` inside `server/` after editing `schema.prisma`.
 6. **Verify every acceptance criterion end-to-end:** When a story specifies an API endpoint (e.g. `GET /api/events/:id`), wire the frontend action to call it and add an automated test for both the `200` payload and `404` error case.
 7. **Accessible modals & stale-state cleanup:** Any detail modal must support `Escape` and backdrop close, handle loading/error states, and close automatically if the underlying item is deleted.
+8. **Never change tests to make them pass without asking:** When implementing features test-first, keep the acceptance tests untouched and make the application code satisfy them.
