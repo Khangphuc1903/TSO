@@ -46,9 +46,13 @@ Run all commands from the `lab02/` root unless noted:
 │       ├── main.tsx
 │       ├── App.tsx
 │       ├── App.css
+│       ├── styles/
+│       │   └── tokens.css    # Mini design system tokens (colours, typography, spacing)
 │       ├── api/events.ts     # Typed fetch wrappers for /api/events
 │       ├── types/event.ts    # Shared Event interfaces
 │       └── components/
+│           ├── generated/    # Rapid UI components integrated from AI generator
+│           ├── EventDetailModal.tsx
 │           ├── EventForm.tsx
 │           └── EventList.tsx
 └── server/                   # Express + Prisma + Zod backend
@@ -71,6 +75,7 @@ Run all commands from the `lab02/` root unless noted:
 - Keep route handlers thin and use `async/await` with `try/catch` forwarding unexpected errors to Express error middleware.
 - Use `VITE_API_URL` (default `http://localhost:3001`) or Vite `/api` proxy for frontend-to-backend calls.
 - Do not add new third-party UI or state libraries without team approval.
+- Use only the tokens in `styles/tokens.css` for colours and spacing.
 
 ## Workflow Rules
 1. **Plan first:** Show the implementation plan and file list before writing code for any new feature.

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { CampusEvent } from '../types/event';
 
 interface EventDetailModalProps {
@@ -25,8 +25,11 @@ export function EventDetailModal({
   isOpen,
   onClose,
 }: EventDetailModalProps) {
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (!isOpen) return;
+    closeButtonRef.current?.focus();
 
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
@@ -61,6 +64,7 @@ export function EventDetailModal({
             {loading ? 'Loading Event...' : event ? event.title : 'Event Details'}
           </h2>
           <button
+            ref={closeButtonRef}
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={onClose}

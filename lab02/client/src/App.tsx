@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   createEvent,
   deleteEvent,
@@ -9,8 +9,14 @@ import {
 } from './api/events';
 import { EventDetailModal } from './components/EventDetailModal';
 import { EventForm } from './components/EventForm';
-import { EventList } from './components/EventList';
-import { EVENT_CATEGORIES, type CampusEvent, type EventPayload } from './types/event';
+import { BoardHeader } from './components/generated/BoardHeader';
+import { EventCardGrid } from './components/generated/EventCardGrid';
+import {
+  EventFilterBar,
+  type BoardViewMode,
+} from './components/generated/EventFilterBar';
+import type { CampusEvent, EventPayload } from './types/event';
+import './styles/tokens.css';
 import './App.css';
 
 export function App() {
@@ -22,10 +28,12 @@ export function App() {
   const [rsvpLoadingId, setRsvpLoadingId] = useState<number | null>(null);
   const [categoryFilter, setCategoryFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<BoardViewMode>('grid');
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailEvent, setDetailEvent] = useState<CampusEvent | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const formSectionRef = useRef<HTMLElement | null>(null);
 
   async function loadEvents(filters = { category: categoryFilter, q: searchQuery }) {
     try {
@@ -116,17 +124,19 @@ export function App() {
     }
   }
 
+  function handleJumpToForm() {
+    formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const titleInput = formSectionRef.current?.querySelector('input');
+    titleInput?.focus();
+  }
+
   return (
     <div className="page">
-      <header className="page-header">
-        <div>
-          <h1>Campus Event Board</h1>
-          <p className="subtitle">
-            Browse upcoming campus events or publish and manage your own.
-          </p>
-        </div>
-        <span className="event-count">{events.length} events</span>
-      </header>
+      <a className="skip-link" href="#event-board-main">
+        Skip to event board
+      </a>
+
+      <BoardHeader events={events} onCreateClick={handleJumpToForm} />
 
       {error && (
         <div className="error-banner" role="alert">
@@ -134,8 +144,8 @@ export function App() {
         </div>
       )}
 
-      <main className="layout">
-        <section>
+      <main id="event-board-main" className="layout">
+        <section ref={formSectionRef} aria-label="Create or edit event">
           <EventForm
             editingEvent={editingEvent}
             submitting={submitting}
@@ -144,38 +154,26 @@ export function App() {
           />
         </section>
 
-        <section>
-          <div className="filter-bar card" role="search" aria-label="Filter events">
-            <label className="filter-field">
-              <span>Search</span>
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search title or location..."
-              />
-            </label>
-            <label className="filter-field">
-              <span>Category</span>
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-              >
-                <option value="">All categories</option>
-                {EVENT_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+        <section aria-label="Event listings">
+          <EventFilterBar
+            searchQuery={searchQuery}
+            categoryFilter={categoryFilter}
+            viewMode={viewMode}
+            onSearchChange={setSearchQuery}
+            onCategoryChange={setCategoryFilter}
+            onViewModeChange={setViewMode}
+            onClearFilters={() => {
+              setSearchQuery('');
+              setCategoryFilter('');
+            }}
+          />
 
-          <EventList
+          <EventCardGrid
             events={events}
             loading={loading}
             editingId={editingEvent?.id ?? null}
             rsvpLoadingId={rsvpLoadingId}
+            viewMode={viewMode}
             onViewDetails={handleViewDetails}
             onEdit={(ev) => setEditingEvent(ev)}
             onDelete={handleDelete}

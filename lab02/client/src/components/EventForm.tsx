@@ -121,6 +121,7 @@ export function EventForm({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. AI Agents Workshop"
             maxLength={120}
+            aria-required="true"
           />
         </label>
 
@@ -129,6 +130,7 @@ export function EventForm({
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as EventCategory)}
+            aria-required="true"
           >
             {EVENT_CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
@@ -144,6 +146,7 @@ export function EventForm({
             type="datetime-local"
             value={eventDate}
             onChange={(e) => setEventDate(e.target.value)}
+            aria-required="true"
           />
         </label>
 
@@ -155,6 +158,7 @@ export function EventForm({
             onChange={(e) => setLocation(e.target.value)}
             placeholder="e.g. Room B204"
             maxLength={120}
+            aria-required="true"
           />
         </label>
 
@@ -165,6 +169,7 @@ export function EventForm({
             min={1}
             value={capacity}
             onChange={(e) => setCapacity(e.target.value)}
+            aria-required="true"
           />
         </label>
       </div>

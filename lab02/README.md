@@ -63,3 +63,12 @@ Validation errors return HTTP `400` with `{ "error": "..." }`. Missing records r
 - [Problem Statement](docs/problem-statement.md)
 - [PRD v1](docs/PRD.md)
 - [Agent Context](CLAUDE.md)
+- [Lab 06 MVP & UI Report](docs/lab06-mvp-report.md)
+
+## Team Roles (Rotated after Lab 06)
+| Role | Responsibility |
+|---|---|
+| Product Owner | Backlog prioritization, MVP demo script, `mvp-feedback` GitHub issues |
+| Frontend Lead | Design tokens (`styles/tokens.css`), generated UI integration, 375px & a11y checks |
+| Backend Lead | Express + Prisma + Zod API integrity & database migrations |
+| QA & DevOps | Vitest unit/API tests, Playwright E2E suite, CI workflow |
