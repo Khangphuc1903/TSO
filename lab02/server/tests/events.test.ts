@@ -86,8 +86,10 @@ describe('Events CRUD API', () => {
       title: 'AI Agents Workshop',
       description: 'Hands-on session',
     });
-    expect(res.body.createdAt).toBeDefined();
-    expect(res.body.updatedAt).toBeDefined();
+    expect(typeof res.body.createdAt).toBe('string');
+    expect(Number.isNaN(Date.parse(res.body.createdAt))).toBe(false);
+    expect(typeof res.body.updatedAt).toBe('string');
+    expect(Number.isNaN(Date.parse(res.body.updatedAt))).toBe(false);
   });
 
   it('GET /api/events/9999 returns 404 when event does not exist', async () => {
@@ -143,5 +145,41 @@ describe('Events CRUD API', () => {
     const getRes = await request(app).get(`/api/events/${created.id}`);
     expect(getRes.status).toBe(404);
     expect(getRes.body).toEqual({ error: 'Event not found' });
+  });
+
+  it('POST /api/events returns 400 when capacity is zero or negative', async () => {
+    const res = await request(app).post('/api/events').send({
+      title: 'Invalid Capacity Event',
+      location: 'Room B204',
+      eventDate: '2026-12-20T10:00:00.000Z',
+      capacity: 0,
+      category: 'Workshop',
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/capacity/i);
+  });
+
+  it('GET /api/events/abc returns 400 on invalid event id', async () => {
+    const res = await request(app).get('/api/events/abc');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Invalid event id' });
+  });
+
+  it('PUT /api/events/9999 returns 404 when event does not exist', async () => {
+    const res = await request(app).put('/api/events/9999').send({
+      title: 'Missing Event',
+      location: 'Auditorium A',
+      eventDate: '2026-12-20T10:00:00.000Z',
+      capacity: 30,
+      category: 'Seminar',
+    });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Event not found' });
+  });
+
+  it('DELETE /api/events/9999 returns 404 when event does not exist', async () => {
+    const res = await request(app).delete('/api/events/9999');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Event not found' });
   });
 });

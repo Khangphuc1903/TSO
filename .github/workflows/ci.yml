@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lab02
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: lab02/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate --workspace=server
+      - run: npx prisma db push --skip-generate --workspace=server
+        env:
+          DATABASE_URL: file:./dev.db
+      - run: npm run lint --if-present
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env:
+          DATABASE_URL: file:./dev.db

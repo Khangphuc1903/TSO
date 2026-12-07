@@ -27,3 +27,29 @@
 
 ### 5. Exit Ticket
 - **Changed/rejected line:** Rejected reusing the list item directly in `onViewDetails(ev)` without calling `fetchEventById(ev.id)` (`GET /api/events/:id`), because AC-03.1 requires `GET /api/events/:id` to return the full event object (and surface `404` if the event was deleted).
+
+---
+
+## Entry 2 – Lab 04: Testing with AI & CI
+
+- **Date:** 2026-12-07
+- **Branch:** `Sang_lab4`
+- **Mode used:** Test-first (red → commit → implement → green) + Weak-test hunt + E2E + CI
+
+### 1. Test setup
+- Extracted Express app into `server/src/app.ts` (without `listen`) and wired `server/src/index.ts` to call `app.listen`.
+- Configured Vitest + Supertest in `server/` using an isolated SQLite database (`DATABASE_URL=file:./test.db`) synced via `server/tests/globalSetup.ts`.
+- Configured Vitest + `@testing-library/react` + `@testing-library/jest-dom` + `jsdom` in `client/`.
+- Configured Playwright in `lab02/playwright.config.ts` with `webServer` starting both `server` and `client`.
+
+### 2. Test-first feature (US-06: Filter & Search)
+- Wrote 4 acceptance tests in `server/tests/events-filter.test.ts` first, confirmed all 4 failed, and committed them (`2f2e5ef`) before writing any implementation code.
+- Implemented `eventQuerySchema` and `GET /api/events?category=...&q=...` filtering in `server/` and the filter bar in `client/` without modifying the test file.
+
+### 3. Weak-test hunt
+- **Found:** In `server/tests/events.test.ts`, `GET /api/events/:id` previously asserted `expect(res.body.createdAt).toBeDefined()` and `expect(res.body.updatedAt).toBeDefined()`. That is weak because any defined value (including an empty string `""` or invalid date string) would pass.
+- **Fixed:** Replaced with `typeof ... === 'string'` and `Number.isNaN(Date.parse(...)) === false` checks so invalid or empty timestamps fail immediately.
+
+### 4. Verification & CI
+- Added edge-case/error tests (invalid `:id` 400, capacity `<= 0` 400, `PUT`/`DELETE` 404), 6 client component tests (`EventForm.test.tsx`, `EventDetailModal.test.tsx`), and 1 Playwright E2E test (`e2e/events.spec.ts`).
+- Added `.github/workflows/ci.yml` to run lint, unit/API tests, and Playwright E2E on every PR and push to `main`.
