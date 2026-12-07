@@ -1,0 +1,22 @@
+import { z } from 'zod';
+
+export const EVENT_CATEGORIES = ['Workshop', 'Seminar', 'Social', 'Club'] as const;
+
+export const createEventSchema = z.object({
+  title: z.string().trim().min(1, 'Title is required').max(120, 'Title must be 120 characters or fewer'),
+  description: z.string().trim().max(1000, 'Description must be 1000 characters or fewer').optional().default(''),
+  location: z.string().trim().min(1, 'Location is required').max(120, 'Location must be 120 characters or fewer'),
+  eventDate: z.string().trim().min(1, 'Event date is required').refine(
+    (val) => !Number.isNaN(Date.parse(val)),
+    'Event date must be a valid date'
+  ),
+  capacity: z.coerce.number().int('Capacity must be an integer').positive('Capacity must be greater than 0'),
+  category: z.enum(EVENT_CATEGORIES, {
+    errorMap: () => ({ message: `Category must be one of: ${EVENT_CATEGORIES.join(', ')}` }),
+  }),
+});
+
+export const updateEventSchema = createEventSchema;
+
+export type CreateEventInput = z.infer<typeof createEventSchema>;
+export type UpdateEventInput = z.infer<typeof updateEventSchema>;

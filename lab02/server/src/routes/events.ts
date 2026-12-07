@@ -1,0 +1,135 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import { prisma } from '../lib/prisma.js';
+import { createEventSchema, updateEventSchema } from '../schemas/event.js';
+
+export const eventsRouter = Router();
+
+function parseEventId(rawId: string): number | null {
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) {
+    return null;
+  }
+  return id;
+}
+
+// GET /api/events
+eventsRouter.get('/', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const events = await prisma.event.findMany({
+      orderBy: [{ eventDate: 'asc' }, { createdAt: 'desc' }],
+    });
+    res.json(events);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/events/:id
+eventsRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = parseEventId(String(req.params.id));
+    if (id === null) {
+      res.status(400).json({ error: 'Invalid event id' });
+      return;
+    }
+
+    const event = await prisma.event.findUnique({ where: { id } });
+    if (!event) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+
+    res.json(event);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/events
+eventsRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const parsed = createEventSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      res.status(400).json({ error: firstIssue?.message ?? 'Invalid event data' });
+      return;
+    }
+
+    const created = await prisma.event.create({
+      data: {
+        title: parsed.data.title,
+        description: parsed.data.description,
+        location: parsed.data.location,
+        eventDate: new Date(parsed.data.eventDate),
+        capacity: parsed.data.capacity,
+        category: parsed.data.category,
+      },
+    });
+
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/events/:id
+eventsRouter.put('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = parseEventId(String(req.params.id));
+    if (id === null) {
+      res.status(400).json({ error: 'Invalid event id' });
+      return;
+    }
+
+    const parsed = updateEventSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      res.status(400).json({ error: firstIssue?.message ?? 'Invalid event data' });
+      return;
+    }
+
+    const existing = await prisma.event.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+
+    const updated = await prisma.event.update({
+      where: { id },
+      data: {
+        title: parsed.data.title,
+        description: parsed.data.description,
+        location: parsed.data.location,
+        eventDate: new Date(parsed.data.eventDate),
+        capacity: parsed.data.capacity,
+        category: parsed.data.category,
+      },
+    });
+
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/events/:id
+eventsRouter.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = parseEventId(String(req.params.id));
+    if (id === null) {
+      res.status(400).json({ error: 'Invalid event id' });
+      return;
+    }
+
+    const existing = await prisma.event.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+
+    await prisma.event.delete({ where: { id } });
+    res.json({ deleted: true, id });
+  } catch (err) {
+    next(err);
+  }
+});
