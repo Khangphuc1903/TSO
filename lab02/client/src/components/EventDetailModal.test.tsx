@@ -11,6 +11,7 @@ const sampleEvent: CampusEvent = {
   location: 'Innovation Hub',
   eventDate: '2026-12-25T09:00:00.000Z',
   capacity: 100,
+  registeredCount: 0,
   category: 'Workshop',
   createdAt: '2026-12-01T08:00:00.000Z',
   updatedAt: '2026-12-01T08:00:00.000Z',

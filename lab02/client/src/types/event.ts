@@ -9,6 +9,7 @@ export interface CampusEvent {
   location: string;
   eventDate: string;
   capacity: number;
+  registeredCount: number;
   category: EventCategory;
   createdAt: string;
   updatedAt: string;

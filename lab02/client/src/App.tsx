@@ -4,6 +4,7 @@ import {
   deleteEvent,
   fetchEventById,
   fetchEvents,
+  rsvpEvent,
   updateEvent,
 } from './api/events';
 import { EventDetailModal } from './components/EventDetailModal';
@@ -18,6 +19,7 @@ export function App() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingEvent, setEditingEvent] = useState<CampusEvent | null>(null);
+  const [rsvpLoadingId, setRsvpLoadingId] = useState<number | null>(null);
   const [categoryFilter, setCategoryFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [detailOpen, setDetailOpen] = useState(false);
@@ -98,6 +100,22 @@ export function App() {
     setDetailError(null);
   }
 
+  async function handleRsvp(event: CampusEvent, action: 'register' | 'cancel') {
+    try {
+      setError(null);
+      setRsvpLoadingId(event.id);
+      const updated = await rsvpEvent(event.id, action);
+      setEvents((prev) => prev.map((ev) => (ev.id === updated.id ? updated : ev)));
+      if (detailEvent?.id === updated.id) {
+        setDetailEvent(updated);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update RSVP');
+    } finally {
+      setRsvpLoadingId(null);
+    }
+  }
+
   return (
     <div className="page">
       <header className="page-header">
@@ -157,9 +175,11 @@ export function App() {
             events={events}
             loading={loading}
             editingId={editingEvent?.id ?? null}
+            rsvpLoadingId={rsvpLoadingId}
             onViewDetails={handleViewDetails}
             onEdit={(ev) => setEditingEvent(ev)}
             onDelete={handleDelete}
+            onRsvp={handleRsvp}
           />
         </section>
       </main>

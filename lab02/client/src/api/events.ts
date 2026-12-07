@@ -53,3 +53,15 @@ export async function deleteEvent(id: number): Promise<void> {
   });
   await handleResponse<{ deleted: boolean; id: number }>(res);
 }
+
+export async function rsvpEvent(
+  id: number,
+  action: 'register' | 'cancel' = 'register',
+): Promise<CampusEvent> {
+  const res = await fetch(`${API_BASE}/api/events/${id}/rsvp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action }),
+  });
+  return handleResponse<CampusEvent>(res);
+}

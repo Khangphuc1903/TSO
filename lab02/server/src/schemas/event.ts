@@ -34,5 +34,14 @@ export const eventQuerySchema = z.object({
     .transform((val) => (val && val.length > 0 ? val : undefined)),
 });
 
+export const rsvpSchema = z.object({
+  action: z
+    .enum(['register', 'cancel'], {
+      errorMap: () => ({ message: 'Action must be "register" or "cancel"' }),
+    })
+    .default('register'),
+});
+
 export type CreateEventInput = z.infer<typeof createEventSchema>;
 export type UpdateEventInput = z.infer<typeof updateEventSchema>;
+export type RsvpInput = z.infer<typeof rsvpSchema>;

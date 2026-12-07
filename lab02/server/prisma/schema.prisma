@@ -8,13 +8,14 @@ datasource db {
 }
 
 model Event {
-  id          Int      @id @default(autoincrement())
-  title       String
-  description String   @default("")
-  location    String
-  eventDate   DateTime
-  capacity    Int
-  category    String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              Int      @id @default(autoincrement())
+  title           String
+  description     String   @default("")
+  location        String
+  eventDate       DateTime
+  capacity        Int
+  registeredCount Int      @default(0)
+  category        String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

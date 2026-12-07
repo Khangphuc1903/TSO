@@ -4,9 +4,11 @@ interface EventListProps {
   events: CampusEvent[];
   loading: boolean;
   editingId: number | null;
+  rsvpLoadingId: number | null;
   onViewDetails: (event: CampusEvent) => void;
   onEdit: (event: CampusEvent) => void;
   onDelete: (event: CampusEvent) => void;
+  onRsvp: (event: CampusEvent, action: 'register' | 'cancel') => void;
 }
 
 function formatDate(isoString: string): string {
@@ -22,9 +24,11 @@ export function EventList({
   events,
   loading,
   editingId,
+  rsvpLoadingId,
   onViewDetails,
   onEdit,
   onDelete,
+  onRsvp,
 }: EventListProps) {
   if (loading) {
     return <p className="status-text">Loading events...</p>;
@@ -49,7 +53,10 @@ export function EventList({
             <span className={`badge badge-${ev.category.toLowerCase()}`}>
               {ev.category}
             </span>
-            <span className="event-capacity">{ev.capacity} seats</span>
+            <span className="event-capacity">
+              {ev.registeredCount} / {ev.capacity} seats
+              {ev.registeredCount >= ev.capacity ? ' (Full)' : ''}
+            </span>
           </div>
 
           <h3>
@@ -70,6 +77,22 @@ export function EventList({
           {ev.description && <p className="event-description">{ev.description}</p>}
 
           <div className="event-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={rsvpLoadingId === ev.id || ev.registeredCount >= ev.capacity}
+              onClick={() => onRsvp(ev, 'register')}
+            >
+              {ev.registeredCount >= ev.capacity ? 'Full' : 'RSVP'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={rsvpLoadingId === ev.id || ev.registeredCount <= 0}
+              onClick={() => onRsvp(ev, 'cancel')}
+            >
+              Cancel RSVP
+            </button>
             <button
               type="button"
               className="btn btn-secondary"

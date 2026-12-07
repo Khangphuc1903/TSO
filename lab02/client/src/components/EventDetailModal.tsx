@@ -84,7 +84,9 @@ export function EventDetailModal({
               <span className={`badge badge-${event.category.toLowerCase()}`}>
                 {event.category}
               </span>
-              <span className="event-capacity">{event.capacity} seats</span>
+              <span className="event-capacity">
+                {event.registeredCount} / {event.capacity} seats
+              </span>
             </div>
 
             <dl className="detail-grid">

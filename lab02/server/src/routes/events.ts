@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { createEventSchema, eventQuerySchema, updateEventSchema } from '../schemas/event.js';
+import { createEventSchema, eventQuerySchema, rsvpSchema, updateEventSchema } from '../schemas/event.js';
 
 export const eventsRouter = Router();
 
@@ -115,6 +115,11 @@ eventsRouter.put('/:id', async (req: Request, res: Response, next: NextFunction)
       return;
     }
 
+    if (parsed.data.capacity < existing.registeredCount) {
+      res.status(400).json({ error: 'Capacity cannot be less than current registered count' });
+      return;
+    }
+
     const updated = await prisma.event.update({
       where: { id },
       data: {
@@ -150,6 +155,56 @@ eventsRouter.delete('/:id', async (req: Request, res: Response, next: NextFuncti
 
     await prisma.event.delete({ where: { id } });
     res.json({ deleted: true, id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/events/:id/rsvp
+eventsRouter.post('/:id/rsvp', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = parseEventId(String(req.params.id));
+    if (id === null) {
+      res.status(400).json({ error: 'Invalid event id' });
+      return;
+    }
+
+    const parsed = rsvpSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      res.status(400).json({ error: firstIssue?.message ?? 'Invalid RSVP request' });
+      return;
+    }
+
+    const existing = await prisma.event.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+
+    const { action } = parsed.data;
+    if (action === 'register') {
+      const result = await prisma.event.updateMany({
+        where: { id, registeredCount: { lt: existing.capacity } },
+        data: { registeredCount: { increment: 1 } },
+      });
+      if (result.count === 0) {
+        res.status(409).json({ error: 'Event is at full capacity' });
+        return;
+      }
+    } else {
+      const result = await prisma.event.updateMany({
+        where: { id, registeredCount: { gt: 0 } },
+        data: { registeredCount: { decrement: 1 } },
+      });
+      if (result.count === 0) {
+        res.status(400).json({ error: 'No registrations to cancel' });
+        return;
+      }
+    }
+
+    const updated = await prisma.event.findUnique({ where: { id } });
+    res.json(updated);
   } catch (err) {
     next(err);
   }
