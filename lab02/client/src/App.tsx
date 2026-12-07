@@ -9,7 +9,7 @@ import {
 import { EventDetailModal } from './components/EventDetailModal';
 import { EventForm } from './components/EventForm';
 import { EventList } from './components/EventList';
-import type { CampusEvent, EventPayload } from './types/event';
+import { EVENT_CATEGORIES, type CampusEvent, type EventPayload } from './types/event';
 import './App.css';
 
 export function App() {
@@ -18,15 +18,17 @@ export function App() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingEvent, setEditingEvent] = useState<CampusEvent | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailEvent, setDetailEvent] = useState<CampusEvent | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
-  async function loadEvents() {
+  async function loadEvents(filters = { category: categoryFilter, q: searchQuery }) {
     try {
       setError(null);
-      const data = await fetchEvents();
+      const data = await fetchEvents(filters);
       setEvents(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load events');
@@ -36,8 +38,8 @@ export function App() {
   }
 
   useEffect(() => {
-    void loadEvents();
-  }, []);
+    void loadEvents({ category: categoryFilter, q: searchQuery });
+  }, [categoryFilter, searchQuery]);
 
   async function handleSubmit(payload: EventPayload) {
     setSubmitting(true);
@@ -125,6 +127,32 @@ export function App() {
         </section>
 
         <section>
+          <div className="filter-bar card" role="search" aria-label="Filter events">
+            <label className="filter-field">
+              <span>Search</span>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search title or location..."
+              />
+            </label>
+            <label className="filter-field">
+              <span>Category</span>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+              >
+                <option value="">All categories</option>
+                {EVENT_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
           <EventList
             events={events}
             loading={loading}

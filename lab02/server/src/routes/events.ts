@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { createEventSchema, updateEventSchema } from '../schemas/event.js';
+import { createEventSchema, eventQuerySchema, updateEventSchema } from '../schemas/event.js';
 
 export const eventsRouter = Router();
 
@@ -13,9 +14,29 @@ function parseEventId(rawId: string): number | null {
 }
 
 // GET /api/events
-eventsRouter.get('/', async (_req: Request, res: Response, next: NextFunction) => {
+eventsRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const parsed = eventQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      res.status(400).json({ error: firstIssue?.message ?? 'Invalid query parameters' });
+      return;
+    }
+
+    const { category, q } = parsed.data;
+    const where: Prisma.EventWhereInput = {};
+    if (category) {
+      where.category = category;
+    }
+    if (q) {
+      where.OR = [
+        { title: { contains: q } },
+        { location: { contains: q } },
+      ];
+    }
+
     const events = await prisma.event.findMany({
+      where,
       orderBy: [{ eventDate: 'asc' }, { createdAt: 'desc' }],
     });
     res.json(events);

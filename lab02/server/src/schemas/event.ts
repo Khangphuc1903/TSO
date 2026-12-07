@@ -18,5 +18,21 @@ export const createEventSchema = z.object({
 
 export const updateEventSchema = createEventSchema;
 
+export const eventQuerySchema = z.object({
+  category: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .enum(EVENT_CATEGORIES, {
+        errorMap: () => ({ message: `Category must be one of: ${EVENT_CATEGORIES.join(', ')}` }),
+      })
+      .optional(),
+  ),
+  q: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+});
+
 export type CreateEventInput = z.infer<typeof createEventSchema>;
 export type UpdateEventInput = z.infer<typeof updateEventSchema>;
