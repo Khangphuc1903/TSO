@@ -10,7 +10,11 @@ export const createEventSchema = z.object({
     (val) => !Number.isNaN(Date.parse(val)),
     'Event date must be a valid date'
   ),
-  capacity: z.coerce.number().int('Capacity must be an integer').positive('Capacity must be greater than 0'),
+  capacity: z.coerce
+    .number()
+    .int('Capacity must be an integer')
+    .positive('Capacity must be greater than 0')
+    .max(10000, 'Capacity must be 10000 or fewer'),
   category: z.enum(EVENT_CATEGORIES, {
     errorMap: () => ({ message: `Category must be one of: ${EVENT_CATEGORIES.join(', ')}` }),
   }),
@@ -30,6 +34,7 @@ export const eventQuerySchema = z.object({
   q: z
     .string()
     .trim()
+    .max(100, 'Search query must be 100 characters or fewer')
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
 });
