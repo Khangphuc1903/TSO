@@ -56,12 +56,14 @@ export function App() {
     try {
       if (editingEvent) {
         const updated = await updateEvent(editingEvent.id, payload);
-        setEvents((prev) => prev.map((ev) => (ev.id === updated.id ? updated : ev)));
+        if (detailEvent?.id === updated.id) {
+          setDetailEvent(updated);
+        }
         setEditingEvent(null);
       } else {
-        const created = await createEvent(payload);
-        setEvents((prev) => [created, ...prev]);
+        await createEvent(payload);
       }
+      await loadEvents({ category: categoryFilter, q: searchQuery });
     } finally {
       setSubmitting(false);
     }
