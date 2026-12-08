@@ -299,6 +299,7 @@ export default function MonthlyBookingsCalendar({
                   // Màu sắc theo trạng thái
                   const isConfirmed = b.status === "Confirmed";
                   const isCompleted = b.status === "Completed";
+                  const isExcused = b.status === "Excused";
                   const isPending = b.status === "Pending" || b.status === "AwaitingTutor";
                   const isPaid = b.paymentStatus === "Success";
 
@@ -314,6 +315,8 @@ export default function MonthlyBookingsCalendar({
                           ? "bg-emerald-50/90 border-emerald-200 text-emerald-950 hover:border-emerald-300"
                           : isCompleted
                           ? "bg-sky-50/90 border-sky-200 text-sky-950 hover:border-sky-300"
+                          : isExcused
+                          ? "bg-violet-50/90 border-violet-200 text-violet-950 hover:border-violet-300"
                           : isPending
                           ? "bg-amber-50/90 border-amber-200 text-amber-950 hover:border-amber-300"
                           : "bg-slate-50 border-slate-200 text-slate-800"
@@ -325,6 +328,8 @@ export default function MonthlyBookingsCalendar({
                             ? "bg-emerald-500"
                             : isCompleted
                             ? "bg-sky-500"
+                            : isExcused
+                            ? "bg-violet-500"
                             : isPending
                             ? "bg-amber-500"
                             : "bg-slate-400"
@@ -341,12 +346,14 @@ export default function MonthlyBookingsCalendar({
                               ? "bg-emerald-200/80 text-emerald-900"
                               : isCompleted
                               ? "bg-sky-200/80 text-sky-900"
+                              : isExcused
+                              ? "bg-violet-200/80 text-violet-900"
                               : isPending
                               ? "bg-amber-200/80 text-amber-900"
                               : "bg-slate-200 text-slate-700"
                           }`}
                         >
-                          {isConfirmed ? "Đã duyệt" : isCompleted ? "Xong" : "Chờ"}
+                          {isConfirmed ? "Đã duyệt" : isCompleted ? "Xong" : isExcused ? "Nghỉ" : "Chờ"}
                         </span>
                       </div>
 

@@ -1,9 +1,0 @@
-node_modules/
-dist/
-.env
-*.db
-*.db-journal
-*.tsbuildinfo
-.vite/
-test-results/
-playwright-report/
