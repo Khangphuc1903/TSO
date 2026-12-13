@@ -120,19 +120,59 @@ public class BookingService
         if (lessonStartVn < nowVn.AddHours(13))
             return (false, StatusCodes.Status400BadRequest, "Không thể đặt lịch trong vòng 13 giờ trước khi buổi học bắt đầu.", null);
 
-        var tutorOverlap = await _db.Bookings.AnyAsync(b =>
-            b.TutorId == dto.TutorId &&
-            b.ScheduledDate == scheduledDate &&
-            b.Status != "Cancelled" &&
-            b.Status != "Rejected" &&
-            b.StartTime < endTime &&
-            b.EndTime > startTime, cancellationToken);
+        var learningType = (dto.LearningType ?? "Private").Trim();
+        if (!learningType.Equals("Group", StringComparison.OrdinalIgnoreCase) &&
+            !learningType.Equals("Private", StringComparison.OrdinalIgnoreCase))
+            learningType = "Private";
 
-        if (tutorOverlap)
-            return (false, StatusCodes.Status409Conflict,
-                isCustomRequest
-                    ? "Đã trùng lịch với buổi học/yêu cầu khác của gia sư trong khung giờ này. Vui lòng chọn thời gian khác."
-                    : "Khung giờ ngày này đã có người đặt.", null);
+        await using var capacityTx = dto.IsRecurringPackage
+            ? null
+            : await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        if (capacityTx != null)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {dto.TutorId}",
+                cancellationToken);
+        }
+
+        var sessionBookings = await _db.Bookings
+            .AsNoTracking()
+            .Where(b =>
+                b.TutorId == dto.TutorId &&
+                b.ScheduledDate == scheduledDate &&
+                b.Status != "Cancelled" &&
+                b.Status != "Rejected" &&
+                b.Status != "Excused" &&
+                b.StartTime < endTime &&
+                b.EndTime > startTime)
+            .Select(b => new { b.StudentId, b.TeachingMode })
+            .ToListAsync(cancellationToken);
+
+        if (learningType.Equals("Private", StringComparison.OrdinalIgnoreCase))
+        {
+            if (sessionBookings.Count > 0)
+                return (false, StatusCodes.Status409Conflict,
+                    "Khung giờ này đã được học viên khác đăng ký theo hình thức 1-1 hoặc lớp học.", null);
+        }
+        else
+        {
+            var privateSession = sessionBookings.Any(b =>
+                b.TeachingMode != null &&
+                b.TeachingMode.Contains("PRIVATE", StringComparison.OrdinalIgnoreCase));
+            if (privateSession)
+                return (false, StatusCodes.Status409Conflict, "Khung giờ này đã được đăng ký học kèm 1-1.", null);
+
+            var groupStudents = sessionBookings
+                .Where(b => b.TeachingMode != null &&
+                    b.TeachingMode.Contains("GROUP", StringComparison.OrdinalIgnoreCase))
+                .Select(b => b.StudentId)
+                .Distinct()
+                .Count();
+            if (groupStudents >= 5)
+                return (false, StatusCodes.Status409Conflict, "Lớp học này đã đủ 5 học viên.", null);
+            if (sessionBookings.Any(b => b.StudentId == studentId))
+                return (false, StatusCodes.Status409Conflict, "Bạn đã đăng ký khung giờ này.", null);
+        }
 
         var studentOverlap = await _db.Bookings.AnyAsync(b =>
             b.StudentId == studentId &&
@@ -149,6 +189,9 @@ public class BookingService
         var mode = string.IsNullOrWhiteSpace(dto.TeachingMode)
             ? tutorProfile.TeachingMode
             : dto.TeachingMode.Trim();
+        mode = learningType.Equals("Group", StringComparison.OrdinalIgnoreCase)
+            ? (mode.Equals("Offline", StringComparison.OrdinalIgnoreCase) ? "Offline-GROUP" : "Online-GROUP")
+            : (mode.Equals("Offline", StringComparison.OrdinalIgnoreCase) ? "Offline-PRIVATE" : "Online-PRIVATE");
 
         var hours = (endTime.ToTimeSpan() - startTime.ToTimeSpan()).TotalHours;
         if (hours <= 0) hours = 1;
@@ -213,16 +256,39 @@ public class BookingService
                         continue;
                     }
 
-                    var tutorConflict = await _db.Bookings.AnyAsync(b =>
+                    var dateSessionBookings = await _db.Bookings
+                        .AsNoTracking()
+                        .Where(b =>
                         b.TutorId == dto.TutorId &&
                         b.ScheduledDate == date &&
                         customActiveStatuses.Contains(b.Status) &&
                         b.StartTime < endTime &&
-                        b.EndTime > startTime, cancellationToken);
+                        b.EndTime > startTime)
+                        .Select(b => new { b.StudentId, b.TeachingMode })
+                        .ToListAsync(cancellationToken);
+                    var tutorConflict = learningType.Equals("Private", StringComparison.OrdinalIgnoreCase)
+                        ? dateSessionBookings.Count > 0
+                        : dateSessionBookings.Any(b =>
+                            b.TeachingMode != null &&
+                            b.TeachingMode.Contains("PRIVATE", StringComparison.OrdinalIgnoreCase));
                     if (tutorConflict)
                     {
                         conflictDates.Add($"{date:dd/MM/yyyy} (xung đột lịch gia sư)");
                         continue;
+                    }
+                    if (learningType.Equals("Group", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var groupStudents = dateSessionBookings
+                            .Where(b => b.TeachingMode != null &&
+                                b.TeachingMode.Contains("GROUP", StringComparison.OrdinalIgnoreCase))
+                            .Select(b => b.StudentId)
+                            .Distinct()
+                            .Count();
+                        if (groupStudents >= 5)
+                        {
+                            conflictDates.Add($"{date:dd/MM/yyyy} (lớp đã đủ 5 học viên)");
+                            continue;
+                        }
                     }
 
                     var studentConflict = await _db.Bookings.AnyAsync(b =>
@@ -441,6 +507,8 @@ public class BookingService
             slot.IsBooked = true;
 
         await _db.SaveChangesAsync(cancellationToken);
+        if (capacityTx != null)
+            await capacityTx.CommitAsync(cancellationToken);
 
         if (isCustomRequest)
         {
