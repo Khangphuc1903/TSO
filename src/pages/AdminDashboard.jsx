@@ -23,6 +23,10 @@ import {
   ShieldAlert,
   FileText,
   Paperclip,
+  GraduationCap,
+  BookOpen,
+  ArrowRight,
+  CircleCheck,
 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getUser, isLoggedIn } from "../auth";
@@ -321,20 +325,13 @@ export default function AdminDashboard() {
 
   const cards = useMemo(() => {
     if (!metrics) return [];
-    const thisMonth = (metrics.monthlyGrowth || []).at(-1);
     return [
-      ["Người dùng", metrics.totalUsers],
-      ["Gia sư", metrics.totalTutors],
-      ["Học viên", metrics.totalStudents],
-      ["Gia sư mới tháng này", thisMonth?.tutors ?? 0],
-      ["Học viên mới tháng này", thisMonth?.students ?? 0],
-      ["Đã khóa", metrics.bannedUsers],
-      ["CCCD chờ", metrics.pendingIdentity],
-      ["AI thấp tin cậy", metrics.lowConfidenceFaces],
-      ["Báo cáo chờ", metrics.pendingReports],
-      ["Booking", metrics.bookings],
-      ["Thanh toán OK", metrics.paidPayments],
-      ["Bài test đạt", metrics.testsPassed],
+      { label: "Tài khoản trên nền tảng", value: metrics.totalUsers, icon: Users, detail: "Tổng các vai trò" },
+      { label: "Gia sư", value: metrics.totalTutors, icon: GraduationCap, detail: "Tài khoản gia sư" },
+      { label: "Học viên", value: metrics.totalStudents, icon: Users, detail: "Tài khoản học viên" },
+      { label: "Lịch học đã tạo", value: metrics.bookings, icon: ClipboardList, detail: "Tất cả trạng thái" },
+      { label: "Thanh toán thành công", value: metrics.paidPayments, icon: Landmark, detail: "Giao dịch thành công" },
+      { label: "Bài test gia sư đạt", value: metrics.testsPassed, icon: Check, detail: "Lượt thi đạt" },
     ];
   }, [metrics]);
 
@@ -344,8 +341,8 @@ export default function AdminDashboard() {
         <div className="flex items-center gap-2 mb-6">
           <Shield className="text-brand-600" />
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Admin Dashboard</h1>
-            <p className="text-sm text-slate-500">Chỉ số hệ thống, duyệt CCCD, khóa tài khoản, báo cáo, câu hỏi, phí/chính sách.</p>
+            <h1 className="text-2xl font-bold text-slate-900">Bảng điều khiển quản trị</h1>
+            <p className="text-sm text-slate-500">Tổng quan hoạt động và các công cụ vận hành Tutor Study Group.</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2 mb-6">
@@ -369,18 +366,141 @@ export default function AdminDashboard() {
         {info && <div className="mb-4 text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2">{info}</div>}
 
         {tab === "overview" && (
-          <div className="space-y-6">
-            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              {cards.map(([k, v]) => (
-                <div key={k} className="bg-white rounded-2xl border border-slate-100 p-4">
-                  <p className="text-xs text-slate-500">{k}</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">{v}</p>
+          <div className="space-y-8">
+            <section className="overflow-hidden rounded-3xl bg-hero text-white shadow-card">
+              <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.5fr_1fr] lg:items-center">
+                <div>
+                  <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-teal-100">
+                    <Shield size={14} /> Tổng quan vận hành nền tảng
+                  </span>
+                  <h2 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">Tutor Study Group</h2>
+                  <p className="mt-3 max-w-2xl text-sm leading-6 text-white/75 sm:text-base">
+                    Kết nối học viên và phụ huynh với gia sư đã xác thực; hỗ trợ học 1-kèm-1, nhóm học có mentor, chẩn đoán bài tập và cứu viện SOS.
+                    Nền tảng hướng đến trải nghiệm học tập an toàn, minh bạch với thanh toán ký quỹ.
+                  </p>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setTab("users")}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-brand-800 transition hover:bg-teal-50"
+                    >
+                      Quản lý tài khoản <ArrowRight size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab("identity")}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/25 px-4 text-sm font-semibold text-white transition hover:bg-white/10"
+                    >
+                      Xác thực gia sư
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
+                <div className="rounded-2xl border border-white/15 bg-slate-950/20 p-5">
+                  <div className="flex items-start gap-3">
+                    {!metrics ? (
+                      <Loader2 className="mt-0.5 shrink-0 animate-spin text-white/70" size={20} />
+                    ) : metrics.pendingIdentity + metrics.pendingReports === 0 ? (
+                      <CircleCheck className="mt-0.5 shrink-0 text-emerald-300" size={20} />
+                    ) : (
+                      <ShieldAlert className="mt-0.5 shrink-0 text-amber-300" size={20} />
+                    )}
+                    <div>
+                      <p className="font-semibold">
+                        {!metrics
+                          ? "Đang tải trạng thái"
+                          : metrics.pendingIdentity + metrics.pendingReports > 0
+                            ? "Có việc cần theo dõi"
+                            : "Không có hồ sơ hoặc báo cáo đang chờ"}
+                      </p>
+                      <p className="mt-1 text-sm leading-5 text-white/70">
+                        Tổng hợp từ số hồ sơ xác thực và báo cáo đang chờ xử lý.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-5 grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setTab("identity")}
+                      className="rounded-xl border border-white/10 bg-white/5 p-3 text-left transition hover:bg-white/10"
+                    >
+                      <span className="block text-2xl font-bold">{metrics?.pendingIdentity ?? "—"}</span>
+                      <span className="mt-1 block text-xs text-white/70">Hồ sơ CCCD chờ duyệt</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab("reports")}
+                      className="rounded-xl border border-white/10 bg-white/5 p-3 text-left transition hover:bg-white/10"
+                    >
+                      <span className="block text-2xl font-bold">{metrics?.pendingReports ?? "—"}</span>
+                      <span className="mt-1 block text-xs text-white/70">Báo cáo chờ xử lý</span>
+                    </button>
+                  </div>
+                  <p className="mt-3 text-[11px] text-white/50">Chỉ số được tải từ dữ liệu quản trị; không phải kiểm tra trạng thái máy chủ.</p>
+                </div>
+              </div>
+            </section>
+
+            <section aria-labelledby="admin-metrics-heading">
+              <div className="mb-3">
+                <h2 id="admin-metrics-heading" className="text-lg font-bold text-slate-900">Quy mô và kết quả hiện tại</h2>
+                <p className="mt-1 text-sm text-slate-500">Các chỉ số tổng hợp đang có trong hệ thống.</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {cards.map(({ label, value, icon: Icon, detail }) => (
+                  <div key={label} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-card">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-medium text-slate-600">{label}</p>
+                        <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">{value}</p>
+                        <p className="mt-1 text-xs text-slate-400">{detail}</p>
+                      </div>
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+                        <Icon size={19} />
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section aria-labelledby="admin-functions-heading">
+              <div className="mb-3">
+                <h2 id="admin-functions-heading" className="text-lg font-bold text-slate-900">Chức năng quản trị chính</h2>
+                <p className="mt-1 text-sm text-slate-500">Chọn một khu vực để tiếp tục công việc vận hành.</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {[
+                  { id: "identity", title: "Xác thực gia sư", description: "Rà soát hồ sơ CCCD và kết quả đối chiếu AI.", icon: Shield, action: "Mở hồ sơ" },
+                  { id: "users", title: "Tài khoản", description: "Tra cứu, theo dõi và quản lý trạng thái người dùng.", icon: Users, action: "Quản lý tài khoản" },
+                  { id: "reports", title: "Báo cáo vi phạm", description: "Tiếp nhận và xử lý báo cáo an toàn trên nền tảng.", icon: Flag, action: "Xem báo cáo" },
+                  { id: "reviews", title: "Đánh giá", description: "Theo dõi phản hồi và nội dung đánh giá gia sư.", icon: Star, action: "Quản lý đánh giá" },
+                  { id: "questions", title: "Ngân hàng câu hỏi", description: "Quản lý câu hỏi phục vụ bài kiểm tra gia sư.", icon: BookOpen, action: "Mở ngân hàng" },
+                  { id: "revenue", title: "Doanh số", description: "Theo dõi doanh số và các chỉ số thanh toán.", icon: BarChart3, action: "Xem doanh số" },
+                  { id: "payouts", title: "Chi trả và hoàn tiền", description: "Đối soát khoản chi cho gia sư và yêu cầu hoàn tiền.", icon: Landmark, action: "Mở chi trả" },
+                ].map(({ id, title, description, icon: Icon, action }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTab(id)}
+                    className="group flex items-start gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-brand-200 hover:shadow-card focus-ring"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+                      <Icon size={19} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold text-slate-900">{title}</span>
+                      <span className="mt-1 block text-sm leading-5 text-slate-500">{description}</span>
+                      <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
+                        {action} <ArrowRight size={14} />
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
 
             <div className="bg-white rounded-2xl border border-slate-100 p-5">
-              <h2 className="font-semibold text-slate-900">Tăng trưởng theo tháng (12 tháng gần nhất)</h2>
+              <h2 className="font-semibold text-slate-900">Đăng ký và lịch học trong 12 tháng gần nhất</h2>
               <p className="text-xs text-slate-500 mt-1">Số tài khoản mới đăng ký theo vai trò và số booking tạo trong tháng.</p>
               {(() => {
                 const rows = metrics?.monthlyGrowth || [];
