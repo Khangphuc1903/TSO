@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { GraduationCap, Eye, EyeOff, ShieldCheck, Sparkles, BadgeCheck, Users } from "lucide-react";
-import axiosClient from "../api/axiosClient";
+import axiosClient, { API_ORIGIN } from "../api/axiosClient";
 import { redirectAfterAuth } from "../auth";
 import GoogleSignInButton from "../components/GoogleSignInButton";
 import Button from "../components/ui/Button";
@@ -35,7 +35,8 @@ export default function Login() {
       );
     } catch (err) {
       if (!err.response) {
-        setError("Không thể kết nối đến máy chủ Backend (Port 5008). Vui lòng thử lại sau.");
+        const target = API_ORIGIN || window.location.origin;
+        setError(`Không thể kết nối đến máy chủ Backend (${target}). Vui lòng thử lại sau.`);
       } else {
         setError(err.response?.data?.message || "Email hoặc mật khẩu không chính xác.");
       }

@@ -1,10 +1,18 @@
 import axios from "axios";
 import { getRefreshToken, getToken, saveSession } from "../auth";
 
-// Local dev keeps localhost. A production build sets VITE_API_URL empty so the
-// site calls /api on the same Azure host.
+// Local dev defaults to localhost:5008; production builds default to the Azure API
+// unless overridden by VITE_API_URL (set empty string "" only for same-origin hosting).
+const DEFAULT_PROD_API_ORIGIN =
+  "https://tutorplatform-api-gsgycdggg3ashufh.japaneast-01.azurewebsites.net";
 const fromEnv = import.meta.env.VITE_API_URL;
-export const API_ORIGIN = fromEnv === undefined ? "http://localhost:5008" : fromEnv;
+export const API_ORIGIN = (
+  fromEnv !== undefined
+    ? fromEnv
+    : import.meta.env.DEV
+      ? "http://localhost:5008"
+      : DEFAULT_PROD_API_ORIGIN
+).replace(/\/+$/, "");
 
 const axiosClient = axios.create({
   baseURL: `${API_ORIGIN}/api`,

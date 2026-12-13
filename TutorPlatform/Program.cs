@@ -16,19 +16,44 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
 builder.Services.AddDbContext<TutorPlatformDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+var allowedOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+{
+    "https://tso-sand.vercel.app"
+};
+foreach (var item in builder.Configuration.GetSection("Cors:AllowedOrigins").GetChildren())
+{
+    if (!string.IsNullOrWhiteSpace(item.Value))
+        allowedOrigins.Add(item.Value.Trim().TrimEnd('/'));
+}
+var rawCorsOrigins = builder.Configuration["Cors:AllowedOrigins"];
+if (!string.IsNullOrWhiteSpace(rawCorsOrigins))
+{
+    foreach (var item in rawCorsOrigins.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+        allowedOrigins.Add(item.TrimEnd('/'));
+    }
+}
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReactApp", policy =>
     {
-        policy.SetIsOriginAllowed(origin => !string.IsNullOrEmpty(origin) && (new Uri(origin).Host is "localhost" or "127.0.0.1"))
+        policy.SetIsOriginAllowed(origin =>
+        {
+            if (string.IsNullOrWhiteSpace(origin) || !Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+                return false;
 
+            if (uri.Host is "localhost" or "127.0.0.1")
+                return true;
 
+            var normalized = $"{uri.Scheme}://{uri.Authority}";
+            if (allowedOrigins.Contains(normalized))
+                return true;
 
-
-
-
-
-
+            // Allow preview deployments scoped to the TutorPlatform Vercel team.
+            return uri.Scheme == Uri.UriSchemeHttps
+                && uri.Host.EndsWith("-tutor-platform5.vercel.app", StringComparison.OrdinalIgnoreCase);
+        })
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
