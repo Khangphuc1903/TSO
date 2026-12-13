@@ -82,123 +82,157 @@ function addMonthsKeepDay(date, months) {
   return new Date(date.getFullYear(), date.getMonth() + months, 1);
 }
 
-function BookingAvailabilityCalendar({ slots = [], busySlots = [], rangeStart = "", rangeEnd = "", selectedDate = "", onSelectDate }) {
-  const [viewDate, setViewDate] = useState(() => {
-    const today = new Date();
-    return new Date(today.getFullYear(), today.getMonth(), 1);
+function BookingAvailabilityCalendar({
+  slots = [],
+  busySlots = [],
+  rangeStart = "",
+  rangeEnd = "",
+  selectedDate = "",
+  onSelectDate,
+  selectable = true,
+}) {
+  const [weekStart, setWeekStart] = useState(() => {
+    const base = rangeStart ? new Date(`${rangeStart}T12:00:00`) : new Date();
+    if (Number.isNaN(base.getTime())) return new Date();
+    const mondayOffset = (base.getDay() + 6) % 7;
+    base.setDate(base.getDate() - mondayOffset);
+    base.setHours(12, 0, 0, 0);
+    return base;
   });
 
-  const effectiveRangeStart = rangeStart || formatDateKey(new Date());
-  const effectiveRangeEnd = rangeEnd || "";
-  const year = viewDate.getFullYear();
-  const month = viewDate.getMonth();
   const todayKey = formatDateKey(new Date());
-  const weekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+  const weekdays = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
+
+  useEffect(() => {
+    if (!selectedDate) return;
+    const d = new Date(`${selectedDate}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return;
+    const offset = (d.getDay() + 6) % 7;
+    d.setDate(d.getDate() - offset);
+    d.setHours(12, 0, 0, 0);
+    setWeekStart(d);
+  }, [selectedDate]);
+
+  useEffect(() => {
+    if (!rangeStart) return;
+    const d = new Date(`${rangeStart}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return;
+    const offset = (d.getDay() + 6) % 7;
+    d.setDate(d.getDate() - offset);
+    d.setHours(12, 0, 0, 0);
+    setWeekStart(d);
+  }, [rangeStart]);
 
   const slotsByDate = useMemo(() => {
     const map = {};
     for (const slot of slots) {
       if (slot.specificDate) {
         const dateKey = String(slot.specificDate).slice(0, 10);
-        if (dateKey < todayKey) continue;
-        if (rangeStart && dateKey < rangeStart) continue;
-        if (rangeEnd && dateKey > rangeEnd) continue;
-        if (slot.isBooked) continue;
-        if (!map[dateKey]) map[dateKey] = [];
-        map[dateKey].push(slot);
+        if (dateKey >= todayKey && (!rangeStart || dateKey >= rangeStart) && (!rangeEnd || dateKey <= rangeEnd) && !slot.isBooked) {
+          const conflict = busySlots.some((busy) =>
+            busy.scheduledDate === dateKey && busy.startTime < slot.endTime && busy.endTime > slot.startTime
+          );
+          if (!conflict) {
+            if (!map[dateKey]) map[dateKey] = [];
+            map[dateKey].push(slot);
+          }
+        }
       } else if (slot.isRecurring && slot.dayOfWeek != null) {
-        const start = rangeStart ? new Date(`${rangeStart}T12:00:00`) : new Date();
-        const end = rangeEnd ? new Date(`${rangeEnd}T12:00:00`) : addMonthsKeepDay(start, 1);
-        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-          const key = formatDateKey(d);
-          if (key < todayKey) continue;
+        const recurringEnd = rangeEnd || formatDateKey(addMonthsKeepDay(new Date(), 12));
+        const recurringStart = rangeStart || todayKey;
+        let d = new Date(`${recurringStart}T12:00:00`);
+        const end = new Date(`${recurringEnd}T12:00:00`);
+        for (; d <= end; d.setDate(d.getDate() + 1)) {
+          const dateKey = formatDateKey(d);
+          if (dateKey < todayKey) continue;
           const isoDay = d.getDay() === 0 ? 7 : d.getDay();
           if (isoDay !== Number(slot.dayOfWeek)) continue;
-          const booked = Array.isArray(slot.bookedDates) && slot.bookedDates.includes(key);
-          if (booked) continue;
-          if (!map[key]) map[key] = [];
-          map[key].push(slot);
+          if ((slot.bookedDates || []).includes(dateKey)) continue;
+          const conflict = busySlots.some((busy) =>
+            busy.scheduledDate === dateKey && busy.startTime < slot.endTime && busy.endTime > slot.startTime
+          );
+          if (!conflict) {
+            if (!map[dateKey]) map[dateKey] = [];
+            map[dateKey].push(slot);
+          }
         }
       }
-    }
-    for (const [key, list] of Object.entries(map)) {
-      map[key] = list.filter((slot) =>
-        !busySlots.some((busy) =>
-          busy.scheduledDate === key &&
-          busy.startTime < slot.endTime &&
-          busy.endTime > slot.startTime
-        )
-      );
-      if (map[key].length === 0) delete map[key];
     }
     return map;
   }, [slots, busySlots, rangeStart, rangeEnd, todayKey]);
 
-  useEffect(() => {
-    if (selectedDate) {
-      const d = new Date(`${selectedDate}T12:00:00`);
-      if (!Number.isNaN(d.getTime())) setViewDate(new Date(d.getFullYear(), d.getMonth(), 1));
-    }
-  }, [selectedDate]);
-
   const cells = useMemo(() => {
-    const first = new Date(year, month, 1);
-    const firstIndex = (first.getDay() + 6) % 7;
-    const days = new Date(year, month + 1, 0).getDate();
-    const output = [];
-    for (let i = 0; i < firstIndex; i++) {
-      const d = new Date(year, month, 1 - (firstIndex - i));
-      output.push({ date: d, key: formatDateKey(d), current: false });
-    }
-    for (let d = 1; d <= days; d++) {
-      const date = new Date(year, month, d);
-      output.push({ date, key: formatDateKey(date), current: true });
-    }
-    let d = 1;
-    while (output.length % 7 !== 0) {
-      const date = new Date(year, month + 1, d++);
-      output.push({ date, key: formatDateKey(date), current: false });
-    }
-    return output;
-  }, [year, month]);
+    return weekdays.map((label, index) => {
+      const date = new Date(weekStart);
+      date.setDate(weekStart.getDate() + index);
+      const dateKey = formatDateKey(date);
+      return { label, date, dateKey };
+    });
+  }, [weekStart]);
 
+  const weekEnd = cells[cells.length - 1]?.dateKey || "";
   const minKey = rangeStart || todayKey;
-  const maxKey = effectiveRangeEnd;
+  const maxKey = rangeEnd || "";
+
+  const changeWeek = (delta) => {
+    setWeekStart((current) => {
+      const next = new Date(current);
+      next.setDate(current.getDate() + delta * 7);
+      const nextEnd = new Date(next);
+      nextEnd.setDate(nextEnd.getDate() + 6);
+      if (rangeStart && formatDateKey(nextEnd) < rangeStart) return current;
+      if (rangeEnd && formatDateKey(next) > rangeEnd) return current;
+      return next;
+    });
+  };
 
   return (
     <div className="rounded-xl border border-slate-200 overflow-hidden">
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 bg-slate-50/70">
-        <button type="button" onClick={() => setViewDate(addMonthsKeepDay(viewDate, -1))} className="p-1.5 rounded-lg hover:bg-white text-slate-600" aria-label="Tháng trước">
+        <button type="button" onClick={() => changeWeek(-1)} className="p-1.5 rounded-lg hover:bg-white text-slate-600" aria-label="Tuần trước">
           <ChevronLeft size={17} />
         </button>
-        <span className="text-sm font-bold text-slate-800">Tháng {month + 1}/{year}</span>
-        <button type="button" onClick={() => setViewDate(addMonthsKeepDay(viewDate, 1))} className="p-1.5 rounded-lg hover:bg-white text-slate-600" aria-label="Tháng sau">
+        <span className="text-xs sm:text-sm font-bold text-slate-800">
+          {cells[0]?.date.toLocaleDateString("vi-VN")} - {cells[6]?.date.toLocaleDateString("vi-VN")}
+        </span>
+        <button type="button" onClick={() => changeWeek(1)} className="p-1.5 rounded-lg hover:bg-white text-slate-600" aria-label="Tuần sau">
           <ChevronRight size={17} />
         </button>
       </div>
-      <div className="grid grid-cols-7 bg-slate-50 border-b border-slate-100">
-        {weekdays.map((day) => <div key={day} className="py-1.5 text-center text-[10px] font-bold text-slate-500">{day}</div>)}
-      </div>
       <div className="grid grid-cols-7">
         {cells.map((cell) => {
-          const hasSlots = Boolean(slotsByDate[cell.key]?.length);
-          const inPast = cell.key < todayKey;
-          const inRange = cell.key >= minKey && (!maxKey || cell.key <= maxKey);
-          const selectable = hasSlots && inRange && !inPast;
-          const selected = selectedDate === cell.key;
+          const daySlots = slotsByDate[cell.dateKey] || [];
+          const isToday = cell.dateKey === todayKey;
+          const isSelected = selectedDate === cell.dateKey;
+          const inRange = cell.dateKey >= minKey && (!maxKey || cell.dateKey <= maxKey);
+          const available = daySlots.length > 0 && inRange;
+          const canSelect = selectable && available;
           return (
             <button
-              key={cell.key}
+              key={cell.dateKey}
               type="button"
-              disabled={!selectable}
-              onClick={() => selectable && onSelectDate(cell.key)}
-              className={`relative h-11 sm:h-12 border-r border-b border-slate-100 text-xs transition ${
-                !cell.current ? "text-slate-300" : selectable ? "text-slate-800 hover:bg-brand-50" : "text-slate-400"
-              } ${selected ? "bg-brand-600 text-white hover:bg-brand-600 ring-2 ring-inset ring-brand-300" : ""} ${hasSlots && !selected ? "font-bold bg-emerald-50 text-emerald-800" : ""} disabled:cursor-not-allowed`}
-              title={selectable ? "Có lịch trống" : "Không có lịch trống"}
+              disabled={!canSelect}
+              onClick={() => canSelect && onSelectDate?.(cell.dateKey)}
+              className={`min-h-[92px] border-r border-b border-slate-100 px-1 py-2 text-[10px] sm:text-xs transition ${
+                canSelect ? "hover:bg-brand-50 cursor-pointer" : "cursor-not-allowed bg-slate-50/60"
+              } ${isToday ? "ring-1 ring-inset ring-brand-300" : ""} ${
+                isSelected ? "bg-brand-600 text-white ring-2 ring-inset ring-brand-300" : available ? "bg-emerald-50/50 text-slate-800" : "text-slate-400"
+              }`}
             >
-              {cell.date.getDate()}
-              {hasSlots && !selected && <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+              <span className="block font-bold">{cell.label}</span>
+              <span className="block mt-0.5">{cell.date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}</span>
+              {daySlots.length > 0 ? (
+                <span className="mt-1.5 block space-y-0.5">
+                  {daySlots.slice(0, 2).map((slot) => (
+                    <span key={slot.slotId} className={`block rounded px-0.5 ${isSelected ? "bg-white/15" : "text-emerald-700"}`}>
+                      {slot.startTime}-{slot.endTime}
+                    </span>
+                  ))}
+                  {daySlots.length > 2 && <span className="block">+{daySlots.length - 2}</span>}
+                </span>
+              ) : (
+                <span className="mt-2 block text-[9px]">Không có</span>
+              )}
             </button>
           );
         })}
@@ -467,6 +501,12 @@ export default function TutorProfile() {
     if (scheduledDate < todayStr) {
       return { valid: false, message: "Không thể chọn ngày trong quá khứ.", overlap: null, matchesPreset: false };
     }
+    if (customFrom && scheduledDate < customFrom) {
+      return { valid: false, message: "Ngày học phải nằm trong khoảng Từ ngày - Đến ngày.", overlap: null, matchesPreset: false };
+    }
+    if (customTo && scheduledDate > customTo) {
+      return { valid: false, message: "Ngày học phải nằm trong khoảng Từ ngày - Đến ngày.", overlap: null, matchesPreset: false };
+    }
     if (!customStart || !customEnd || customEnd <= customStart) {
       return { valid: false, message: "Giờ kết thúc phải sau giờ bắt đầu.", overlap: null, matchesPreset: false };
     }
@@ -504,7 +544,7 @@ export default function TutorProfile() {
       return s.isRecurring && Number(s.dayOfWeek) === isoDay;
     });
     return { valid: !overlap, message: "", overlap: overlap || null, matchesPreset };
-  }, [bookingMode, scheduledDate, customStart, customEnd, tutor]);
+  }, [bookingMode, scheduledDate, customStart, customEnd, customFrom, customTo, tutor]);
 
   const customRangeOptions = useMemo(() => {
     if (!tutor || !customFrom || !customTo || customTo < customFrom) return [];
@@ -544,6 +584,45 @@ export default function TutorProfile() {
     }
     return map;
   }, [customRangeOptions]);
+
+  const customRecurringPreview = useMemo(() => {
+    if (bookingMode !== "custom" || !scheduledDate || !customFrom || !customTo || !customStart || !customEnd || customEnd <= customStart) {
+      return { available: [], conflicts: [] };
+    }
+    const start = new Date(`${scheduledDate}T12:00:00`);
+    const end = new Date(`${customTo}T12:00:00`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+      return { available: [], conflicts: [] };
+    }
+    const isoDay = start.getDay() === 0 ? 7 : start.getDay();
+    const busyList = Array.isArray(tutor?.busySlots) ? tutor.busySlots : [];
+    const availableSlots = customRangeSlotsByDate;
+    const available = [];
+    const conflicts = [];
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 7)) {
+      const dateKey = formatDateKey(d);
+      if ((d.getDay() === 0 ? 7 : d.getDay()) !== isoDay) continue;
+      if (dateKey < localTodayStr()) continue;
+      if (isWithinMinAdvanceHours(dateKey, customStart, 13)) {
+        conflicts.push({ dateKey, reason: "Không đủ 13 giờ trước buổi học" });
+        continue;
+      }
+      const hasExactSlot = (availableSlots[dateKey] || []).some((slot) =>
+        slot.startTime === customStart && slot.endTime === customEnd
+      );
+      const conflict = busyList.find((busy) =>
+        busy.scheduledDate === dateKey && busy.startTime < customEnd && busy.endTime > customStart
+      );
+      if (conflict) {
+        conflicts.push({ dateKey, reason: `${conflict.startTime}-${conflict.endTime}` });
+      } else if (!hasExactSlot) {
+        conflicts.push({ dateKey, reason: "Khung giờ không còn khả dụng" });
+      } else {
+        available.push(dateKey);
+      }
+    }
+    return { available, conflicts };
+  }, [bookingMode, scheduledDate, customFrom, customTo, customStart, customEnd, tutor, customRangeSlotsByDate]);
 
   const recurringOverview = useMemo(() => {
     if (!isRecurringPackage) return [];
@@ -619,6 +698,8 @@ export default function TutorProfile() {
           endTime: customEnd,
           price: bookingPrice === "" ? undefined : Number(bookingPrice),
           paymentType,
+          isRecurringPackage: true,
+          recurringEndDate: customTo,
         });
         await refreshCart();
         setCustomBookingNotice({
@@ -1302,6 +1383,23 @@ export default function TutorProfile() {
                                 </div>
                               ) : (
                                 <p className="text-xs text-slate-500">Chọn một ngày có lịch trống trong khoảng đã chọn.</p>
+                              )}
+                            </div>
+                          )}
+                          {scheduledDate && customStart && customEnd && (
+                            <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px]">
+                              <p className="font-semibold text-slate-800">Các buổi học dự kiến hàng tuần</p>
+                              {customRecurringPreview.available.length > 0 ? (
+                                <p className="mt-1 text-emerald-700">
+                                  {customRecurringPreview.available.map((dateKey) => dateKey.split("-").reverse().join("/")).join(", ")}
+                                </p>
+                              ) : (
+                                <p className="mt-1 text-slate-500">Chưa có buổi khả dụng trong khoảng đã chọn.</p>
+                              )}
+                              {customRecurringPreview.conflicts.length > 0 && (
+                                <p className="mt-1.5 text-red-700">
+                                  Xung đột: {customRecurringPreview.conflicts.map((item) => `${item.dateKey.split("-").reverse().join("/")} (${item.reason})`).join("; ")}
+                                </p>
                               )}
                             </div>
                           )}
