@@ -199,6 +199,63 @@ public class GoogleCalendarMeetService
         }
     }
 
+    public async Task<(bool Ok, string? ErrorMessage)> UpdateBookingEventAsync(
+        int bookingId, string googleEventId, CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+            return (false, "Chưa cấu hình Google Calendar.");
+
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<TutorPlatformDbContext>();
+            var booking = await db.Bookings.FirstOrDefaultAsync(b => b.BookingId == bookingId, ct);
+            if (booking == null)
+                return (false, "Không tìm thấy buổi học.");
+
+            var (accessToken, tokenError) = await GetAccessTokenAsync(ct);
+            if (string.IsNullOrWhiteSpace(accessToken))
+                return (false, tokenError ?? "Không lấy được Access Token từ Google.");
+
+            var calendarId = Uri.EscapeDataString(_config["GoogleCalendar:CalendarId"]?.Trim() is { Length: > 0 } cid ? cid : "primary");
+            var eventUrl = $"https://www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{Uri.EscapeDataString(googleEventId)}?sendUpdates=all";
+            var eventBody = new
+            {
+                start = new
+                {
+                    dateTime = booking.ScheduledDate.ToDateTime(booking.StartTime).ToString("yyyy-MM-ddTHH:mm:ss"),
+                    timeZone = "Asia/Ho_Chi_Minh"
+                },
+                end = new
+                {
+                    dateTime = booking.ScheduledDate.ToDateTime(booking.EndTime).ToString("yyyy-MM-ddTHH:mm:ss"),
+                    timeZone = "Asia/Ho_Chi_Minh"
+                }
+            };
+            using var request = new HttpRequestMessage(HttpMethod.Patch, eventUrl)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(eventBody), Encoding.UTF8, "application/json")
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await _httpFactory.CreateClient().SendAsync(request, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning(
+                    "Google Calendar event update failed ({Status}) for booking #{BookingId}: {Body}",
+                    response.StatusCode, bookingId, body);
+                return (false, $"Google Calendar API lỗi {(int)response.StatusCode}.");
+            }
+
+            return (true, null);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Không cập nhật được sự kiện Google Calendar cho booking #{BookingId}", bookingId);
+            return (false, "Không thể cập nhật lịch trên Google Calendar.");
+        }
+    }
+
     private async Task<string?> TryCreateOpenMeetSpaceAsync(HttpClient client, CancellationToken ct)
     {
         try

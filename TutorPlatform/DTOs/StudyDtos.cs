@@ -293,6 +293,17 @@ public class BookingListItemDto
     public string? AbsenceRequestReason { get; set; }
     public int? AbsenceRequestId { get; set; }
     public int? AbsenceRequesterId { get; set; }
+    public string? ScheduleChangeStatus { get; set; }
+    public string? ScheduleChangeReason { get; set; }
+    public int? ScheduleChangeRequestId { get; set; }
+    public int? ScheduleChangeRequesterId { get; set; }
+    public string? ScheduleChangeRequesterName { get; set; }
+    public string? ScheduleChangeOldDate { get; set; }
+    public string? ScheduleChangeOldStartTime { get; set; }
+    public string? ScheduleChangeOldEndTime { get; set; }
+    public string? ScheduleChangeNewDate { get; set; }
+    public string? ScheduleChangeNewStartTime { get; set; }
+    public string? ScheduleChangeNewEndTime { get; set; }
 }
 
 public class UserProfileDto

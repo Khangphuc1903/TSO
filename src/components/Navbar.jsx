@@ -152,7 +152,13 @@ export default function Navbar() {
     const hub = createAppHub();
 
     const pingSos = () => window.dispatchEvent(new Event("sos-updated"));
-    hub.on("ReceiveNotification", loadBadges);
+    const onNotification = (notification) => {
+      loadBadges();
+      if (notification?.type?.startsWith("BookingReschedule")) {
+        window.dispatchEvent(new Event("bookings-updated"));
+      }
+    };
+    hub.on("ReceiveNotification", onNotification);
     hub.on("ReceiveMessage", loadBadges);
     hub.on("ReceiveGroupMessage", loadBadges);
     hub.on("SosRequestCreated", pingSos);
@@ -165,7 +171,7 @@ export default function Navbar() {
       cancelled = true;
       window.removeEventListener("inbox-updated", onInbox);
       clearInterval(timer);
-      hub.off("ReceiveNotification", loadBadges);
+      hub.off("ReceiveNotification", onNotification);
       hub.off("ReceiveMessage", loadBadges);
       hub.off("ReceiveGroupMessage", loadBadges);
       hub.off("SosRequestCreated", pingSos);

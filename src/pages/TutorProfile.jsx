@@ -16,6 +16,9 @@ import {
   CheckCircle2,
   ShieldCheck,
   Flag,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
 } from "lucide-react";
 import ReportModal from "../components/ReportModal";
 import StarRating from "../components/StarRating";
@@ -66,6 +69,142 @@ function isWithinMinAdvanceHours(dateStr, startTimeStr, minHours = 13) {
   const start = new Date(`${dateStr}T${startTimeStr}:00`);
   if (Number.isNaN(start.getTime())) return false;
   return start.getTime() - Date.now() < minHours * 60 * 60 * 1000;
+}
+
+function formatDateKey(date) {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function addMonthsKeepDay(date, months) {
+  return new Date(date.getFullYear(), date.getMonth() + months, 1);
+}
+
+function BookingAvailabilityCalendar({ slots = [], busySlots = [], rangeStart = "", rangeEnd = "", selectedDate = "", onSelectDate }) {
+  const [viewDate, setViewDate] = useState(() => {
+    const today = new Date();
+    return new Date(today.getFullYear(), today.getMonth(), 1);
+  });
+
+  const effectiveRangeStart = rangeStart || formatDateKey(new Date());
+  const effectiveRangeEnd = rangeEnd || "";
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const todayKey = formatDateKey(new Date());
+  const weekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+
+  const slotsByDate = useMemo(() => {
+    const map = {};
+    for (const slot of slots) {
+      if (slot.specificDate) {
+        const dateKey = String(slot.specificDate).slice(0, 10);
+        if (dateKey < todayKey) continue;
+        if (rangeStart && dateKey < rangeStart) continue;
+        if (rangeEnd && dateKey > rangeEnd) continue;
+        if (slot.isBooked) continue;
+        if (!map[dateKey]) map[dateKey] = [];
+        map[dateKey].push(slot);
+      } else if (slot.isRecurring && slot.dayOfWeek != null) {
+        const start = rangeStart ? new Date(`${rangeStart}T12:00:00`) : new Date();
+        const end = rangeEnd ? new Date(`${rangeEnd}T12:00:00`) : addMonthsKeepDay(start, 1);
+        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+          const key = formatDateKey(d);
+          if (key < todayKey) continue;
+          const isoDay = d.getDay() === 0 ? 7 : d.getDay();
+          if (isoDay !== Number(slot.dayOfWeek)) continue;
+          const booked = Array.isArray(slot.bookedDates) && slot.bookedDates.includes(key);
+          if (booked) continue;
+          if (!map[key]) map[key] = [];
+          map[key].push(slot);
+        }
+      }
+    }
+    for (const [key, list] of Object.entries(map)) {
+      map[key] = list.filter((slot) =>
+        !busySlots.some((busy) =>
+          busy.scheduledDate === key &&
+          busy.startTime < slot.endTime &&
+          busy.endTime > slot.startTime
+        )
+      );
+      if (map[key].length === 0) delete map[key];
+    }
+    return map;
+  }, [slots, busySlots, rangeStart, rangeEnd, todayKey]);
+
+  useEffect(() => {
+    if (selectedDate) {
+      const d = new Date(`${selectedDate}T12:00:00`);
+      if (!Number.isNaN(d.getTime())) setViewDate(new Date(d.getFullYear(), d.getMonth(), 1));
+    }
+  }, [selectedDate]);
+
+  const cells = useMemo(() => {
+    const first = new Date(year, month, 1);
+    const firstIndex = (first.getDay() + 6) % 7;
+    const days = new Date(year, month + 1, 0).getDate();
+    const output = [];
+    for (let i = 0; i < firstIndex; i++) {
+      const d = new Date(year, month, 1 - (firstIndex - i));
+      output.push({ date: d, key: formatDateKey(d), current: false });
+    }
+    for (let d = 1; d <= days; d++) {
+      const date = new Date(year, month, d);
+      output.push({ date, key: formatDateKey(date), current: true });
+    }
+    let d = 1;
+    while (output.length % 7 !== 0) {
+      const date = new Date(year, month + 1, d++);
+      output.push({ date, key: formatDateKey(date), current: false });
+    }
+    return output;
+  }, [year, month]);
+
+  const minKey = rangeStart || todayKey;
+  const maxKey = effectiveRangeEnd;
+
+  return (
+    <div className="rounded-xl border border-slate-200 overflow-hidden">
+      <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 bg-slate-50/70">
+        <button type="button" onClick={() => setViewDate(addMonthsKeepDay(viewDate, -1))} className="p-1.5 rounded-lg hover:bg-white text-slate-600" aria-label="Tháng trước">
+          <ChevronLeft size={17} />
+        </button>
+        <span className="text-sm font-bold text-slate-800">Tháng {month + 1}/{year}</span>
+        <button type="button" onClick={() => setViewDate(addMonthsKeepDay(viewDate, 1))} className="p-1.5 rounded-lg hover:bg-white text-slate-600" aria-label="Tháng sau">
+          <ChevronRight size={17} />
+        </button>
+      </div>
+      <div className="grid grid-cols-7 bg-slate-50 border-b border-slate-100">
+        {weekdays.map((day) => <div key={day} className="py-1.5 text-center text-[10px] font-bold text-slate-500">{day}</div>)}
+      </div>
+      <div className="grid grid-cols-7">
+        {cells.map((cell) => {
+          const hasSlots = Boolean(slotsByDate[cell.key]?.length);
+          const inPast = cell.key < todayKey;
+          const inRange = cell.key >= minKey && (!maxKey || cell.key <= maxKey);
+          const selectable = hasSlots && inRange && !inPast;
+          const selected = selectedDate === cell.key;
+          return (
+            <button
+              key={cell.key}
+              type="button"
+              disabled={!selectable}
+              onClick={() => selectable && onSelectDate(cell.key)}
+              className={`relative h-11 sm:h-12 border-r border-b border-slate-100 text-xs transition ${
+                !cell.current ? "text-slate-300" : selectable ? "text-slate-800 hover:bg-brand-50" : "text-slate-400"
+              } ${selected ? "bg-brand-600 text-white hover:bg-brand-600 ring-2 ring-inset ring-brand-300" : ""} ${hasSlots && !selected ? "font-bold bg-emerald-50 text-emerald-800" : ""} disabled:cursor-not-allowed`}
+              title={selectable ? "Có lịch trống" : "Không có lịch trống"}
+            >
+              {cell.date.getDate()}
+              {hasSlots && !selected && <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function getUpcomingDatesForSlot(slot, count = 4) {
@@ -168,6 +307,10 @@ export default function TutorProfile() {
   const [isRecurringPackage, setIsRecurringPackage] = useState(false);
   const [recurringPattern, setRecurringPattern] = useState("246");
   const [recurringMonths, setRecurringMonths] = useState(1);
+  const [recurringStart, setRecurringStart] = useState("18:00");
+  const [recurringEnd, setRecurringEnd] = useState("20:00");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
   const [reportModal, setReportModal] = useState({ open: false, type: "Review", id: null, name: "", subInfo: "" });
 
   const loadAll = async () => {
@@ -248,10 +391,15 @@ export default function TutorProfile() {
       setBookingPrice(h > 0 ? String(Math.round(h * rate)) : "0");
       return;
     }
+    if (isRecurringPackage) {
+      const h = computeCustomHours(recurringStart, recurringEnd);
+      setBookingPrice(h > 0 ? String(Math.round(h * rate)) : "0");
+      return;
+    }
     if (!selectedSlot) return;
     const hours = slotHours(selectedSlot);
     setBookingPrice(String(Math.round(hours * rate)));
-  }, [selectedSlot, tutor, bookingMode, customStart, customEnd]);
+  }, [selectedSlot, tutor, bookingMode, customStart, customEnd, isRecurringPackage, recurringStart, recurringEnd]);
 
   const handleReview = async (e) => {
     e.preventDefault();
@@ -358,6 +506,65 @@ export default function TutorProfile() {
     return { valid: !overlap, message: "", overlap: overlap || null, matchesPreset };
   }, [bookingMode, scheduledDate, customStart, customEnd, tutor]);
 
+  const customRangeOptions = useMemo(() => {
+    if (!tutor || !customFrom || !customTo || customTo < customFrom) return [];
+    const todayKey = localTodayStr();
+    const busyList = Array.isArray(tutor.busySlots) ? tutor.busySlots : [];
+    const slots = Array.isArray(tutor.availableSlots) ? tutor.availableSlots : [];
+    const output = [];
+    for (const slot of slots) {
+      if (slot.specificDate) {
+        const dateKey = String(slot.specificDate).slice(0, 10);
+        if (dateKey >= todayKey && dateKey >= customFrom && dateKey <= customTo && !slot.isBooked) {
+          const conflict = busyList.some((b) => b.scheduledDate === dateKey && b.startTime < slot.endTime && b.endTime > slot.startTime);
+          if (!conflict) output.push({ dateKey, ...slot });
+        }
+      } else if (slot.isRecurring && slot.dayOfWeek != null) {
+        const start = new Date(`${customFrom}T12:00:00`);
+        const end = new Date(`${customTo}T12:00:00`);
+        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+          const dateKey = formatDateKey(d);
+          if (dateKey < todayKey) continue;
+          const isoDay = d.getDay() === 0 ? 7 : d.getDay();
+          if (isoDay !== Number(slot.dayOfWeek)) continue;
+          const booked = Array.isArray(slot.bookedDates) && slot.bookedDates.includes(dateKey);
+          const conflict = busyList.some((b) => b.scheduledDate === dateKey && b.startTime < slot.endTime && b.endTime > slot.startTime);
+          if (!booked && !conflict) output.push({ dateKey, ...slot });
+        }
+      }
+    }
+    return output;
+  }, [tutor, customFrom, customTo]);
+
+  const customRangeSlotsByDate = useMemo(() => {
+    const map = {};
+    for (const slot of customRangeOptions) {
+      if (!map[slot.dateKey]) map[slot.dateKey] = [];
+      map[slot.dateKey].push(slot);
+    }
+    return map;
+  }, [customRangeOptions]);
+
+  const recurringOverview = useMemo(() => {
+    if (!isRecurringPackage) return [];
+    const patternDays = recurringPattern === "246"
+      ? new Set([1, 3, 5])
+      : recurringPattern === "357"
+        ? new Set([2, 4, 6])
+        : new Set();
+    if (patternDays.size === 0) return [];
+    const start = scheduledDate ? new Date(`${scheduledDate}T12:00:00`) : new Date();
+    if (Number.isNaN(start.getTime())) return [];
+    const end = new Date(start);
+    end.setMonth(end.getMonth() + Number(recurringMonths));
+    const dates = [];
+    for (let d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
+      const isoDay = d.getDay() === 0 ? 7 : d.getDay();
+      if (patternDays.has(isoDay)) dates.push(formatDateKey(d));
+    }
+    return dates;
+  }, [isRecurringPackage, recurringPattern, recurringMonths, scheduledDate]);
+
   const handleSelectSlot = (slot) => {
     setBookingMode("preset");
     setCustomBookingNotice(null);
@@ -438,6 +645,25 @@ export default function TutorProfile() {
       setBookingError("Hãy chọn một khung giờ trống.");
       return;
     }
+    if (isRecurringPackage && (recurringEnd <= recurringStart)) {
+      setBookingError("Giờ kết thúc lịch định kỳ phải sau giờ bắt đầu.");
+      return;
+    }
+    if (isRecurringPackage) {
+      const patternDays = recurringPattern === "246" ? new Set([1, 3, 5]) : new Set([2, 4, 6]);
+      const slotDay = selectedSlot.dayOfWeek == null ? null : Number(selectedSlot.dayOfWeek);
+      if (slotDay == null || !patternDays.has(slotDay)) {
+        setBookingError("Khung giờ đã chọn không thuộc thứ trong lịch định kỳ. Vui lòng chọn khung giờ tương ứng.");
+        return;
+      }
+      const conflict = (tutor?.busySlots || []).some((b) =>
+        b.startTime < recurringEnd && b.endTime > recurringStart
+      );
+      if (conflict) {
+        setBookingError("Khung giờ định kỳ có xung đột với lịch của gia sư. Vui lòng đổi thứ hoặc giờ.");
+        return;
+      }
+    }
     setBookingLoading(true);
     try {
       const payload = {
@@ -449,6 +675,8 @@ export default function TutorProfile() {
         isRecurringPackage,
         recurringWeekPattern: isRecurringPackage ? recurringPattern : undefined,
         recurringMonths: isRecurringPackage ? recurringMonths : 1,
+        startTime: isRecurringPackage ? recurringStart : undefined,
+        endTime: isRecurringPackage ? recurringEnd : undefined,
       };
       if (selectedSlot.isRecurring && !selectedSlot.specificDate) {
         if (!scheduledDate) {
@@ -523,9 +751,11 @@ export default function TutorProfile() {
   const hours =
     bookingMode === "custom"
       ? computeCustomHours(customStart, customEnd)
-      : selectedSlot
-        ? slotHours(selectedSlot)
-        : 0;
+      : isRecurringPackage
+        ? computeCustomHours(recurringStart, recurringEnd)
+        : selectedSlot
+          ? slotHours(selectedSlot)
+          : 0;
   const hourlyRate = Number(tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? tutor?.hourlyRateMax ?? tutor?.price ?? 0);
   const sessionPrice = Math.round(hours * hourlyRate);
   const priceText = formatVnd(hourlyRate);
@@ -671,27 +901,53 @@ export default function TutorProfile() {
                   {slots.length === 0 ? (
                     <p className="text-sm text-slate-500">Gia sư chưa mở khung giờ trống.</p>
                   ) : (
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      {slots.map((slot) => {
-                        const active = selectedSlot?.slotId === slot.slotId;
-                        return (
-                          <button
-                            key={slot.slotId}
-                            type="button"
-                            onClick={() => handleSelectSlot(slot)}
-                            className={`text-left rounded-xl border px-4 py-3 transition-colors ${
-                              active
-                                ? "border-brand-600 bg-brand-50 shadow-sm"
-                                : "border-slate-100 hover:border-brand-200"
-                            }`}
-                          >
-                            <p className="text-sm font-medium text-slate-900">{formatDay(slot)}</p>
-                            <p className="text-xs text-slate-500 mt-1">
-                              {slot.startTime} – {slot.endTime}
-                            </p>
-                          </button>
-                        );
-                      })}
+                    <div className="grid md:grid-cols-[minmax(280px,1fr)_220px] gap-4">
+                      <BookingAvailabilityCalendar
+                        slots={slots}
+                        busySlots={tutor?.busySlots || []}
+                        selectedDate={scheduledDate}
+                        onSelectDate={(dateKey) => setScheduledDate(dateKey)}
+                      />
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-600">
+                          {scheduledDate ? `Khung giờ ngày ${scheduledDate.split("-").reverse().join("/")}` : "Chọn một ngày còn trống"}
+                        </p>
+                        {(() => {
+                          if (!scheduledDate) return <p className="text-xs text-slate-400">Ngày có lịch trống được đánh dấu xanh.</p>;
+                          const dateSlots = slots.filter((slot) => {
+                            if (slot.specificDate) return String(slot.specificDate).slice(0, 10) === scheduledDate;
+                            if (slot.isRecurring && slot.dayOfWeek != null) {
+                              const d = new Date(`${scheduledDate}T12:00:00`);
+                              const isoDay = d.getDay() === 0 ? 7 : d.getDay();
+                              return Number(slot.dayOfWeek) === isoDay && !(slot.bookedDates || []).includes(scheduledDate);
+                            }
+                            return false;
+                          }).filter((slot) => !(tutor?.busySlots || []).some((b) =>
+                            b.scheduledDate === scheduledDate && b.startTime < slot.endTime && b.endTime > slot.startTime
+                          ));
+                          if (dateSlots.length === 0) return <p className="text-xs text-slate-400">Không còn khung giờ khả dụng.</p>;
+                          return dateSlots.map((slot) => (
+                            <button
+                              key={slot.slotId}
+                              type="button"
+                              onClick={() => handleSelectSlot(slot)}
+                              className={`w-full text-left rounded-xl border px-3 py-2.5 transition ${
+                                selectedSlot?.slotId === slot.slotId
+                                  ? "border-brand-600 bg-brand-50 shadow-sm"
+                                  : "border-slate-200 hover:border-brand-300"
+                              }`}
+                            >
+                              <span className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
+                                <Clock size={14} className="text-brand-600" />
+                                {slot.startTime} – {slot.endTime}
+                              </span>
+                              <span className="block text-[11px] text-slate-500 mt-1">
+                                {slotHours(slot)} giờ • {formatVnd(Math.round(slotHours(slot) * (tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? 0)))}
+                              </span>
+                            </button>
+                          ));
+                        })()}
+                      </div>
                     </div>
                   )}
                 </section>
@@ -890,7 +1146,8 @@ export default function TutorProfile() {
                       </label>
 
                       {bookingMode === "preset" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <label className="block text-sm text-slate-600">
                             Lịch định kỳ
                             <select
@@ -925,33 +1182,54 @@ export default function TutorProfile() {
                               </select>
                             </label>
                           )}
+                          </div>
+                          {isRecurringPackage && (
+                            <div className="space-y-2 rounded-xl border border-brand-100 bg-brand-50/30 p-3">
+                              <div className="grid grid-cols-2 gap-2">
+                                <label className="block text-xs font-medium text-slate-700">
+                                  Giờ bắt đầu
+                                  <input type="time" value={recurringStart} onChange={(e) => setRecurringStart(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+                                </label>
+                                <label className="block text-xs font-medium text-slate-700">
+                                  Giờ kết thúc
+                                  <input type="time" value={recurringEnd} onChange={(e) => setRecurringEnd(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+                                </label>
+                              </div>
+                              {recurringEnd <= recurringStart ? (
+                                <p className="text-xs text-red-600">Giờ kết thúc phải sau giờ bắt đầu.</p>
+                              ) : (
+                                <div className="text-xs text-slate-700">
+                                  <p className="font-semibold text-slate-900 mb-1">
+                                    {recurringPattern === "246" ? "Thứ 2, 4, 6" : "Thứ 3, 5, 7"} • {recurringStart}–{recurringEnd}
+                                  </p>
+                                  <p>Thời hạn: {recurringMonths} tháng • Dự kiến {recurringOverview.length} buổi</p>
+                                  {recurringOverview.length > 0 && (
+                                    <p className="mt-1 text-[11px] text-slate-500">
+                                      Các buổi: {recurringOverview.slice(0, 8).map((d) => d.split("-").reverse().join("/")).join(", ")}
+                                      {recurringOverview.length > 8 ? "..." : ""}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
 
                       {bookingMode === "custom" ? (
                         <div className="space-y-3 rounded-xl border border-brand-100 bg-brand-50/30 p-3">
-                          <label className="block text-xs font-medium text-slate-700">
-                            Ngày muốn học
-                            <input
-                              type="date"
-                              min={localTodayStr()}
-                              value={scheduledDate}
-                              onChange={(e) => {
-                                setScheduledDate(e.target.value);
-                                setBookingError("");
-                                setCustomBookingNotice(null);
-                              }}
-                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-                            />
-                          </label>
                           <div className="grid grid-cols-2 gap-2.5">
                             <label className="block text-xs font-medium text-slate-700">
-                              Từ giờ
+                              Từ ngày
                               <input
-                                type="time"
-                                value={customStart}
+                                type="date"
+                                min={localTodayStr()}
+                                value={customFrom}
                                 onChange={(e) => {
-                                  setCustomStart(e.target.value);
+                                  const next = e.target.value;
+                                  setCustomFrom(next);
+                                  if (customTo && customTo < next) setCustomTo(next);
+                                  setScheduledDate("");
                                   setBookingError("");
                                   setCustomBookingNotice(null);
                                 }}
@@ -959,12 +1237,14 @@ export default function TutorProfile() {
                               />
                             </label>
                             <label className="block text-xs font-medium text-slate-700">
-                              Đến giờ
+                              Đến ngày
                               <input
-                                type="time"
-                                value={customEnd}
+                                type="date"
+                                min={customFrom || localTodayStr()}
+                                value={customTo}
                                 onChange={(e) => {
-                                  setCustomEnd(e.target.value);
+                                  setCustomTo(e.target.value);
+                                  setScheduledDate("");
                                   setBookingError("");
                                   setCustomBookingNotice(null);
                                 }}
@@ -972,21 +1252,63 @@ export default function TutorProfile() {
                               />
                             </label>
                           </div>
-                          {customTimeCheck.overlap && (
-                            <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start gap-2">
-                              <AlertCircle size={15} className="text-red-600 shrink-0 mt-0.5" />
-                              <span>
-                                <strong>Đã trùng lịch với gia sư</strong> ({customTimeCheck.overlap.startTime}–{customTimeCheck.overlap.endTime} ngày {scheduledDate}). Vui lòng chọn giờ khác.
-                              </span>
+                          {customFrom && customTo && (
+                            <div className="space-y-2">
+                              <BookingAvailabilityCalendar
+                                slots={tutor?.availableSlots || []}
+                                busySlots={tutor?.busySlots || []}
+                                rangeStart={customFrom}
+                                rangeEnd={customTo}
+                                selectedDate={scheduledDate}
+                                onSelectDate={(dateKey) => {
+                                  setScheduledDate(dateKey);
+                                  const first = (customRangeSlotsByDate[dateKey] || [])[0];
+                                  if (first) {
+                                    setCustomStart(first.startTime);
+                                    setCustomEnd(first.endTime);
+                                  }
+                                  setBookingError("");
+                                  setCustomBookingNotice(null);
+                                }}
+                              />
+                              {scheduledDate ? (
+                                <div className="space-y-1.5">
+                                  <p className="text-xs font-semibold text-slate-700">
+                                    Khung giờ ngày {scheduledDate.split("-").reverse().join("/")}
+                                  </p>
+                                  {(customRangeSlotsByDate[scheduledDate] || []).length === 0 ? (
+                                    <p className="text-xs text-slate-400">Không còn khung giờ khả dụng.</p>
+                                  ) : (
+                                    (customRangeSlotsByDate[scheduledDate] || []).map((slot) => (
+                                      <button
+                                        key={`${slot.slotId}-${scheduledDate}`}
+                                        type="button"
+                                        onClick={() => {
+                                          setCustomStart(slot.startTime);
+                                          setCustomEnd(slot.endTime);
+                                          setBookingError("");
+                                        }}
+                                        className={`w-full flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${
+                                          customStart === slot.startTime && customEnd === slot.endTime
+                                            ? "border-brand-600 bg-brand-50 text-brand-800 font-bold"
+                                            : "border-slate-200 bg-white text-slate-700 hover:border-brand-300"
+                                        }`}
+                                      >
+                                        <span>{slot.startTime} – {slot.endTime}</span>
+                                        <span>{slotHours(slot)} giờ</span>
+                                      </button>
+                                    ))
+                                  )}
+                                </div>
+                              ) : (
+                                <p className="text-xs text-slate-500">Chọn một ngày có lịch trống trong khoảng đã chọn.</p>
+                              )}
                             </div>
                           )}
-                          {!customTimeCheck.overlap && !customTimeCheck.valid && customTimeCheck.message && (
-                            <p className="text-xs text-amber-700 font-medium">{customTimeCheck.message}</p>
-                          )}
-                          {customTimeCheck.matchesPreset && !customTimeCheck.overlap && (
-                            <p className="text-[11px] text-brand-700 bg-white border border-brand-200 rounded-lg px-2.5 py-1.5">
-                              Gia sư đã mở sẵn khung giờ này! Bạn có thể chọn ở mục <strong>Theo lịch rảnh</strong> để được xác nhận tự động ngay.
-                            </p>
+                          {customTimeCheck.overlap && (
+                            <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800">
+                              <strong>Đã trùng lịch với gia sư</strong> ({customTimeCheck.overlap.startTime}–{customTimeCheck.overlap.endTime} ngày {scheduledDate}). Vui lòng chọn giờ khác.
+                            </div>
                           )}
                           <p className="text-[11px] text-slate-600 leading-relaxed">
                             Lịch theo yêu cầu cần đợi gia sư xác nhận. Sau khi gia sư đồng ý, bạn cần thanh toán trong vòng 12 giờ (không thể đặt trong vòng 13 giờ trước buổi học).
@@ -1085,6 +1407,8 @@ export default function TutorProfile() {
                           ? hours > 0
                             ? `Yêu cầu lịch: ${scheduledDate || "Chưa chọn ngày"} • ${customStart}–${customEnd} (${hours} giờ)`
                             : "Chọn ngày và khung giờ hợp lệ."
+                          : isRecurringPackage
+                            ? `Lịch định kỳ: ${recurringPattern === "246" ? "Thứ 2, 4, 6" : "Thứ 3, 5, 7"} • ${recurringStart}–${recurringEnd} (${hours} giờ) • ${recurringMonths} tháng`
                           : selectedSlot
                             ? `Đã chọn: ${formatDay(selectedSlot)} • ${selectedSlot.startTime}–${selectedSlot.endTime} (${hours} giờ)`
                             : "Chưa chọn khung giờ bên trái."}

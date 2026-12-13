@@ -16,6 +16,7 @@ import {
   Video,
   Wallet,
   X,
+  ArrowRightLeft,
 } from "lucide-react";
 import BookingLessonCard from "../components/BookingLessonCard";
 import CancelRefundModal from "../components/CancelRefundModal";
@@ -37,11 +38,17 @@ import {
   approveBookingAbsence,
   rejectBookingAbsence,
   cancelBookingAbsence,
+  requestBookingScheduleChange,
+  acceptBookingScheduleChange,
+  rejectBookingScheduleChange,
+  cancelBookingScheduleChange,
 } from "../api/study";
 import { useCart } from "../context/CartContext";
 import EmptyState from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
 import ConfirmModal from "../components/ui/ConfirmModal";
+import Modal from "../components/ui/Modal";
+import { Field, Input } from "../components/ui/Field";
 import {
   ATTENDANCE_OPTIONS,
   PERFORMANCE_OPTIONS,
@@ -65,6 +72,12 @@ function localTodayStr() {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+function formatScheduleDate(date) {
+  if (!date) return "—";
+  const parsed = new Date(`${date}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleDateString("vi-VN");
+}
+
 export default function MyBookings() {
   const navigate = useNavigate();
   const { refreshCart } = useCart();
@@ -81,6 +94,17 @@ export default function MyBookings() {
   // Popup chi tiết ca dạy / buổi học
   const [popupBooking, setPopupBooking] = useState(null);
   const [popupOpen, setPopupOpen] = useState(false);
+  const [scheduleChangeBooking, setScheduleChangeBooking] = useState(null);
+  const [scheduleChangeForm, setScheduleChangeForm] = useState({
+    newDate: "",
+    newStartTime: "",
+    newEndTime: "",
+    reason: "",
+  });
+  const [scheduleChangeError, setScheduleChangeError] = useState("");
+  const [scheduleChangeBusy, setScheduleChangeBusy] = useState(false);
+  const [scheduleAction, setScheduleAction] = useState(null);
+  const [scheduleActionBusy, setScheduleActionBusy] = useState(false);
   // Confirm modal từ chối ca dạy (thay thế window.confirm trong popup)
   const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
   const [rejectBookingId, setRejectBookingId] = useState(null);
@@ -109,14 +133,34 @@ export default function MyBookings() {
 
   const load = () =>
     getMyBookings()
-      .then((rows) =>
-        setItems(
-          (Array.isArray(rows) ? rows : []).filter(
-            (b) => b.status !== "Cancelled" && b.status !== "Rejected"
-          )
-        )
-      )
+      .then((rows) => {
+        const nextItems = (Array.isArray(rows) ? rows : []).filter(
+          (b) => b.status !== "Cancelled" && b.status !== "Rejected"
+        );
+        setItems(nextItems);
+        setPopupBooking((current) =>
+          current ? nextItems.find((b) => b.bookingId === current.bookingId) || current : current
+        );
+      })
       .finally(() => setLoading(false));
+
+  useEffect(() => {
+    const refreshSchedule = () => {
+      getMyBookings()
+        .then((rows) => {
+          const nextItems = (Array.isArray(rows) ? rows : []).filter(
+            (b) => b.status !== "Cancelled" && b.status !== "Rejected"
+          );
+          setItems(nextItems);
+          setPopupBooking((current) =>
+            current ? nextItems.find((b) => b.bookingId === current.bookingId) || current : current
+          );
+        })
+        .catch(() => setError("Không thể cập nhật lịch học mới."));
+    };
+    window.addEventListener("bookings-updated", refreshSchedule);
+    return () => window.removeEventListener("bookings-updated", refreshSchedule);
+  }, []);
 
   useEffect(() => {
     if (!isLoggedIn()) navigate("/login");
@@ -190,6 +234,175 @@ export default function MyBookings() {
   const popupTeaching = popupBooking
     ? Number(popupBooking.tutorId) === Number(user?.userId)
     : false;
+
+  const openScheduleChange = (booking) => {
+    setScheduleChangeBooking(booking);
+    setScheduleChangeError("");
+    setScheduleChangeForm({
+      newDate: booking.scheduledDate || "",
+      newStartTime: booking.startTime || "",
+      newEndTime: booking.endTime || "",
+      reason: "",
+    });
+  };
+
+  const submitScheduleChange = async (e) => {
+    e.preventDefault();
+    if (!scheduleChangeBooking || scheduleChangeBusy) return;
+    setScheduleChangeBusy(true);
+    setScheduleChangeError("");
+    try {
+      const res = await requestBookingScheduleChange(scheduleChangeBooking.bookingId, scheduleChangeForm);
+      setInfo(res.message);
+      setScheduleChangeBooking(null);
+      await load();
+    } catch (err) {
+      setScheduleChangeError(err.response?.data?.message || "Không gửi được yêu cầu đổi lịch.");
+    } finally {
+      setScheduleChangeBusy(false);
+    }
+  };
+
+  const handleScheduleAction = async () => {
+    if (!scheduleAction || scheduleActionBusy) return;
+    setScheduleActionBusy(true);
+    setError("");
+    try {
+      let res;
+      if (scheduleAction.type === "accept") {
+        res = await acceptBookingScheduleChange(
+          scheduleAction.booking.bookingId,
+          scheduleAction.booking.scheduleChangeRequestId
+        );
+      } else if (scheduleAction.type === "reject") {
+        res = await rejectBookingScheduleChange(
+          scheduleAction.booking.bookingId,
+          scheduleAction.booking.scheduleChangeRequestId
+        );
+      } else {
+        res = await cancelBookingScheduleChange(
+          scheduleAction.booking.bookingId,
+          scheduleAction.booking.scheduleChangeRequestId
+        );
+      }
+      setInfo(res.message);
+      setScheduleAction(null);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || "Không xử lý được yêu cầu đổi lịch.");
+      await load().catch(() => {});
+    } finally {
+      setScheduleActionBusy(false);
+    }
+  };
+
+  const renderScheduleChange = (b, fullWidth) => {
+    const requestId = b.scheduleChangeRequestId;
+    const status = b.scheduleChangeStatus;
+    const isPending = status === "Pending";
+    const isRequester = Number(b.scheduleChangeRequesterId) === Number(user?.userId);
+    const startAt = b.scheduledDate && b.startTime
+      ? new Date(`${b.scheduledDate}T${b.startTime}:00`)
+      : null;
+    const isFuture = startAt && !Number.isNaN(startAt.getTime()) && startAt.getTime() > new Date().getTime();
+    const canRequest = b.status === "Confirmed" &&
+      !b.tutorCompleted &&
+      !b.studentCompleted &&
+      b.absenceRequestStatus !== "Pending" &&
+      isFuture &&
+      !isPending;
+    const statusStyle = {
+      Pending: "bg-amber-50 text-amber-700 border-amber-200",
+      Accepted: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      Rejected: "bg-rose-50 text-rose-700 border-rose-200",
+      Cancelled: "bg-slate-100 text-slate-600 border-slate-200",
+    }[status] || "bg-slate-100 text-slate-600 border-slate-200";
+    const statusLabel = {
+      Pending: "Chờ xác nhận",
+      Accepted: "Đã chấp nhận",
+      Rejected: "Đã từ chối",
+      Cancelled: "Đã hủy",
+    }[status] || status;
+
+    if (!requestId && !canRequest) return null;
+
+    return (
+      <div className={`w-full rounded-xl border border-sky-100 bg-sky-50/70 p-3 ${fullWidth ? "" : "basis-full"}`}>
+        {requestId ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold text-slate-800">Yêu cầu đổi lịch</p>
+              <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${statusStyle}`}>
+                {statusLabel}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Người đề xuất: {b.scheduleChangeRequesterName || (isRequester ? "Bạn" : "Gia sư/Học viên")}
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                  {status === "Accepted" ? "Lịch trước khi đổi" : "Lịch hiện tại"}
+                </p>
+                <p className="mt-1 text-xs font-semibold text-slate-700">
+                  {formatScheduleDate(b.scheduleChangeOldDate)} · {b.scheduleChangeOldStartTime}–{b.scheduleChangeOldEndTime}
+                </p>
+              </div>
+              <div className="rounded-lg border border-sky-200 bg-white p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-sky-700">Lịch đề xuất</p>
+                <p className="mt-1 text-xs font-semibold text-slate-700">
+                  {formatScheduleDate(b.scheduleChangeNewDate)} · {b.scheduleChangeNewStartTime}–{b.scheduleChangeNewEndTime}
+                </p>
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-slate-600">
+              Lý do: {b.scheduleChangeReason || "Không có"}
+            </p>
+            {isPending && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {isRequester ? (
+                  <button
+                    type="button"
+                    onClick={() => setScheduleAction({ type: "cancel", booking: b })}
+                    className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  >
+                    Hủy yêu cầu
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setScheduleAction({ type: "accept", booking: b })}
+                      className="h-9 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
+                    >
+                      Chấp nhận
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScheduleAction({ type: "reject", booking: b })}
+                      className="h-9 rounded-lg border border-rose-200 bg-white px-3 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                    >
+                      Từ chối
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        ) : null}
+        {canRequest && (
+          <button
+            type="button"
+            onClick={() => openScheduleChange(b)}
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 text-xs font-bold text-sky-700 transition hover:bg-sky-100 ${requestId ? "mt-3" : ""} ${fullWidth ? "w-full" : ""}`}
+          >
+            <ArrowRightLeft size={14} />
+            {requestId ? "Đề xuất thay đổi khác" : "Đổi lịch học"}
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const renderBookingActions = (b, closePopupOnAct = false) => {
     const teaching = Number(b.tutorId) === Number(user?.userId);
@@ -371,7 +584,7 @@ export default function MyBookings() {
           )
         )}
 
-        {!b.absenceRequestStatus && b.status !== "Completed" && b.status !== "Cancelled" && b.status !== "Rejected" && b.status !== "Excused" && (
+        {!b.absenceRequestStatus && b.scheduleChangeStatus !== "Pending" && b.status !== "Completed" && b.status !== "Cancelled" && b.status !== "Rejected" && b.status !== "Excused" && (
           <button
             type="button"
             onClick={async () => {
@@ -390,6 +603,8 @@ export default function MyBookings() {
             Xin nghỉ
           </button>
         )}
+
+        {renderScheduleChange(b, fullWidth)}
 
         {canCancel && (
           <button
@@ -1078,6 +1293,135 @@ export default function MyBookings() {
           cancelLabel="Hủy"
           onConfirm={handleConfirmRejectBooking}
           confirmVariant="destructive"
+        />
+
+        <Modal
+          open={Boolean(scheduleChangeBooking)}
+          onClose={() => {
+            if (!scheduleChangeBusy) setScheduleChangeBooking(null);
+          }}
+          title="Gửi yêu cầu đổi lịch"
+          description="Lịch hiện tại chỉ thay đổi sau khi bên còn lại chấp nhận."
+        >
+          {scheduleChangeBooking && (
+            <form id="schedule-change-form" className="space-y-4" onSubmit={submitScheduleChange}>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-xs font-semibold text-slate-500">Lịch hiện tại</p>
+                <p className="mt-1 text-sm font-bold text-slate-800">
+                  {formatScheduleDate(scheduleChangeBooking.scheduledDate)} · {scheduleChangeBooking.startTime}–{scheduleChangeBooking.endTime}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {scheduleChangeBooking.subjectName} · {isTutor ? scheduleChangeBooking.studentName : scheduleChangeBooking.tutorName}
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Ngày mới" required>
+                  {({ id }) => (
+                    <Input
+                      id={id}
+                      type="date"
+                      min={localTodayStr()}
+                      value={scheduleChangeForm.newDate}
+                      onChange={(e) => setScheduleChangeForm((current) => ({ ...current, newDate: e.target.value }))}
+                      required
+                    />
+                  )}
+                </Field>
+                <Field label="Giờ bắt đầu" required>
+                  {({ id }) => (
+                    <Input
+                      id={id}
+                      type="time"
+                      value={scheduleChangeForm.newStartTime}
+                      onChange={(e) => setScheduleChangeForm((current) => ({ ...current, newStartTime: e.target.value }))}
+                      required
+                    />
+                  )}
+                </Field>
+                <Field label="Giờ kết thúc" required>
+                  {({ id }) => (
+                    <Input
+                      id={id}
+                      type="time"
+                      min={scheduleChangeForm.newStartTime || undefined}
+                      value={scheduleChangeForm.newEndTime}
+                      onChange={(e) => setScheduleChangeForm((current) => ({ ...current, newEndTime: e.target.value }))}
+                      required
+                    />
+                  )}
+                </Field>
+              </div>
+              <p className="text-xs text-slate-500">Thời lượng buổi học phải giữ nguyên so với lịch hiện tại.</p>
+              <Field label="Lý do đổi lịch" hint="Không bắt buộc · Tối đa 300 ký tự">
+                {({ id }) => (
+                  <textarea
+                    id={id}
+                    rows={3}
+                    maxLength={300}
+                    value={scheduleChangeForm.reason}
+                    onChange={(e) => setScheduleChangeForm((current) => ({ ...current, reason: e.target.value }))}
+                    className="input resize-y"
+                    placeholder="Chia sẻ lý do để bên còn lại dễ cân nhắc"
+                  />
+                )}
+              </Field>
+              {scheduleChangeError && (
+                <p role="alert" className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600">
+                  {scheduleChangeError}
+                </p>
+              )}
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setScheduleChangeBooking(null)}
+                  disabled={scheduleChangeBusy}
+                  className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  form="schedule-change-form"
+                  disabled={scheduleChangeBusy}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-50"
+                >
+                  {scheduleChangeBusy && <Spinner size="sm" />}
+                  Gửi yêu cầu đổi lịch
+                </button>
+              </div>
+            </form>
+          )}
+        </Modal>
+
+        <ConfirmModal
+          isOpen={Boolean(scheduleAction)}
+          onClose={() => {
+            if (!scheduleActionBusy) setScheduleAction(null);
+          }}
+          title={
+            scheduleAction?.type === "accept"
+              ? "Xác nhận đổi lịch"
+              : scheduleAction?.type === "reject"
+                ? "Từ chối yêu cầu đổi lịch"
+                : "Hủy yêu cầu đổi lịch"
+          }
+          message={
+            scheduleAction?.type === "accept"
+              ? "Khi xác nhận, hệ thống sẽ kiểm tra lịch trống của cả hai bên và chỉ cập nhật nếu không có xung đột."
+              : scheduleAction?.type === "reject"
+                ? "Lịch học chính thức sẽ được giữ nguyên."
+                : "Yêu cầu đang chờ sẽ bị hủy và lịch học chính thức không thay đổi."
+          }
+          confirmLabel={
+            scheduleAction?.type === "accept"
+              ? "Chấp nhận đổi lịch"
+              : scheduleAction?.type === "reject"
+                ? "Từ chối"
+                : "Hủy yêu cầu"
+          }
+          cancelLabel="Quay lại"
+          onConfirm={handleScheduleAction}
+          confirmVariant={scheduleAction?.type === "accept" ? "default" : "destructive"}
         />
       </>
     )}
