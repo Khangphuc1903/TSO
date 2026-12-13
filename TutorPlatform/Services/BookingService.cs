@@ -94,6 +94,25 @@ public class BookingService
             scheduledDate = dto.ScheduledDate.Value;
         }
 
+        if (dto.IsRecurringPackage)
+        {
+            if (!string.IsNullOrWhiteSpace(dto.StartTime) || !string.IsNullOrWhiteSpace(dto.EndTime))
+            {
+                if (!TimeOnly.TryParse(dto.StartTime, out var recurringStart) ||
+                    !TimeOnly.TryParse(dto.EndTime, out var recurringEnd))
+                    return (false, StatusCodes.Status400BadRequest, "Vui lòng chọn giờ bắt đầu và kết thúc hợp lệ.", null);
+                if (recurringEnd <= recurringStart)
+                    return (false, StatusCodes.Status400BadRequest, "Giờ kết thúc phải sau giờ bắt đầu.", null);
+
+                var recurringDuration = recurringEnd.ToTimeSpan() - recurringStart.ToTimeSpan();
+                if (recurringDuration.TotalMinutes < 30 || recurringDuration.TotalMinutes > 480)
+                    return (false, StatusCodes.Status400BadRequest, "Thời lượng buổi học phải từ 30 phút đến 8 giờ.", null);
+
+                startTime = recurringStart;
+                endTime = recurringEnd;
+            }
+        }
+
         var nowVn = DateTime.UtcNow.AddHours(7);
         var lessonStartVn = scheduledDate.ToDateTime(startTime);
         if (lessonStartVn <= nowVn)
