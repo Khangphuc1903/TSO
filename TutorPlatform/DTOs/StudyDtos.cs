@@ -289,6 +289,10 @@ public class BookingListItemDto
     public string? LessonReportAt { get; set; }
     public string? LessonAttendanceStatus { get; set; }
     public string? LessonPerformanceLevel { get; set; }
+    public string? AbsenceRequestStatus { get; set; }
+    public string? AbsenceRequestReason { get; set; }
+    public int? AbsenceRequestId { get; set; }
+    public int? AbsenceRequesterId { get; set; }
 }
 
 public class UserProfileDto

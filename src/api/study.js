@@ -74,6 +74,26 @@ export async function rejectBooking(id) {
   return res.data;
 }
 
+export async function requestBookingAbsence(id, payload) {
+  const res = await axiosClient.post(`/bookings/${id}/absence-request`, payload);
+  return res.data;
+}
+
+export async function approveBookingAbsence(id, requestId) {
+  const res = await axiosClient.post(`/bookings/${id}/absence/${requestId}/approve`);
+  return res.data;
+}
+
+export async function rejectBookingAbsence(id, requestId) {
+  const res = await axiosClient.post(`/bookings/${id}/absence/${requestId}/reject`);
+  return res.data;
+}
+
+export async function cancelBookingAbsence(id, requestId) {
+  const res = await axiosClient.post(`/bookings/${id}/absence/${requestId}/cancel`);
+  return res.data;
+}
+
 export async function createTutorReview(tutorId, payload) {
   const res = await axiosClient.post(`/reviews/tutor/${tutorId}`, payload);
   return res.data;

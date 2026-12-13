@@ -33,6 +33,10 @@ import {
   rejectBooking,
   saveLessonReport,
   createTutorReview,
+  requestBookingAbsence,
+  approveBookingAbsence,
+  rejectBookingAbsence,
+  cancelBookingAbsence,
 } from "../api/study";
 import { useCart } from "../context/CartContext";
 import EmptyState from "../components/ui/EmptyState";
@@ -305,6 +309,85 @@ export default function MyBookings() {
               : teaching
               ? "Xác nhận đã dạy xong"
               : "Xác nhận đã học xong"}
+          </button>
+        )}
+
+        {b.status === "Excused" && (
+          <span className={`inline-flex items-center justify-center px-3 rounded-xl bg-violet-50 text-violet-700 border border-violet-200 text-xs font-semibold ${fullWidth ? "w-full h-10" : "h-9"}`}>
+            Đã duyệt nghỉ
+          </span>
+        )}
+
+        {b.absenceRequestStatus === "Pending" && (
+          Number(b.absenceRequesterId) === Number(user?.userId) ? (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const res = await cancelBookingAbsence(b.bookingId, b.absenceRequestId);
+                  setInfo(res.message);
+                  await load();
+                } catch (err) {
+                  setError(err.response?.data?.message || "Không hủy được yêu cầu xin nghỉ.");
+                }
+              }}
+              className={`inline-flex items-center justify-center px-3.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold transition-colors ${fullWidth ? "w-full h-10" : "h-9"}`}
+            >
+              Hủy yêu cầu nghỉ
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await approveBookingAbsence(b.bookingId, b.absenceRequestId);
+                    setInfo(res.message);
+                    await load();
+                  } catch (err) {
+                    setError(err.response?.data?.message || "Không duyệt được yêu cầu xin nghỉ.");
+                  }
+                }}
+                className={`inline-flex items-center justify-center px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors ${fullWidth ? "w-full h-10" : "h-9"}`}
+              >
+                Duyệt nghỉ
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await rejectBookingAbsence(b.bookingId, b.absenceRequestId);
+                    setInfo(res.message);
+                    await load();
+                  } catch (err) {
+                    setError(err.response?.data?.message || "Không từ chối được yêu cầu xin nghỉ.");
+                  }
+                }}
+                className={`inline-flex items-center justify-center px-3.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors ${fullWidth ? "w-full h-10" : "h-9"}`}
+              >
+                Từ chối nghỉ
+              </button>
+            </>
+          )
+        )}
+
+        {!b.absenceRequestStatus && b.status !== "Completed" && b.status !== "Cancelled" && b.status !== "Rejected" && b.status !== "Excused" && (
+          <button
+            type="button"
+            onClick={async () => {
+              const reason = window.prompt("Nhập lý do xin nghỉ:");
+              if (!reason?.trim()) return;
+              try {
+                const res = await requestBookingAbsence(b.bookingId, { reason: reason.trim() });
+                setInfo(res.message);
+                await load();
+              } catch (err) {
+                setError(err.response?.data?.message || "Không gửi được yêu cầu xin nghỉ.");
+              }
+            }}
+            className={`inline-flex items-center justify-center px-3.5 rounded-xl border border-violet-200 text-violet-700 hover:bg-violet-50 text-xs font-semibold transition-colors ${fullWidth ? "w-full h-10" : "h-9"}`}
+          >
+            Xin nghỉ
           </button>
         )}
 

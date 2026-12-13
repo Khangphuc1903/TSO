@@ -76,6 +76,58 @@ public class BookingsController : ControllerBase
             : StatusCode(result.StatusCode, new { message = result.Message });
     }
 
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/absence-request")]
+    public async Task<IActionResult> RequestAbsence(int id, [FromBody] AbsenceRequestDto dto, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.RequestAbsenceAsync(userId, id, dto, cancellationToken);
+        return result.Success
+            ? StatusCode(result.StatusCode, new { message = result.Message, requestId = result.Data })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/absence/{requestId:int}/approve")]
+    public async Task<IActionResult> ApproveAbsence(int id, int requestId, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.RespondAbsenceAsync(userId, id, requestId, true, cancellationToken);
+        return result.Success
+            ? Ok(new { message = result.Message })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/absence/{requestId:int}/reject")]
+    public async Task<IActionResult> RejectAbsence(int id, int requestId, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.RespondAbsenceAsync(userId, id, requestId, false, cancellationToken);
+        return result.Success
+            ? Ok(new { message = result.Message })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/absence/{requestId:int}/cancel")]
+    public async Task<IActionResult> CancelAbsence(int id, int requestId, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.CancelAbsenceAsync(userId, id, requestId, cancellationToken);
+        return result.Success
+            ? Ok(new { message = result.Message })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
     [Authorize(Roles = "Tutor")]
     [HttpPost("{id:int}/confirm")]
     public async Task<IActionResult> Confirm(int id, CancellationToken cancellationToken)

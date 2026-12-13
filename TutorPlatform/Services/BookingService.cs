@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 using TutorPlatform.Datas;
 using TutorPlatform.DTOs;
 using TutorPlatform.Model;
@@ -119,6 +120,7 @@ public class BookingService
             b.ScheduledDate == scheduledDate &&
             b.Status != "Cancelled" &&
             b.Status != "Rejected" &&
+            b.Status != "Excused" &&
             b.StartTime < endTime &&
             b.EndTime > startTime, cancellationToken);
 
@@ -155,6 +157,128 @@ public class BookingService
 
         var nowLocal = DateTime.Now;
         var paymentDeadline = initialStatus == "Pending" ? nowLocal.AddHours(12) : (DateTime?)null;
+
+        if (dto.IsRecurringPackage)
+        {
+            if (isCustomRequest)
+                return (false, StatusCodes.Status400BadRequest, "Lịch định kỳ chỉ áp dụng cho khung giờ có sẵn của gia sư.", null);
+            if (dto.RecurringMonths < 1 || dto.RecurringMonths > 12)
+                return (false, StatusCodes.Status400BadRequest, "Thời hạn gói học phải từ 1 đến 12 tháng.", null);
+
+            var pattern = (dto.RecurringWeekPattern ?? "").Trim();
+            if (pattern is not ("246" or "357"))
+                return (false, StatusCodes.Status400BadRequest, "Chỉ hỗ trợ lịch thứ 2-4-6 hoặc thứ 3-5-7.", null);
+
+            var patternDays = pattern == "246"
+                ? new HashSet<byte> { 1, 3, 5 }
+                : new HashSet<byte> { 2, 4, 6 };
+            if (!slot!.DayOfWeek.HasValue)
+                return (false, StatusCodes.Status400BadRequest, "Gói học định kỳ yêu cầu khung giờ lặp lại theo thứ.", null);
+
+            var selectedIsoDay = slot.DayOfWeek == 0 ? (byte)7 : slot.DayOfWeek.Value;
+            if (!patternDays.Contains(selectedIsoDay))
+                return (false, StatusCodes.Status400BadRequest, "Khung giờ đã chọn không thuộc lịch định kỳ đã chọn.", null);
+
+            var recurringDates = GenerateRecurringDates(scheduledDate, dto.RecurringMonths, patternDays);
+            if (recurringDates.Count == 0)
+                return (false, StatusCodes.Status400BadRequest, "Không có buổi học nào trong thời hạn gói đã chọn.", null);
+
+            await using var recurringTx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {dto.TutorId}",
+                cancellationToken);
+
+            var activeStatuses = new[] { "Pending", "AwaitingTutor", "Confirmed", "Completed", "Excused" };
+            foreach (var date in recurringDates)
+            {
+                var lessonStart = date.ToDateTime(startTime);
+                var recurNowVn = DateTime.UtcNow.AddHours(7);
+                if (lessonStart <= recurNowVn || lessonStart < recurNowVn.AddHours(13))
+                    return (false, StatusCodes.Status400BadRequest, $"Buổi ngày {date:dd/MM/yyyy} nằm trong quá khứ hoặc không đủ 13 giờ để đặt.", null);
+
+                var tutorConflict = await _db.Bookings.AnyAsync(b =>
+                    b.TutorId == dto.TutorId &&
+                    b.ScheduledDate == date &&
+                    activeStatuses.Contains(b.Status) &&
+                    b.StartTime < endTime &&
+                    b.EndTime > startTime, cancellationToken);
+                if (tutorConflict)
+                    return (false, StatusCodes.Status409Conflict, $"Gia sư đã có xung đột lịch tại buổi ngày {date:dd/MM/yyyy}.", null);
+
+                var studentConflict = await _db.Bookings.AnyAsync(b =>
+                    b.StudentId == studentId &&
+                    b.ScheduledDate == date &&
+                    b.Status != "Cancelled" &&
+                    b.Status != "Rejected" &&
+                    b.Status != "Excused" &&
+                    b.StartTime < endTime &&
+                    b.EndTime > startTime, cancellationToken);
+                if (studentConflict)
+                    return (false, StatusCodes.Status409Conflict, $"Bạn đã có lịch học trùng tại buổi ngày {date:dd/MM/yyyy}.", null);
+            }
+
+            var bookings = new List<Booking>();
+            foreach (var date in recurringDates)
+            {
+                var recurringBooking = new Booking
+                {
+                    StudentId = studentId,
+                    TutorId = dto.TutorId,
+                    SubjectId = dto.SubjectId,
+                    SlotId = slot.SlotId,
+                    ScheduledDate = date,
+                    StartTime = startTime,
+                    EndTime = endTime,
+                    TeachingMode = mode,
+                    Location = tutorProfile.Tutor?.City,
+                    Price = price,
+                    PaymentType = "Online",
+                    Status = initialStatus,
+                    ConfirmedAt = initialStatus == "Confirmed" ? nowLocal : null,
+                    PaymentDeadlineAt = paymentDeadline,
+                    CreatedAt = nowLocal
+                };
+                _db.Bookings.Add(recurringBooking);
+                bookings.Add(recurringBooking);
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await recurringTx.CommitAsync(cancellationToken);
+
+            var first = bookings[0];
+            await _notifications.NotifyAsync(
+                dto.TutorId,
+                "RecurringBookingRequest",
+                "Có gói lịch học định kỳ mới",
+                $"Học viên đã đặt gói {dto.RecurringMonths} tháng với {bookings.Count} buổi theo lịch {pattern}.",
+                "Booking",
+                first.BookingId,
+                cancellationToken);
+
+            return (true, StatusCodes.Status201Created,
+                $"Đặt lịch định kỳ thành công — đã tạo {bookings.Count} buổi trong {dto.RecurringMonths} tháng.",
+                new
+                {
+                    bookingIds = bookings.Select(b => b.BookingId).ToArray(),
+                    booking = new
+                    {
+                        first.BookingId,
+                        first.TutorId,
+                        first.SlotId,
+                        first.SubjectId,
+                        scheduledDate = first.ScheduledDate.ToString("yyyy-MM-dd"),
+                        startTime = first.StartTime.ToString("HH:mm"),
+                        endTime = first.EndTime.ToString("HH:mm"),
+                        first.TeachingMode,
+                        first.Price,
+                        first.Status,
+                        first.PaymentDeadlineAt
+                    },
+                    recurringCount = bookings.Count,
+                    recurringWeekPattern = pattern,
+                    recurringMonths = dto.RecurringMonths
+                });
+        }
 
         var booking = new Booking
         {
@@ -240,6 +364,7 @@ public class BookingService
             .Include(b => b.Subject)
             .Include(b => b.Payments)
             .Include(b => b.Review)
+            .Include(b => b.BookingReschedules)
             .AsQueryable();
 
         var asTutor = role.Equals("Tutor", StringComparison.OrdinalIgnoreCase)
@@ -284,6 +409,9 @@ public class BookingService
                 .OrderByDescending(p => p.PaidAt ?? p.CreatedAt)
                 .FirstOrDefault(p => p.Status is "Success" or "Refunded" or "PartiallyRefunded");
             var lastPayment = successOrRefunded ?? b.Payments.OrderByDescending(p => p.CreatedAt).FirstOrDefault();
+            var latestAbsence = b.BookingReschedules
+                .OrderByDescending(r => r.CreatedAt)
+                .FirstOrDefault(r => r.Reason != null);
             return new BookingListItemDto
             {
                 BookingId = b.BookingId,
@@ -318,9 +446,145 @@ public class BookingService
                 LessonHomework = b.LessonReport?.Homework,
                 LessonReportAt = (b.LessonReport?.UpdatedAt ?? b.LessonReport?.CreatedAt)?.ToString("yyyy-MM-dd HH:mm"),
                 LessonAttendanceStatus = b.LessonReport?.AttendanceStatus,
-                LessonPerformanceLevel = b.LessonReport?.PerformanceLevel
+                LessonPerformanceLevel = b.LessonReport?.PerformanceLevel,
+                AbsenceRequestStatus = latestAbsence?.Status,
+                AbsenceRequestReason = latestAbsence?.Reason,
+                AbsenceRequestId = latestAbsence?.RescheduleId,
+                AbsenceRequesterId = latestAbsence?.RequestedBy
             };
         }).ToList();
+    }
+
+    public async Task<(bool Success, int StatusCode, string Message, int? Data)> RequestAbsenceAsync(
+        int userId, int bookingId, AbsenceRequestDto dto, CancellationToken cancellationToken)
+    {
+        var booking = await _db.Bookings
+            .Include(b => b.BookingReschedules)
+            .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
+                (b.StudentId == userId || b.TutorId == userId), cancellationToken);
+        if (booking == null)
+            return (false, 404, "Không tìm thấy buổi học.", null);
+        if (booking.Status == "Completed" || (booking.TutorCompleted && booking.StudentCompleted))
+            return (false, 400, "Không thể xin nghỉ buổi học đã hoàn thành.", null);
+        if (booking.Status is "Cancelled" or "Rejected" or "Excused")
+            return (false, 400, "Buổi học không còn ở trạng thái có thể xin nghỉ.", null);
+        if (booking.BookingReschedules.Any(r => r.Status == "Pending"))
+            return (false, 409, "Buổi học này đã có yêu cầu xin nghỉ đang chờ xử lý.", null);
+
+        var reason = (dto.Reason ?? "").Trim();
+        if (reason.Length == 0)
+            return (false, 400, "Vui lòng nhập lý do xin nghỉ.", null);
+        if (reason.Length > 300)
+            return (false, 400, "Lý do xin nghỉ không được vượt quá 300 ký tự.", null);
+
+        var request = new BookingReschedule
+        {
+            BookingId = bookingId,
+            RequestedBy = userId,
+            OldDate = booking.ScheduledDate,
+            OldStartTime = booking.StartTime,
+            OldEndTime = booking.EndTime,
+            NewDate = booking.ScheduledDate,
+            NewStartTime = booking.StartTime,
+            NewEndTime = booking.EndTime,
+            Status = "Pending",
+            Reason = reason,
+            CreatedAt = DateTime.Now
+        };
+        _db.BookingReschedules.Add(request);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var recipientId = userId == booking.StudentId ? booking.TutorId : booking.StudentId;
+        var senderLabel = userId == booking.StudentId ? "Học viên" : "Gia sư";
+        await _notifications.NotifyAsync(
+            recipientId,
+            "AbsenceRequest",
+            "Có yêu cầu xin nghỉ buổi học",
+            $"{senderLabel} xin nghỉ buổi ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}-{booking.EndTime:HH\\:mm}). Lý do: {reason}",
+            "Booking",
+            bookingId,
+            cancellationToken);
+
+        return (true, 201, "Đã gửi yêu cầu xin nghỉ.", request.RescheduleId);
+    }
+
+    public async Task<(bool Success, int StatusCode, string Message)> RespondAbsenceAsync(
+        int userId, int bookingId, int requestId, bool approve, CancellationToken cancellationToken)
+    {
+        var booking = await _db.Bookings
+            .Include(b => b.BookingReschedules)
+            .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
+                (b.StudentId == userId || b.TutorId == userId), cancellationToken);
+        if (booking == null)
+            return (false, 404, "Không tìm thấy buổi học.");
+
+        var request = booking.BookingReschedules.FirstOrDefault(r => r.RescheduleId == requestId);
+        if (request == null)
+            return (false, 404, "Không tìm thấy yêu cầu xin nghỉ.");
+        if (request.Status != "Pending")
+            return (false, 400, "Yêu cầu xin nghỉ không còn ở trạng thái chờ xử lý.");
+        if (request.RequestedBy == userId)
+            return (false, 403, "Người gửi yêu cầu không thể tự duyệt yêu cầu của chính mình.");
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+        request.Status = approve ? "Approved" : "Rejected";
+        request.ReviewedBy = userId;
+        request.ReviewedAt = DateTime.Now;
+
+        if (approve)
+        {
+            if (booking.Status == "Completed")
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return (false, 400, "Không thể duyệt nghỉ buổi học đã hoàn thành.");
+            }
+            booking.Status = "Excused";
+            booking.CancelledBy = userId;
+            booking.CancelledAt = DateTime.Now;
+            booking.CancellationReason = $"Nghỉ được duyệt: {request.Reason}";
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+
+        await _notifications.NotifyAsync(
+            request.RequestedBy,
+            approve ? "AbsenceApproved" : "AbsenceRejected",
+            approve ? "Yêu cầu xin nghỉ đã được duyệt" : "Yêu cầu xin nghỉ bị từ chối",
+            approve
+                ? $"Yêu cầu xin nghỉ buổi ngày {booking.ScheduledDate:dd/MM/yyyy} đã được duyệt."
+                : $"Yêu cầu xin nghỉ buổi ngày {booking.ScheduledDate:dd/MM/yyyy} đã bị từ chối.",
+            "Booking",
+            bookingId,
+            cancellationToken);
+
+        return (true, 200, approve ? "Đã duyệt yêu cầu xin nghỉ." : "Đã từ chối yêu cầu xin nghỉ.");
+    }
+
+    public async Task<(bool Success, int StatusCode, string Message)> CancelAbsenceAsync(
+        int userId, int bookingId, int requestId, CancellationToken cancellationToken)
+    {
+        var booking = await _db.Bookings
+            .Include(b => b.BookingReschedules)
+            .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
+                (b.StudentId == userId || b.TutorId == userId), cancellationToken);
+        if (booking == null)
+            return (false, 404, "Không tìm thấy buổi học.");
+
+        var request = booking.BookingReschedules.FirstOrDefault(r => r.RescheduleId == requestId);
+        if (request == null)
+            return (false, 404, "Không tìm thấy yêu cầu xin nghỉ.");
+        if (request.RequestedBy != userId)
+            return (false, 403, "Chỉ người gửi yêu cầu mới được hủy.");
+        if (request.Status != "Pending")
+            return (false, 400, "Chỉ có thể hủy yêu cầu đang chờ xử lý.");
+
+        request.Status = "Cancelled";
+        request.ReviewedBy = userId;
+        request.ReviewedAt = DateTime.Now;
+        await _db.SaveChangesAsync(cancellationToken);
+        return (true, 200, "Đã hủy yêu cầu xin nghỉ.");
     }
 
     public async Task<(bool Success, int StatusCode, string Message)> RejectAsync(int tutorId, int bookingId, CancellationToken cancellationToken)
@@ -823,6 +1087,19 @@ public class BookingService
         }
 
         return expired.Count;
+    }
+
+    private static List<DateOnly> GenerateRecurringDates(DateOnly startDate, int months, HashSet<byte> patternDays)
+    {
+        var endDate = startDate.AddMonths(months);
+        var dates = new List<DateOnly>();
+        for (var date = startDate; date < endDate; date = date.AddDays(1))
+        {
+            var isoDay = date.DayOfWeek == DayOfWeek.Sunday ? (byte)7 : (byte)date.DayOfWeek;
+            if (patternDays.Contains(isoDay))
+                dates.Add(date);
+        }
+        return dates;
     }
 
     private static bool MatchesDay(byte slotDay, DateOnly date)
