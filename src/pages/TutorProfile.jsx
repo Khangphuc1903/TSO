@@ -165,6 +165,9 @@ export default function TutorProfile() {
   const [addedToCartModal, setAddedToCartModal] = useState(false);
   const [lastAddedBooking, setLastAddedBooking] = useState(null);
   const [paymentType, setPaymentType] = useState("Online");
+  const [isRecurringPackage, setIsRecurringPackage] = useState(false);
+  const [recurringPattern, setRecurringPattern] = useState("246");
+  const [recurringMonths, setRecurringMonths] = useState(1);
   const [reportModal, setReportModal] = useState({ open: false, type: "Review", id: null, name: "", subInfo: "" });
 
   const loadAll = async () => {
@@ -443,6 +446,9 @@ export default function TutorProfile() {
         subjectId: Number(bookingSubjectId),
         price: bookingPrice === "" ? undefined : Number(bookingPrice),
         paymentType,
+        isRecurringPackage,
+        recurringWeekPattern: isRecurringPackage ? recurringPattern : undefined,
+        recurringMonths: isRecurringPackage ? recurringMonths : 1,
       };
       if (selectedSlot.isRecurring && !selectedSlot.specificDate) {
         if (!scheduledDate) {
@@ -882,6 +888,45 @@ export default function TutorProfile() {
                           ))}
                         </select>
                       </label>
+
+                      {bookingMode === "preset" && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <label className="block text-sm text-slate-600">
+                            Lịch định kỳ
+                            <select
+                              value={isRecurringPackage ? recurringPattern : "single"}
+                              onChange={(e) => {
+                                if (e.target.value === "single") {
+                                  setIsRecurringPackage(false);
+                                } else {
+                                  setIsRecurringPackage(true);
+                                  setRecurringPattern(e.target.value);
+                                }
+                                setBookingError("");
+                              }}
+                              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
+                            >
+                              <option value="single">Một buổi</option>
+                              <option value="246">Thứ 2 - 4 - 6</option>
+                              <option value="357">Thứ 3 - 5 - 7</option>
+                            </select>
+                          </label>
+                          {isRecurringPackage && (
+                            <label className="block text-sm text-slate-600">
+                              Thời hạn
+                              <select
+                                value={recurringMonths}
+                                onChange={(e) => setRecurringMonths(Number(e.target.value))}
+                                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
+                              >
+                                {Array.from({ length: 12 }, (_, i) => i + 1).map((months) => (
+                                  <option key={months} value={months}>{months === 1 ? "1 tháng" : `${months} tháng`}</option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                      )}
 
                       {bookingMode === "custom" ? (
                         <div className="space-y-3 rounded-xl border border-brand-100 bg-brand-50/30 p-3">

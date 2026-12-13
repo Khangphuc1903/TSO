@@ -82,6 +82,14 @@ public class CreateBookingDto
     public string? TeachingMode { get; set; }
     public decimal? Price { get; set; }
     public string? PaymentType { get; set; }
+    public bool IsRecurringPackage { get; set; }
+    public string? RecurringWeekPattern { get; set; }
+    public int RecurringMonths { get; set; } = 1;
+}
+
+public class AbsenceRequestDto
+{
+    public string? Reason { get; set; }
 }
 
 public class UpdateTutorTeachingProfileDto

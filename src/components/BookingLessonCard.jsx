@@ -35,6 +35,11 @@ const STATUS = {
     className: "bg-slate-100 text-slate-600 border border-slate-200",
     bar: "bg-slate-300",
   },
+  Excused: {
+    label: "Đã duyệt nghỉ",
+    className: "bg-violet-50 text-violet-700 border border-violet-200",
+    bar: "bg-violet-400",
+  },
   Completed: {
     label: "Hoàn thành",
     className: "bg-sky-50 text-sky-700 border border-sky-200",
