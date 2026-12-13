@@ -130,7 +130,10 @@ function BookingAvailabilityCalendar({
         const dateKey = String(slot.specificDate).slice(0, 10);
         if (dateKey >= todayKey && (!rangeStart || dateKey >= rangeStart) && (!rangeEnd || dateKey <= rangeEnd) && !slot.isBooked) {
           const conflict = busySlots.some((busy) =>
-            busy.scheduledDate === dateKey && busy.startTime < slot.endTime && busy.endTime > slot.startTime
+            busy.scheduledDate === dateKey &&
+            busy.startTime < slot.endTime &&
+            busy.endTime > slot.startTime &&
+            (busy.learningType !== "Group" || busy.sessionStatus === "Full")
           );
           if (!conflict) {
             if (!map[dateKey]) map[dateKey] = [];
@@ -149,7 +152,10 @@ function BookingAvailabilityCalendar({
           if (isoDay !== Number(slot.dayOfWeek)) continue;
           if ((slot.bookedDates || []).includes(dateKey)) continue;
           const conflict = busySlots.some((busy) =>
-            busy.scheduledDate === dateKey && busy.startTime < slot.endTime && busy.endTime > slot.startTime
+            busy.scheduledDate === dateKey &&
+            busy.startTime < slot.endTime &&
+            busy.endTime > slot.startTime &&
+            (busy.learningType !== "Group" || busy.sessionStatus === "Full")
           );
           if (!conflict) {
             if (!map[dateKey]) map[dateKey] = [];
@@ -223,11 +229,21 @@ function BookingAvailabilityCalendar({
               <span className="block mt-0.5">{cell.date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}</span>
               {daySlots.length > 0 ? (
                 <span className="mt-1.5 block space-y-0.5">
-                  {daySlots.slice(0, 2).map((slot) => (
-                    <span key={slot.slotId} className={`block rounded px-0.5 ${isSelected ? "bg-white/15" : "text-emerald-700"}`}>
-                      {slot.startTime}-{slot.endTime}
-                    </span>
-                  ))}
+                  {daySlots.slice(0, 2).map((slot) => {
+                    const session = busySlots.find((busy) =>
+                      busy.scheduledDate === cell.dateKey &&
+                      busy.startTime < slot.endTime &&
+                      busy.endTime > slot.startTime
+                    );
+                    const label = session?.learningType === "Group"
+                      ? `${session.currentStudents}/${session.maxCapacity}`
+                      : "1-1";
+                    return (
+                      <span key={slot.slotId} className={`block rounded px-0.5 ${isSelected ? "bg-white/15" : "text-emerald-700"}`}>
+                        {slot.startTime}-{slot.endTime} · {label}
+                      </span>
+                    );
+                  })}
                   {daySlots.length > 2 && <span className="block">+{daySlots.length - 2}</span>}
                 </span>
               ) : (
@@ -345,6 +361,7 @@ export default function TutorProfile() {
   const [recurringEnd, setRecurringEnd] = useState("20:00");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
+  const [learningType, setLearningType] = useState("Private");
   const [reportModal, setReportModal] = useState({ open: false, type: "Review", id: null, name: "", subInfo: "" });
 
   const loadAll = async () => {
@@ -531,7 +548,11 @@ export default function TutorProfile() {
     }
     const busyList = Array.isArray(tutor?.busySlots) ? tutor.busySlots : [];
     const overlap = busyList.find(
-      (b) => b.scheduledDate === scheduledDate && b.startTime < customEnd && b.endTime > customStart
+      (b) =>
+        b.scheduledDate === scheduledDate &&
+        b.startTime < customEnd &&
+        b.endTime > customStart &&
+        (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
     );
     const parts = scheduledDate.split("-");
     const pickedDate = parts.length === 3 ? new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])) : null;
@@ -544,7 +565,7 @@ export default function TutorProfile() {
       return s.isRecurring && Number(s.dayOfWeek) === isoDay;
     });
     return { valid: !overlap, message: "", overlap: overlap || null, matchesPreset };
-  }, [bookingMode, scheduledDate, customStart, customEnd, customFrom, customTo, tutor]);
+  }, [bookingMode, scheduledDate, customStart, customEnd, customFrom, customTo, tutor, learningType]);
 
   const customRangeOptions = useMemo(() => {
     if (!tutor || !customFrom || !customTo || customTo < customFrom) return [];
@@ -556,7 +577,12 @@ export default function TutorProfile() {
       if (slot.specificDate) {
         const dateKey = String(slot.specificDate).slice(0, 10);
         if (dateKey >= todayKey && dateKey >= customFrom && dateKey <= customTo && !slot.isBooked) {
-          const conflict = busyList.some((b) => b.scheduledDate === dateKey && b.startTime < slot.endTime && b.endTime > slot.startTime);
+          const conflict = busyList.some((b) =>
+            b.scheduledDate === dateKey &&
+            b.startTime < slot.endTime &&
+            b.endTime > slot.startTime &&
+            (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
+          );
           if (!conflict) output.push({ dateKey, ...slot });
         }
       } else if (slot.isRecurring && slot.dayOfWeek != null) {
@@ -568,13 +594,18 @@ export default function TutorProfile() {
           const isoDay = d.getDay() === 0 ? 7 : d.getDay();
           if (isoDay !== Number(slot.dayOfWeek)) continue;
           const booked = Array.isArray(slot.bookedDates) && slot.bookedDates.includes(dateKey);
-          const conflict = busyList.some((b) => b.scheduledDate === dateKey && b.startTime < slot.endTime && b.endTime > slot.startTime);
+          const conflict = busyList.some((b) =>
+            b.scheduledDate === dateKey &&
+            b.startTime < slot.endTime &&
+            b.endTime > slot.startTime &&
+            (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
+          );
           if (!booked && !conflict) output.push({ dateKey, ...slot });
         }
       }
     }
     return output;
-  }, [tutor, customFrom, customTo]);
+  }, [tutor, customFrom, customTo, learningType]);
 
   const customRangeSlotsByDate = useMemo(() => {
     const map = {};
@@ -611,7 +642,10 @@ export default function TutorProfile() {
         slot.startTime === customStart && slot.endTime === customEnd
       );
       const conflict = busyList.find((busy) =>
-        busy.scheduledDate === dateKey && busy.startTime < customEnd && busy.endTime > customStart
+        busy.scheduledDate === dateKey &&
+        busy.startTime < customEnd &&
+        busy.endTime > customStart &&
+        (learningType === "Private" || busy.learningType !== "Group" || busy.sessionStatus === "Full")
       );
       if (conflict) {
         conflicts.push({ dateKey, reason: `${conflict.startTime}-${conflict.endTime}` });
@@ -622,7 +656,7 @@ export default function TutorProfile() {
       }
     }
     return { available, conflicts };
-  }, [bookingMode, scheduledDate, customFrom, customTo, customStart, customEnd, tutor, customRangeSlotsByDate]);
+  }, [bookingMode, scheduledDate, customFrom, customTo, customStart, customEnd, tutor, customRangeSlotsByDate, learningType]);
 
   const recurringOverview = useMemo(() => {
     if (!isRecurringPackage) return [];
@@ -700,6 +734,7 @@ export default function TutorProfile() {
           paymentType,
           isRecurringPackage: true,
           recurringEndDate: customTo,
+          learningType,
         });
         await refreshCart();
         setCustomBookingNotice({
@@ -738,7 +773,9 @@ export default function TutorProfile() {
         return;
       }
       const conflict = (tutor?.busySlots || []).some((b) =>
-        b.startTime < recurringEnd && b.endTime > recurringStart
+        b.startTime < recurringEnd &&
+        b.endTime > recurringStart &&
+        (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
       );
       if (conflict) {
         setBookingError("Khung giờ định kỳ có xung đột với lịch của gia sư. Vui lòng đổi thứ hoặc giờ.");
@@ -758,6 +795,7 @@ export default function TutorProfile() {
         recurringMonths: isRecurringPackage ? recurringMonths : 1,
         startTime: isRecurringPackage ? recurringStart : undefined,
         endTime: isRecurringPackage ? recurringEnd : undefined,
+        learningType,
       };
       if (selectedSlot.isRecurring && !selectedSlot.specificDate) {
         if (!scheduledDate) {
@@ -1004,7 +1042,10 @@ export default function TutorProfile() {
                             }
                             return false;
                           }).filter((slot) => !(tutor?.busySlots || []).some((b) =>
-                            b.scheduledDate === scheduledDate && b.startTime < slot.endTime && b.endTime > slot.startTime
+                            b.scheduledDate === scheduledDate &&
+                            b.startTime < slot.endTime &&
+                            b.endTime > slot.startTime &&
+                            (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
                           ));
                           if (dateSlots.length === 0) return <p className="text-xs text-slate-400">Không còn khung giờ khả dụng.</p>;
                           return dateSlots.map((slot) => (
@@ -1225,6 +1266,36 @@ export default function TutorProfile() {
                           ))}
                         </select>
                       </label>
+
+                      <div>
+                        <p className="text-sm text-slate-600 mb-1.5">Hình thức học</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => { setLearningType("Group"); setBookingError(""); }}
+                            className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                              learningType === "Group"
+                                ? "border-brand-600 bg-brand-50 text-brand-800"
+                                : "border-slate-200 text-slate-700 hover:border-brand-300"
+                            }`}
+                          >
+                            <span className="block text-xs font-bold">Học theo lớp</span>
+                            <span className="block mt-0.5 text-[10px] text-slate-500">Tối đa 5 học viên</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setLearningType("Private"); setBookingError(""); }}
+                            className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                              learningType === "Private"
+                                ? "border-brand-600 bg-brand-50 text-brand-800"
+                                : "border-slate-200 text-slate-700 hover:border-brand-300"
+                            }`}
+                          >
+                            <span className="block text-xs font-bold">Kèm 1-1</span>
+                            <span className="block mt-0.5 text-[10px] text-slate-500">Học riêng gia sư</span>
+                          </button>
+                        </div>
+                      </div>
 
                       {bookingMode === "preset" && (
                         <div className="space-y-2">
@@ -1510,6 +1581,9 @@ export default function TutorProfile() {
                           : selectedSlot
                             ? `Đã chọn: ${formatDay(selectedSlot)} • ${selectedSlot.startTime}–${selectedSlot.endTime} (${hours} giờ)`
                             : "Chưa chọn khung giờ bên trái."}
+                        {bookingMode === "preset" || bookingMode === "custom"
+                            ? ` • ${learningType === "Group" ? "Học theo lớp" : "Kèm 1-1"}`
+                            : ""}
                       </p>
 
                       {((bookingMode === "custom" && hours > 0) || (bookingMode === "preset" && selectedSlot)) && (

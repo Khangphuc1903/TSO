@@ -34,6 +34,10 @@ public class AvailabilitySlotDto
     public bool IsRecurring { get; set; }
     public bool IsBooked { get; set; }
     public List<string> BookedDates { get; set; } = new();
+    public int CurrentStudents { get; set; }
+    public int MaxCapacity { get; set; } = 5;
+    public string SessionStatus { get; set; } = "Available";
+    public string LearningType { get; set; } = "Private";
 }
 
 public class BusySlotDto
@@ -41,6 +45,10 @@ public class BusySlotDto
     public string ScheduledDate { get; set; } = null!;
     public string StartTime { get; set; } = null!;
     public string EndTime { get; set; } = null!;
+    public int CurrentStudents { get; set; }
+    public int MaxCapacity { get; set; } = 5;
+    public string SessionStatus { get; set; } = "Available";
+    public string LearningType { get; set; } = "Private";
 }
 
 public class TutorDetailDto
@@ -86,6 +94,7 @@ public class CreateBookingDto
     public string? RecurringWeekPattern { get; set; }
     public int RecurringMonths { get; set; } = 1;
     public DateOnly? RecurringEndDate { get; set; }
+    public string? LearningType { get; set; }
 }
 
 public class AbsenceRequestDto

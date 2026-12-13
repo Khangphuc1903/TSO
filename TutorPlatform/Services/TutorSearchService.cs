@@ -310,7 +310,7 @@ namespace TutorPlatform.Services
                     && b.ScheduledDate >= today
                     && b.Status != "Cancelled"
                     && b.Status != "Rejected")
-                .Select(b => new { b.SlotId, b.ScheduledDate, b.StartTime, b.EndTime })
+                .Select(b => new { b.SlotId, b.StudentId, b.ScheduledDate, b.StartTime, b.EndTime, b.TeachingMode, b.Status })
                 .ToListAsync(cancellationToken);
 
             static byte ToIsoDay(DateOnly d)
@@ -320,6 +320,14 @@ namespace TutorPlatform.Services
             }
 
             static byte? NormalizeDay(byte? d) => d == 0 ? (byte)7 : d;
+
+            static string ResolveLearningType(string? teachingMode)
+            {
+                if (string.Equals(teachingMode?.Trim(), "GROUP", StringComparison.OrdinalIgnoreCase) ||
+                    teachingMode?.Contains("GROUP", StringComparison.OrdinalIgnoreCase) == true)
+                    return "Group";
+                return "Private";
+            }
 
             bool HasOverlapBooking(DateOnly date, TimeOnly start, TimeOnly end) =>
                 activeBookings.Any(b => b.ScheduledDate == date && b.StartTime < end && b.EndTime > start);
@@ -408,8 +416,19 @@ namespace TutorPlatform.Services
                                 .Where(b => b.SlotId == s.SlotId ||
                                     ((normDay == null || ToIsoDay(b.ScheduledDate) == normDay)
                                         && b.StartTime < s.EndTime && b.EndTime > s.StartTime))
-                                .Select(b => b.ScheduledDate.ToString("yyyy-MM-dd"))
-                                .Distinct()
+                                .GroupBy(b => b.ScheduledDate)
+                                .Where(group =>
+                                {
+                                    var privateBooking = group.Any(b => ResolveLearningType(b.TeachingMode) == "Private");
+                                    if (privateBooking) return true;
+                                    var groupStudents = group
+                                        .Where(b => ResolveLearningType(b.TeachingMode) == "Group")
+                                        .Select(b => b.StudentId)
+                                        .Distinct()
+                                        .Count();
+                                    return groupStudents >= 5;
+                                })
+                                .Select(group => group.Key.ToString("yyyy-MM-dd"))
                                 .OrderBy(d => d)
                                 .ToList()
                             : new List<string>();
@@ -423,19 +442,42 @@ namespace TutorPlatform.Services
                             EndTime = s.EndTime.ToString("HH:mm"),
                             IsRecurring = s.IsRecurring,
                             IsBooked = s.IsBooked,
-                            BookedDates = bookedDates
+                            BookedDates = bookedDates,
+                            CurrentStudents = 0,
+                            MaxCapacity = 5,
+                            SessionStatus = "Available",
+                            LearningType = "Group"
                         };
                     })
                     .ToList(),
                 BusySlots = activeBookings
+                    .GroupBy(b => new { b.ScheduledDate, b.StartTime, b.EndTime })
+                    .Select(group =>
+                    {
+                        var learningType = group.Any(b => ResolveLearningType(b.TeachingMode) == "Group")
+                            ? "Group"
+                            : "Private";
+                        var current = learningType == "Group"
+                            ? group.Where(b => ResolveLearningType(b.TeachingMode) == "Group")
+                                .Select(b => b.StudentId)
+                                .Distinct()
+                                .Count()
+                            : 1;
+                        return new BusySlotDto
+                        {
+                            ScheduledDate = group.Key.ScheduledDate.ToString("yyyy-MM-dd"),
+                            StartTime = group.Key.StartTime.ToString("HH:mm"),
+                            EndTime = group.Key.EndTime.ToString("HH:mm"),
+                            CurrentStudents = current,
+                            MaxCapacity = learningType == "Group" ? 5 : 1,
+                            SessionStatus = learningType == "Group"
+                                ? (current >= 5 ? "Full" : "Available")
+                                : "Private",
+                            LearningType = learningType
+                        };
+                    })
                     .OrderBy(b => b.ScheduledDate)
                     .ThenBy(b => b.StartTime)
-                    .Select(b => new BusySlotDto
-                    {
-                        ScheduledDate = b.ScheduledDate.ToString("yyyy-MM-dd"),
-                        StartTime = b.StartTime.ToString("HH:mm"),
-                        EndTime = b.EndTime.ToString("HH:mm")
-                    })
                     .ToList()
             };
         }
