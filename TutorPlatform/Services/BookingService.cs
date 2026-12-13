@@ -50,7 +50,8 @@ public class BookingService
             if (slot == null)
                 return (false, StatusCodes.Status404NotFound, "Không tìm thấy lịch trống của gia sư.", null);
 
-            if (!slot.IsRecurring && slot.IsBooked)
+            if (!slot.IsRecurring && slot.IsBooked &&
+                string.Equals(dto.LearningType?.Trim(), "Private", StringComparison.OrdinalIgnoreCase))
                 return (false, StatusCodes.Status409Conflict, "Khung giờ này đã được đặt.", null);
 
             tutorProfile = slot.Tutor;
@@ -504,7 +505,24 @@ public class BookingService
         _db.Bookings.Add(booking);
 
         if (slot is { IsRecurring: false })
-            slot.IsBooked = true;
+        {
+            if (learningType.Equals("Private", StringComparison.OrdinalIgnoreCase))
+            {
+                slot.IsBooked = true;
+            }
+            else
+            {
+                var groupCountAfter = sessionBookings
+                    .Where(b => b.TeachingMode != null &&
+                        b.TeachingMode.Contains("GROUP", StringComparison.OrdinalIgnoreCase))
+                    .Select(b => b.StudentId)
+                    .Append(studentId)
+                    .Distinct()
+                    .Count();
+                if (groupCountAfter >= 5)
+                    slot.IsBooked = true;
+            }
+        }
 
         await _db.SaveChangesAsync(cancellationToken);
         if (capacityTx != null)
@@ -1257,7 +1275,32 @@ public class BookingService
         {
             var slot = await _db.AvailabilitySlots.FirstOrDefaultAsync(s => s.SlotId == slotId, cancellationToken);
             if (slot is { IsRecurring: false })
-                slot.IsBooked = true;
+            {
+                var isGroupBooking = booking.TeachingMode != null &&
+                    booking.TeachingMode.Contains("GROUP", StringComparison.OrdinalIgnoreCase);
+                if (!isGroupBooking)
+                {
+                    slot.IsBooked = true;
+                }
+                else
+                {
+                    var groupCount = await _db.Bookings
+                        .Where(b => b.TutorId == booking.TutorId &&
+                            b.ScheduledDate == booking.ScheduledDate &&
+                            b.Status != "Cancelled" &&
+                            b.Status != "Rejected" &&
+                            b.Status != "Excused" &&
+                            b.StartTime < booking.EndTime &&
+                            b.EndTime > booking.StartTime &&
+                            b.TeachingMode != null &&
+                            b.TeachingMode.Contains("GROUP"))
+                        .Select(b => b.StudentId)
+                        .Distinct()
+                        .CountAsync(cancellationToken);
+                    if (groupCount >= 5)
+                        slot.IsBooked = true;
+                }
+            }
         }
         await _db.SaveChangesAsync(cancellationToken);
 

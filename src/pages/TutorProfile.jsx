@@ -90,6 +90,7 @@ function BookingAvailabilityCalendar({
   selectedDate = "",
   onSelectDate,
   selectable = true,
+  bookingType = "GROUP",
 }) {
   const [weekStart, setWeekStart] = useState(() => {
     const base = rangeStart ? new Date(`${rangeStart}T12:00:00`) : new Date();
@@ -123,50 +124,6 @@ function BookingAvailabilityCalendar({
     setWeekStart(d);
   }, [rangeStart]);
 
-  const slotsByDate = useMemo(() => {
-    const map = {};
-    for (const slot of slots) {
-      if (slot.specificDate) {
-        const dateKey = String(slot.specificDate).slice(0, 10);
-        if (dateKey >= todayKey && (!rangeStart || dateKey >= rangeStart) && (!rangeEnd || dateKey <= rangeEnd) && !slot.isBooked) {
-          const conflict = busySlots.some((busy) =>
-            busy.scheduledDate === dateKey &&
-            busy.startTime < slot.endTime &&
-            busy.endTime > slot.startTime &&
-            (busy.learningType !== "Group" || busy.sessionStatus === "Full")
-          );
-          if (!conflict) {
-            if (!map[dateKey]) map[dateKey] = [];
-            map[dateKey].push(slot);
-          }
-        }
-      } else if (slot.isRecurring && slot.dayOfWeek != null) {
-        const recurringEnd = rangeEnd || formatDateKey(addMonthsKeepDay(new Date(), 12));
-        const recurringStart = rangeStart || todayKey;
-        let d = new Date(`${recurringStart}T12:00:00`);
-        const end = new Date(`${recurringEnd}T12:00:00`);
-        for (; d <= end; d.setDate(d.getDate() + 1)) {
-          const dateKey = formatDateKey(d);
-          if (dateKey < todayKey) continue;
-          const isoDay = d.getDay() === 0 ? 7 : d.getDay();
-          if (isoDay !== Number(slot.dayOfWeek)) continue;
-          if ((slot.bookedDates || []).includes(dateKey)) continue;
-          const conflict = busySlots.some((busy) =>
-            busy.scheduledDate === dateKey &&
-            busy.startTime < slot.endTime &&
-            busy.endTime > slot.startTime &&
-            (busy.learningType !== "Group" || busy.sessionStatus === "Full")
-          );
-          if (!conflict) {
-            if (!map[dateKey]) map[dateKey] = [];
-            map[dateKey].push(slot);
-          }
-        }
-      }
-    }
-    return map;
-  }, [slots, busySlots, rangeStart, rangeEnd, todayKey]);
-
   const cells = useMemo(() => {
     return weekdays.map((label, index) => {
       const date = new Date(weekStart);
@@ -176,9 +133,73 @@ function BookingAvailabilityCalendar({
     });
   }, [weekStart]);
 
-  const weekEnd = cells[cells.length - 1]?.dateKey || "";
   const minKey = rangeStart || todayKey;
   const maxKey = rangeEnd || "";
+
+  const slotsByDate = useMemo(() => {
+    const map = {};
+    for (const cell of cells) {
+      const dateKey = cell.dateKey;
+      const isoDay = cell.date.getDay() === 0 ? 7 : cell.date.getDay();
+      const dayItems = [];
+
+      for (const slot of slots) {
+        let matches = false;
+        if (slot.specificDate) {
+          matches = String(slot.specificDate).slice(0, 10) === dateKey;
+        } else if (slot.isRecurring && slot.dayOfWeek != null) {
+          const normDay = Number(slot.dayOfWeek) === 0 ? 7 : Number(slot.dayOfWeek);
+          matches = normDay === isoDay;
+        }
+        if (!matches) continue;
+
+        const session = busySlots.find((busy) =>
+          busy.scheduledDate === dateKey &&
+          busy.startTime < slot.endTime &&
+          busy.endTime > slot.startTime
+        );
+
+        let isAvailable = true;
+        let statusLabel = "";
+
+        if (bookingType === "PRIVATE") {
+          if (session || (!slot.isRecurring && slot.isBooked)) {
+            isAvailable = false;
+            statusLabel = "Đã đặt";
+          }
+        } else {
+          if (session?.learningType === "Private") {
+            isAvailable = false;
+            statusLabel = "1-1";
+          } else if (
+            session?.sessionStatus === "Full" ||
+            (session?.learningType === "Group" && (session.currentStudents ?? 0) >= (session.maxCapacity ?? 5))
+          ) {
+            isAvailable = false;
+            statusLabel = "Đã đầy";
+          } else if (!slot.isRecurring && slot.isBooked && !session) {
+            isAvailable = false;
+            statusLabel = "Đã đặt";
+          } else {
+            const current = session?.learningType === "Group" ? (session.currentStudents ?? 0) : 0;
+            const max = session?.learningType === "Group" ? (session.maxCapacity ?? 5) : (slot.maxCapacity ?? 5);
+            statusLabel = `${current}/${max}`;
+          }
+        }
+
+        if (dateKey < minKey || (maxKey && dateKey > maxKey)) {
+          isAvailable = false;
+        }
+
+        dayItems.push({ slot, session, isAvailable, statusLabel });
+      }
+
+      if (dayItems.length > 0) {
+        map[dateKey] = dayItems;
+      }
+    }
+    return map;
+  }, [cells, slots, busySlots, minKey, maxKey, bookingType]);
 
   const changeWeek = (delta) => {
     setWeekStart((current) => {
@@ -186,7 +207,8 @@ function BookingAvailabilityCalendar({
       next.setDate(current.getDate() + delta * 7);
       const nextEnd = new Date(next);
       nextEnd.setDate(nextEnd.getDate() + 6);
-      if (rangeStart && formatDateKey(nextEnd) < rangeStart) return current;
+      const floorKey = rangeStart || todayKey;
+      if (formatDateKey(nextEnd) < floorKey) return current;
       if (rangeEnd && formatDateKey(next) > rangeEnd) return current;
       return next;
     });
@@ -207,12 +229,13 @@ function BookingAvailabilityCalendar({
       </div>
       <div className="grid grid-cols-7">
         {cells.map((cell) => {
-          const daySlots = slotsByDate[cell.dateKey] || [];
+          const dayItems = slotsByDate[cell.dateKey] || [];
           const isToday = cell.dateKey === todayKey;
           const isSelected = selectedDate === cell.dateKey;
           const inRange = cell.dateKey >= minKey && (!maxKey || cell.dateKey <= maxKey);
-          const available = daySlots.length > 0 && inRange;
-          const canSelect = selectable && available;
+          const hasAnySlot = dayItems.length > 0 && inRange;
+          const hasAvailable = dayItems.some((item) => item.isAvailable) && inRange;
+          const canSelect = selectable && hasAnySlot;
           return (
             <button
               key={cell.dateKey}
@@ -222,29 +245,35 @@ function BookingAvailabilityCalendar({
               className={`min-h-[92px] border-r border-b border-slate-100 px-1 py-2 text-[10px] sm:text-xs transition ${
                 canSelect ? "hover:bg-brand-50 cursor-pointer" : "cursor-not-allowed bg-slate-50/60"
               } ${isToday ? "ring-1 ring-inset ring-brand-300" : ""} ${
-                isSelected ? "bg-brand-600 text-white ring-2 ring-inset ring-brand-300" : available ? "bg-emerald-50/50 text-slate-800" : "text-slate-400"
+                isSelected
+                  ? "bg-brand-600 text-white ring-2 ring-inset ring-brand-300"
+                  : hasAvailable
+                    ? "bg-emerald-50/50 text-slate-800"
+                    : hasAnySlot
+                      ? "bg-slate-100/80 text-slate-500"
+                      : "text-slate-400"
               }`}
             >
               <span className="block font-bold">{cell.label}</span>
               <span className="block mt-0.5">{cell.date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}</span>
-              {daySlots.length > 0 ? (
+              {dayItems.length > 0 ? (
                 <span className="mt-1.5 block space-y-0.5">
-                  {daySlots.slice(0, 2).map((slot) => {
-                    const session = busySlots.find((busy) =>
-                      busy.scheduledDate === cell.dateKey &&
-                      busy.startTime < slot.endTime &&
-                      busy.endTime > slot.startTime
-                    );
-                    const label = session?.learningType === "Group"
-                      ? `${session.currentStudents}/${session.maxCapacity}`
-                      : "1-1";
-                    return (
-                      <span key={slot.slotId} className={`block rounded px-0.5 ${isSelected ? "bg-white/15" : "text-emerald-700"}`}>
-                        {slot.startTime}-{slot.endTime} · {label}
-                      </span>
-                    );
-                  })}
-                  {daySlots.length > 2 && <span className="block">+{daySlots.length - 2}</span>}
+                  {dayItems.slice(0, 2).map(({ slot, isAvailable, statusLabel }) => (
+                    <span
+                      key={slot.slotId}
+                      className={`block rounded px-0.5 ${
+                        isSelected
+                          ? "bg-white/15"
+                          : isAvailable
+                            ? "text-emerald-700"
+                            : "text-slate-400 line-through"
+                      }`}
+                    >
+                      {slot.startTime}-{slot.endTime}
+                      {statusLabel ? ` · ${statusLabel}` : ""}
+                    </span>
+                  ))}
+                  {dayItems.length > 2 && <span className="block">+{dayItems.length - 2}</span>}
                 </span>
               ) : (
                 <span className="mt-2 block text-[9px]">Không có</span>
@@ -347,21 +376,10 @@ export default function TutorProfile() {
   const [scheduledDate, setScheduledDate] = useState("");
   const [bookingLoading, setBookingLoading] = useState(false);
   const [bookingPrice, setBookingPrice] = useState("");
-  const [bookingMode, setBookingMode] = useState("preset"); // "preset" | "custom"
-  const [customStart, setCustomStart] = useState("18:00");
-  const [customEnd, setCustomEnd] = useState("20:00");
-  const [customBookingNotice, setCustomBookingNotice] = useState(null);
+  const [bookingType, setBookingType] = useState("GROUP"); // "GROUP" | "PRIVATE"
   const [addedToCartModal, setAddedToCartModal] = useState(false);
   const [lastAddedBooking, setLastAddedBooking] = useState(null);
   const [paymentType, setPaymentType] = useState("Online");
-  const [isRecurringPackage, setIsRecurringPackage] = useState(false);
-  const [recurringPattern, setRecurringPattern] = useState("246");
-  const [recurringMonths, setRecurringMonths] = useState(1);
-  const [recurringStart, setRecurringStart] = useState("18:00");
-  const [recurringEnd, setRecurringEnd] = useState("20:00");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [learningType, setLearningType] = useState("Private");
   const [reportModal, setReportModal] = useState({ open: false, type: "Review", id: null, name: "", subInfo: "" });
 
   const loadAll = async () => {
@@ -426,31 +444,17 @@ export default function TutorProfile() {
     };
   }, [tutorId]);
 
-  const computeCustomHours = (startStr, endStr) => {
-    if (!startStr || !endStr) return 0;
-    const [sh, sm] = String(startStr).split(":").map(Number);
-    const [eh, em] = String(endStr).split(":").map(Number);
-    const mins = eh * 60 + (em || 0) - (sh * 60 + (sm || 0));
-    return mins > 0 ? mins / 60 : 0;
-  };
 
   useEffect(() => {
     if (!tutor) return;
     const rate = Number(tutor.hourlyRate ?? tutor.hourlyRateMin ?? tutor.hourlyRateMax ?? 0);
-    if (bookingMode === "custom") {
-      const h = computeCustomHours(customStart, customEnd);
-      setBookingPrice(h > 0 ? String(Math.round(h * rate)) : "0");
+    if (!selectedSlot) {
+      setBookingPrice("");
       return;
     }
-    if (isRecurringPackage) {
-      const h = computeCustomHours(recurringStart, recurringEnd);
-      setBookingPrice(h > 0 ? String(Math.round(h * rate)) : "0");
-      return;
-    }
-    if (!selectedSlot) return;
     const hours = slotHours(selectedSlot);
     setBookingPrice(String(Math.round(hours * rate)));
-  }, [selectedSlot, tutor, bookingMode, customStart, customEnd, isRecurringPackage, recurringStart, recurringEnd]);
+  }, [selectedSlot, tutor]);
 
   const handleReview = async (e) => {
     e.preventDefault();
@@ -504,186 +508,56 @@ export default function TutorProfile() {
   }, [selectedSlot, scheduledDate]);
 
   const presetTooClose = useMemo(() => {
-    if (bookingMode !== "preset" || !selectedSlot) return false;
+    if (!selectedSlot) return false;
     const effectiveDate = selectedSlot.specificDate
       ? String(selectedSlot.specificDate).slice(0, 10)
       : scheduledDate;
     return isWithinMinAdvanceHours(effectiveDate, selectedSlot.startTime, 13);
-  }, [bookingMode, selectedSlot, scheduledDate]);
+  }, [selectedSlot, scheduledDate]);
 
-  const customTimeCheck = useMemo(() => {
-    if (bookingMode !== "custom") return { valid: true, message: "", overlap: null, matchesPreset: false };
-    if (!scheduledDate) return { valid: false, message: "Vui lòng chọn ngày học.", overlap: null, matchesPreset: false };
-    const todayStr = localTodayStr();
-    if (scheduledDate < todayStr) {
-      return { valid: false, message: "Không thể chọn ngày trong quá khứ.", overlap: null, matchesPreset: false };
-    }
-    if (customFrom && scheduledDate < customFrom) {
-      return { valid: false, message: "Ngày học phải nằm trong khoảng Từ ngày - Đến ngày.", overlap: null, matchesPreset: false };
-    }
-    if (customTo && scheduledDate > customTo) {
-      return { valid: false, message: "Ngày học phải nằm trong khoảng Từ ngày - Đến ngày.", overlap: null, matchesPreset: false };
-    }
-    if (!customStart || !customEnd || customEnd <= customStart) {
-      return { valid: false, message: "Giờ kết thúc phải sau giờ bắt đầu.", overlap: null, matchesPreset: false };
-    }
-    const h = computeCustomHours(customStart, customEnd);
-    if (h < 0.5 || h > 8) {
-      return { valid: false, message: "Thời lượng mỗi buổi từ 30 phút đến 8 giờ.", overlap: null, matchesPreset: false };
-    }
-    if (scheduledDate === todayStr) {
-      const now = new Date();
-      const nowTimeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-      if (customStart <= nowTimeStr) {
-        return { valid: false, message: "Giờ bắt đầu hôm nay đã qua.", overlap: null, matchesPreset: false };
-      }
-    }
-    if (isWithinMinAdvanceHours(scheduledDate, customStart, 13)) {
-      return {
-        valid: false,
-        message: "Không thể đặt lịch trong vòng 13 giờ trước khi buổi học bắt đầu.",
-        overlap: null,
-        matchesPreset: false,
-      };
-    }
-    const busyList = Array.isArray(tutor?.busySlots) ? tutor.busySlots : [];
-    const overlap = busyList.find(
-      (b) =>
-        b.scheduledDate === scheduledDate &&
-        b.startTime < customEnd &&
-        b.endTime > customStart &&
-        (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
+
+  const selectedSlotStatus = useMemo(() => {
+    if (!selectedSlot || !scheduledDate) return null;
+    const session = (tutor?.busySlots || []).find((b) =>
+      b.scheduledDate === scheduledDate &&
+      b.startTime < selectedSlot.endTime &&
+      b.endTime > selectedSlot.startTime
     );
-    const parts = scheduledDate.split("-");
-    const pickedDate = parts.length === 3 ? new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])) : null;
-    const isoDay = pickedDate ? (pickedDate.getDay() === 0 ? 7 : pickedDate.getDay()) : null;
-    const presetList = Array.isArray(tutor?.availableSlots) ? tutor.availableSlots : [];
-    const matchesPreset = presetList.some((s) => {
-      const sameTime = s.startTime === customStart && s.endTime === customEnd;
-      if (!sameTime) return false;
-      if (s.specificDate) return String(s.specificDate).startsWith(scheduledDate);
-      return s.isRecurring && Number(s.dayOfWeek) === isoDay;
-    });
-    return { valid: !overlap, message: "", overlap: overlap || null, matchesPreset };
-  }, [bookingMode, scheduledDate, customStart, customEnd, customFrom, customTo, tutor, learningType]);
+    const isGroupSession = session?.learningType === "Group";
+    const isPrivateSession = session?.learningType === "Private";
+    const currentStudents = isGroupSession ? (session.currentStudents ?? 0) : 0;
+    const maxCapacity = isGroupSession ? (session.maxCapacity ?? 5) : (selectedSlot.maxCapacity ?? 5);
+    const isFull = isGroupSession && (session.sessionStatus === "Full" || currentStudents >= maxCapacity);
 
-  const customRangeOptions = useMemo(() => {
-    if (!tutor || !customFrom || !customTo || customTo < customFrom) return [];
-    const todayKey = localTodayStr();
-    const busyList = Array.isArray(tutor.busySlots) ? tutor.busySlots : [];
-    const slots = Array.isArray(tutor.availableSlots) ? tutor.availableSlots : [];
-    const output = [];
-    for (const slot of slots) {
-      if (slot.specificDate) {
-        const dateKey = String(slot.specificDate).slice(0, 10);
-        if (dateKey >= todayKey && dateKey >= customFrom && dateKey <= customTo && !slot.isBooked) {
-          const conflict = busyList.some((b) =>
-            b.scheduledDate === dateKey &&
-            b.startTime < slot.endTime &&
-            b.endTime > slot.startTime &&
-            (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
-          );
-          if (!conflict) output.push({ dateKey, ...slot });
-        }
-      } else if (slot.isRecurring && slot.dayOfWeek != null) {
-        const start = new Date(`${customFrom}T12:00:00`);
-        const end = new Date(`${customTo}T12:00:00`);
-        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-          const dateKey = formatDateKey(d);
-          if (dateKey < todayKey) continue;
-          const isoDay = d.getDay() === 0 ? 7 : d.getDay();
-          if (isoDay !== Number(slot.dayOfWeek)) continue;
-          const booked = Array.isArray(slot.bookedDates) && slot.bookedDates.includes(dateKey);
-          const conflict = busyList.some((b) =>
-            b.scheduledDate === dateKey &&
-            b.startTime < slot.endTime &&
-            b.endTime > slot.startTime &&
-            (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
-          );
-          if (!booked && !conflict) output.push({ dateKey, ...slot });
-        }
+    let blocked = false;
+    let reason = "";
+    if (bookingType === "PRIVATE") {
+      if (session || (!selectedSlot.isRecurring && selectedSlot.isBooked)) {
+        blocked = true;
+        reason = isGroupSession
+          ? `Khung giờ đã có lớp (${currentStudents}/${maxCapacity} học viên).`
+          : "Khung giờ này đã có người đặt.";
+      }
+    } else {
+      if (isPrivateSession) {
+        blocked = true;
+        reason = "Khung giờ này đã được đăng ký học kèm 1-1.";
+      } else if (isFull) {
+        blocked = true;
+        reason = "Lớp học này đã đủ học viên (Đã đầy).";
+      } else if (!selectedSlot.isRecurring && selectedSlot.isBooked && !session) {
+        blocked = true;
+        reason = "Khung giờ này đã được đặt.";
       }
     }
-    return output;
-  }, [tutor, customFrom, customTo, learningType]);
 
-  const customRangeSlotsByDate = useMemo(() => {
-    const map = {};
-    for (const slot of customRangeOptions) {
-      if (!map[slot.dateKey]) map[slot.dateKey] = [];
-      map[slot.dateKey].push(slot);
-    }
-    return map;
-  }, [customRangeOptions]);
-
-  const customRecurringPreview = useMemo(() => {
-    if (bookingMode !== "custom" || !scheduledDate || !customFrom || !customTo || !customStart || !customEnd || customEnd <= customStart) {
-      return { available: [], conflicts: [] };
-    }
-    const start = new Date(`${scheduledDate}T12:00:00`);
-    const end = new Date(`${customTo}T12:00:00`);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
-      return { available: [], conflicts: [] };
-    }
-    const isoDay = start.getDay() === 0 ? 7 : start.getDay();
-    const busyList = Array.isArray(tutor?.busySlots) ? tutor.busySlots : [];
-    const availableSlots = customRangeSlotsByDate;
-    const available = [];
-    const conflicts = [];
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 7)) {
-      const dateKey = formatDateKey(d);
-      if ((d.getDay() === 0 ? 7 : d.getDay()) !== isoDay) continue;
-      if (dateKey < localTodayStr()) continue;
-      if (isWithinMinAdvanceHours(dateKey, customStart, 13)) {
-        conflicts.push({ dateKey, reason: "Không đủ 13 giờ trước buổi học" });
-        continue;
-      }
-      const hasExactSlot = (availableSlots[dateKey] || []).some((slot) =>
-        slot.startTime === customStart && slot.endTime === customEnd
-      );
-      const conflict = busyList.find((busy) =>
-        busy.scheduledDate === dateKey &&
-        busy.startTime < customEnd &&
-        busy.endTime > customStart &&
-        (learningType === "Private" || busy.learningType !== "Group" || busy.sessionStatus === "Full")
-      );
-      if (conflict) {
-        conflicts.push({ dateKey, reason: `${conflict.startTime}-${conflict.endTime}` });
-      } else if (!hasExactSlot) {
-        conflicts.push({ dateKey, reason: "Khung giờ không còn khả dụng" });
-      } else {
-        available.push(dateKey);
-      }
-    }
-    return { available, conflicts };
-  }, [bookingMode, scheduledDate, customFrom, customTo, customStart, customEnd, tutor, customRangeSlotsByDate, learningType]);
-
-  const recurringOverview = useMemo(() => {
-    if (!isRecurringPackage) return [];
-    const patternDays = recurringPattern === "246"
-      ? new Set([1, 3, 5])
-      : recurringPattern === "357"
-        ? new Set([2, 4, 6])
-        : new Set();
-    if (patternDays.size === 0) return [];
-    const start = scheduledDate ? new Date(`${scheduledDate}T12:00:00`) : new Date();
-    if (Number.isNaN(start.getTime())) return [];
-    const end = new Date(start);
-    end.setMonth(end.getMonth() + Number(recurringMonths));
-    const dates = [];
-    for (let d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
-      const isoDay = d.getDay() === 0 ? 7 : d.getDay();
-      if (patternDays.has(isoDay)) dates.push(formatDateKey(d));
-    }
-    return dates;
-  }, [isRecurringPackage, recurringPattern, recurringMonths, scheduledDate]);
+    return { session, isGroupSession, isPrivateSession, currentStudents, maxCapacity, isFull, blocked, reason };
+  }, [selectedSlot, scheduledDate, tutor?.busySlots, bookingType]);
 
   const handleSelectSlot = (slot) => {
-    setBookingMode("preset");
-    setCustomBookingNotice(null);
-    setSelectedSlot(slot);
     setBookingError("");
     setBookingOk("");
+    setSelectedSlot(slot);
     if (slot.specificDate) {
       const parts = String(slot.specificDate).split("-");
       if (parts.length === 3) {
@@ -696,6 +570,10 @@ export default function TutorProfile() {
         setScheduledDate(`${yyyy}-${mm}-${dd}`);
       }
     } else if (slot.isRecurring && slot.dayOfWeek != null) {
+      // Giữ nguyên ngày học viên đang chọn trên lịch tuần nếu ngày đó khớp thứ của slot
+      if (scheduledDate && checkDateMatchesSlot(slot, scheduledDate).valid) {
+        return;
+      }
       const list = getUpcomingDatesForSlot(slot, 6);
       const firstOpen = list.find((item) => !item.isBooked) || list[0];
       setScheduledDate(firstOpen ? firstOpen.dateStr : "");
@@ -706,54 +584,8 @@ export default function TutorProfile() {
     if (e && e.preventDefault) e.preventDefault();
     setBookingError("");
     setBookingOk("");
-    setCustomBookingNotice(null);
     if (!isLoggedIn()) {
       navigate("/login");
-      return;
-    }
-
-    if (bookingMode === "custom") {
-      if (!customTimeCheck.valid) {
-        setBookingError(
-          customTimeCheck.overlap
-            ? `Đã trùng lịch với gia sư (${customTimeCheck.overlap.startTime}–${customTimeCheck.overlap.endTime} ngày ${scheduledDate}). Vui lòng chọn giờ khác.`
-            : customTimeCheck.message || "Vui lòng kiểm tra lại ngày và giờ học."
-        );
-        return;
-      }
-      setBookingLoading(true);
-      try {
-        const res = await createBooking({
-          tutorId: Number(tutorId),
-          slotId: null,
-          subjectId: Number(bookingSubjectId),
-          scheduledDate,
-          startTime: customStart,
-          endTime: customEnd,
-          price: bookingPrice === "" ? undefined : Number(bookingPrice),
-          paymentType,
-          isRecurringPackage: true,
-          recurringEndDate: customTo,
-          learningType,
-        });
-        await refreshCart();
-        setCustomBookingNotice({
-          message:
-            res.message ||
-            "Đã đặt lịch theo yêu cầu — cần đợi gia sư xác nhận. Đơn đã được thêm vào giỏ hàng ở trạng thái chờ.",
-          bookingId: res.booking?.bookingId,
-        });
-        const detail = await getTutorDetail(tutorId);
-        setTutor(detail);
-      } catch (err) {
-        if (err.response?.status === 401) {
-          setBookingError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục đặt lịch.");
-          return;
-        }
-        setBookingError(err.response?.data?.message || "Không gửi được yêu cầu đặt lịch.");
-      } finally {
-        setBookingLoading(false);
-      }
       return;
     }
 
@@ -761,62 +593,61 @@ export default function TutorProfile() {
       setBookingError("Hãy chọn một khung giờ trống.");
       return;
     }
-    if (isRecurringPackage && (recurringEnd <= recurringStart)) {
-      setBookingError("Giờ kết thúc lịch định kỳ phải sau giờ bắt đầu.");
+    if (!scheduledDate) {
+      setBookingError("Vui lòng chọn ngày học.");
       return;
     }
-    if (isRecurringPackage) {
-      const patternDays = recurringPattern === "246" ? new Set([1, 3, 5]) : new Set([2, 4, 6]);
-      const slotDay = selectedSlot.dayOfWeek == null ? null : Number(selectedSlot.dayOfWeek);
-      if (slotDay == null || !patternDays.has(slotDay)) {
-        setBookingError("Khung giờ đã chọn không thuộc thứ trong lịch định kỳ. Vui lòng chọn khung giờ tương ứng.");
+    if (!dateValidation.valid) {
+      setBookingError(
+        `Ngày đã chọn (${dateValidation.actualDayLabel}) không khớp với lịch (${dateValidation.expectedDayLabel}) của khung giờ này. Vui lòng chọn một ngày ${dateValidation.expectedDayLabel}.`
+      );
+      return;
+    }
+    if (selectedDateIsBooked) {
+      setBookingError("Khung giờ ngày này đã có người đặt. Vui lòng chọn ngày khác.");
+      return;
+    }
+    if (presetTooClose) {
+      setBookingError("Không thể đặt lịch trong vòng 13 giờ trước khi buổi học bắt đầu.");
+      return;
+    }
+
+    // Kiểm tra chỗ trống theo hình thức đã chọn trước khi gửi yêu cầu.
+    const selectedSession = (tutor?.busySlots || []).find((b) =>
+      b.scheduledDate === scheduledDate &&
+      b.startTime < selectedSlot.endTime &&
+      b.endTime > selectedSlot.startTime
+    );
+    if (bookingType === "PRIVATE") {
+      if (selectedSession) {
+        setBookingError("Khung giờ này đã có người đặt. Vui lòng chọn khung giờ khác.");
         return;
       }
-      const conflict = (tutor?.busySlots || []).some((b) =>
-        b.startTime < recurringEnd &&
-        b.endTime > recurringStart &&
-        (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
-      );
-      if (conflict) {
-        setBookingError("Khung giờ định kỳ có xung đột với lịch của gia sư. Vui lòng đổi thứ hoặc giờ.");
+    } else {
+      if (selectedSession?.learningType === "Private") {
+        setBookingError("Khung giờ này đã được đăng ký học kèm 1-1.");
+        return;
+      }
+      if (selectedSession?.sessionStatus === "Full") {
+        setBookingError("Lớp học này đã đủ học viên. Vui lòng chọn khung giờ khác.");
         return;
       }
     }
+
     setBookingLoading(true);
     try {
       const payload = {
         tutorId: Number(tutorId),
         slotId: selectedSlot.slotId,
         subjectId: Number(bookingSubjectId),
+        scheduledDate,
+        startTime: selectedSlot.startTime,
+        endTime: selectedSlot.endTime,
         price: bookingPrice === "" ? undefined : Number(bookingPrice),
         paymentType,
-        isRecurringPackage,
-        recurringWeekPattern: isRecurringPackage ? recurringPattern : undefined,
-        recurringMonths: isRecurringPackage ? recurringMonths : 1,
-        startTime: isRecurringPackage ? recurringStart : undefined,
-        endTime: isRecurringPackage ? recurringEnd : undefined,
-        learningType,
+        isRecurringPackage: false,
+        learningType: bookingType === "GROUP" ? "Group" : "Private",
       };
-      if (selectedSlot.isRecurring && !selectedSlot.specificDate) {
-        if (!scheduledDate) {
-          setBookingError("Khung giờ hàng tuần cần chọn ngày học.");
-          setBookingLoading(false);
-          return;
-        }
-        if (!dateValidation.valid) {
-          setBookingError(
-            `Ngày đã chọn (${dateValidation.actualDayLabel}) không khớp với lịch (${dateValidation.expectedDayLabel}) của khung giờ này. Vui lòng chọn một ngày ${dateValidation.expectedDayLabel}.`
-          );
-          setBookingLoading(false);
-          return;
-        }
-        if (selectedDateIsBooked) {
-          setBookingError("Khung giờ ngày này đã có người đặt. Vui lòng chọn ngày khác.");
-          setBookingLoading(false);
-          return;
-        }
-        payload.scheduledDate = scheduledDate;
-      }
       const res = await createBooking(payload);
       await refreshCart();
 
@@ -838,9 +669,11 @@ export default function TutorProfile() {
         setAddedToCartModal(true);
       }
 
+      // Đồng bộ lại lịch của gia sư để khung giờ vừa đặt cập nhật trạng thái cho tất cả học viên.
       const detail = await getTutorDetail(tutorId);
       setTutor(detail);
       setSelectedSlot(null);
+      setScheduledDate("");
     } catch (err) {
       if (err.response?.status === 401) {
         setBookingError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục đặt lịch.");
@@ -861,20 +694,14 @@ export default function TutorProfile() {
     }
   };
 
+
   const average = Number(summary?.averageRating ?? tutor?.rating ?? 0);
   const total = summary?.totalReviews ?? tutor?.reviews ?? 0;
   const reviews = Array.isArray(summary?.reviews) ? summary.reviews : [];
   const slots = Array.isArray(tutor?.availableSlots) ? tutor.availableSlots : [];
   const certificates = Array.isArray(tutor?.certificates) ? tutor.certificates : [];
   const locationText = [tutor?.address, tutor?.district, tutor?.city].filter(Boolean).join(", ");
-  const hours =
-    bookingMode === "custom"
-      ? computeCustomHours(customStart, customEnd)
-      : isRecurringPackage
-        ? computeCustomHours(recurringStart, recurringEnd)
-        : selectedSlot
-          ? slotHours(selectedSlot)
-          : 0;
+  const hours = selectedSlot ? slotHours(selectedSlot) : 0;
   const hourlyRate = Number(tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? tutor?.hourlyRateMax ?? tutor?.price ?? 0);
   const sessionPrice = Math.round(hours * hourlyRate);
   const priceText = formatVnd(hourlyRate);
@@ -1025,7 +852,13 @@ export default function TutorProfile() {
                         slots={slots}
                         busySlots={tutor?.busySlots || []}
                         selectedDate={scheduledDate}
-                        onSelectDate={(dateKey) => setScheduledDate(dateKey)}
+                        onSelectDate={(dateKey) => {
+                          setScheduledDate(dateKey);
+                          setSelectedSlot(null);
+                          setBookingError("");
+                          setBookingOk("");
+                        }}
+                        bookingType={bookingType}
                       />
                       <div className="space-y-2">
                         <p className="text-xs font-semibold text-slate-600">
@@ -1038,36 +871,91 @@ export default function TutorProfile() {
                             if (slot.isRecurring && slot.dayOfWeek != null) {
                               const d = new Date(`${scheduledDate}T12:00:00`);
                               const isoDay = d.getDay() === 0 ? 7 : d.getDay();
-                              return Number(slot.dayOfWeek) === isoDay && !(slot.bookedDates || []).includes(scheduledDate);
+                              const normDay = Number(slot.dayOfWeek) === 0 ? 7 : Number(slot.dayOfWeek);
+                              return normDay === isoDay;
                             }
                             return false;
-                          }).filter((slot) => !(tutor?.busySlots || []).some((b) =>
-                            b.scheduledDate === scheduledDate &&
-                            b.startTime < slot.endTime &&
-                            b.endTime > slot.startTime &&
-                            (learningType === "Private" || b.learningType !== "Group" || b.sessionStatus === "Full")
-                          ));
-                          if (dateSlots.length === 0) return <p className="text-xs text-slate-400">Không còn khung giờ khả dụng.</p>;
-                          return dateSlots.map((slot) => (
-                            <button
-                              key={slot.slotId}
-                              type="button"
-                              onClick={() => handleSelectSlot(slot)}
-                              className={`w-full text-left rounded-xl border px-3 py-2.5 transition ${
-                                selectedSlot?.slotId === slot.slotId
-                                  ? "border-brand-600 bg-brand-50 shadow-sm"
-                                  : "border-slate-200 hover:border-brand-300"
-                              }`}
-                            >
-                              <span className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
-                                <Clock size={14} className="text-brand-600" />
-                                {slot.startTime} – {slot.endTime}
-                              </span>
-                              <span className="block text-[11px] text-slate-500 mt-1">
-                                {slotHours(slot)} giờ • {formatVnd(Math.round(slotHours(slot) * (tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? 0)))}
-                              </span>
-                            </button>
-                          ));
+                          });
+                          if (dateSlots.length === 0) return <p className="text-xs text-slate-400">Không có khung giờ dạy trong ngày này.</p>;
+                          return dateSlots.map((slot) => {
+                            const session = (tutor?.busySlots || []).find((b) =>
+                              b.scheduledDate === scheduledDate &&
+                              b.startTime < slot.endTime &&
+                              b.endTime > slot.startTime
+                            );
+                            const isGroupSession = session?.learningType === "Group";
+                            const isPrivateSession = session?.learningType === "Private";
+                            const currentStudents = isGroupSession ? (session.currentStudents ?? 0) : 0;
+                            const maxCapacity = isGroupSession ? (session.maxCapacity ?? 5) : (slot.maxCapacity ?? 5);
+                            const isFull = isGroupSession && (session.sessionStatus === "Full" || currentStudents >= maxCapacity);
+                            const tooClose = isWithinMinAdvanceHours(scheduledDate, slot.startTime, 13);
+
+                            let disabled = tooClose;
+                            let statusText = "";
+                            let badgeClass = "bg-emerald-100 text-emerald-700";
+
+                            if (bookingType === "PRIVATE") {
+                              if (session || (!slot.isRecurring && slot.isBooked)) {
+                                disabled = true;
+                                statusText = isGroupSession ? `Đã có lớp (${currentStudents}/${maxCapacity})` : "Đã đặt 1-1";
+                                badgeClass = "bg-slate-200 text-slate-600";
+                              } else if (tooClose) {
+                                statusText = "Quá sát giờ";
+                                badgeClass = "bg-amber-100 text-amber-700";
+                              } else {
+                                statusText = "Còn trống 1-1";
+                              }
+                            } else {
+                              if (isPrivateSession) {
+                                disabled = true;
+                                statusText = "Đã đặt 1-1";
+                                badgeClass = "bg-slate-200 text-slate-600";
+                              } else if (isFull) {
+                                disabled = true;
+                                statusText = `Đã đầy (${currentStudents}/${maxCapacity})`;
+                                badgeClass = "bg-rose-100 text-rose-700";
+                              } else if (!slot.isRecurring && slot.isBooked && !session) {
+                                disabled = true;
+                                statusText = "Đã đặt";
+                                badgeClass = "bg-slate-200 text-slate-600";
+                              } else if (tooClose) {
+                                statusText = `${currentStudents}/${maxCapacity} · Quá sát giờ`;
+                                badgeClass = "bg-amber-100 text-amber-700";
+                              } else {
+                                statusText = `${currentStudents}/${maxCapacity} học viên`;
+                              }
+                            }
+
+                            const isSlotSelected = selectedSlot?.slotId === slot.slotId;
+                            return (
+                              <button
+                                key={slot.slotId}
+                                type="button"
+                                disabled={disabled}
+                                onClick={() => !disabled && handleSelectSlot(slot)}
+                                className={`w-full text-left rounded-xl border px-3 py-2.5 transition ${
+                                  disabled
+                                    ? "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed opacity-75"
+                                    : isSlotSelected
+                                      ? "border-brand-600 bg-brand-50 shadow-sm"
+                                      : "border-slate-200 hover:border-brand-300"
+                                }`}
+                              >
+                                <span className="flex items-center justify-between gap-1.5">
+                                  <span className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
+                                    <Clock size={14} className={disabled ? "text-slate-400" : "text-brand-600"} />
+                                    {slot.startTime} – {slot.endTime}
+                                  </span>
+                                </span>
+                                <span className="block text-[11px] text-slate-500 mt-1">
+                                  {slotHours(slot)} giờ • {formatVnd(Math.round(slotHours(slot) * hourlyRate))}
+                                </span>
+                                <span className={`inline-block mt-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full ${badgeClass}`}>
+                                  {statusText}
+                                </span>
+                              </button>
+                            );
+                          });
                         })()}
                       </div>
                     </div>
@@ -1165,7 +1053,7 @@ export default function TutorProfile() {
                 <div className="bg-white rounded-2xl border border-slate-100 p-6">
                   <h2 className="font-semibold text-slate-900 mb-1">Đặt lịch học</h2>
                   <p className="text-xs text-slate-500 mb-3">
-                    Chọn khung giờ có sẵn (tự nhận ngay) hoặc đặt lịch theo yêu cầu (Other).
+                    Chọn hình thức học và khung giờ phù hợp từ lịch trống bên trái.
                   </p>
 
                   {!isLoggedIn() ? (
@@ -1177,38 +1065,39 @@ export default function TutorProfile() {
                   ) : !canBook ? (
                     <p className="text-sm text-slate-500">Chỉ học viên hoặc phụ huynh mới đặt được lịch.</p>
                   ) : (
-                    <form onSubmit={handleBook} className="space-y-3">
-                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+                    <form onSubmit={(e) => handleBook(e, true)} className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={() => {
-                            setBookingMode("preset");
+                            setBookingType("GROUP");
                             setBookingError("");
-                            setCustomBookingNotice(null);
+                            setBookingOk("");
                           }}
-                          className={`py-2 px-2 rounded-lg text-xs font-semibold transition ${
-                            bookingMode === "preset"
-                              ? "bg-white text-brand-700 shadow-xs"
-                              : "text-slate-600 hover:text-slate-900"
+                          className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                            bookingType === "GROUP"
+                              ? "border-brand-600 bg-brand-50 text-brand-800 shadow-xs"
+                              : "border-slate-200 text-slate-700 hover:border-brand-300"
                           }`}
                         >
-                          Theo lịch rảnh
+                          <span className="block text-xs font-bold">Học theo lớp</span>
+                          <span className="block mt-0.5 text-[10px] text-slate-500">Lớp nhóm · Tối đa 5 học viên</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            setBookingMode("custom");
+                            setBookingType("PRIVATE");
                             setBookingError("");
                             setBookingOk("");
-                            if (!scheduledDate) setScheduledDate(localTodayStr());
                           }}
-                          className={`py-2 px-2 rounded-lg text-xs font-semibold transition ${
-                            bookingMode === "custom"
-                              ? "bg-white text-brand-700 shadow-xs"
-                              : "text-slate-600 hover:text-slate-900"
+                          className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                            bookingType === "PRIVATE"
+                              ? "border-brand-600 bg-brand-50 text-brand-800 shadow-xs"
+                              : "border-slate-200 text-slate-700 hover:border-brand-300"
                           }`}
                         >
-                          Đặt theo yêu cầu (Other)
+                          <span className="block text-xs font-bold">Kèm 1-1</span>
+                          <span className="block mt-0.5 text-[10px] text-slate-500">Học riêng với gia sư</span>
                         </button>
                       </div>
 
@@ -1228,28 +1117,6 @@ export default function TutorProfile() {
                       {bookingOk && (
                         <div className="text-sm text-verified-600 bg-verified-50 rounded-lg px-3 py-2">{bookingOk}</div>
                       )}
-                      {customBookingNotice && (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3 text-xs text-amber-900 space-y-2">
-                          <p className="font-semibold">{customBookingNotice.message}</p>
-                          <p className="text-amber-700">
-                            Đơn đang nằm trong Giỏ hàng ở trạng thái <strong>Chờ gia sư xác nhận</strong> (chưa thể thanh toán). Khi gia sư đồng ý, bạn sẽ nhận thông báo để thanh toán.
-                          </p>
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            <Link
-                              to="/cart"
-                              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition"
-                            >
-                              Mở giỏ hàng
-                            </Link>
-                            <Link
-                              to="/bookings"
-                              className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-50 text-amber-900 font-semibold transition"
-                            >
-                              Xem lịch học
-                            </Link>
-                          </div>
-                        </div>
-                      )}
 
                       <label className="block text-sm text-slate-600">
                         Môn học
@@ -1267,223 +1134,7 @@ export default function TutorProfile() {
                         </select>
                       </label>
 
-                      <div>
-                        <p className="text-sm text-slate-600 mb-1.5">Hình thức học</p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => { setLearningType("Group"); setBookingError(""); }}
-                            className={`rounded-xl border px-3 py-2.5 text-left transition ${
-                              learningType === "Group"
-                                ? "border-brand-600 bg-brand-50 text-brand-800"
-                                : "border-slate-200 text-slate-700 hover:border-brand-300"
-                            }`}
-                          >
-                            <span className="block text-xs font-bold">Học theo lớp</span>
-                            <span className="block mt-0.5 text-[10px] text-slate-500">Tối đa 5 học viên</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setLearningType("Private"); setBookingError(""); }}
-                            className={`rounded-xl border px-3 py-2.5 text-left transition ${
-                              learningType === "Private"
-                                ? "border-brand-600 bg-brand-50 text-brand-800"
-                                : "border-slate-200 text-slate-700 hover:border-brand-300"
-                            }`}
-                          >
-                            <span className="block text-xs font-bold">Kèm 1-1</span>
-                            <span className="block mt-0.5 text-[10px] text-slate-500">Học riêng gia sư</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {bookingMode === "preset" && (
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <label className="block text-sm text-slate-600">
-                            Lịch định kỳ
-                            <select
-                              value={isRecurringPackage ? recurringPattern : "single"}
-                              onChange={(e) => {
-                                if (e.target.value === "single") {
-                                  setIsRecurringPackage(false);
-                                } else {
-                                  setIsRecurringPackage(true);
-                                  setRecurringPattern(e.target.value);
-                                }
-                                setBookingError("");
-                              }}
-                              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
-                            >
-                              <option value="single">Một buổi</option>
-                              <option value="246">Thứ 2 - 4 - 6</option>
-                              <option value="357">Thứ 3 - 5 - 7</option>
-                            </select>
-                          </label>
-                          {isRecurringPackage && (
-                            <label className="block text-sm text-slate-600">
-                              Thời hạn
-                              <select
-                                value={recurringMonths}
-                                onChange={(e) => setRecurringMonths(Number(e.target.value))}
-                                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
-                              >
-                                {Array.from({ length: 12 }, (_, i) => i + 1).map((months) => (
-                                  <option key={months} value={months}>{months === 1 ? "1 tháng" : `${months} tháng`}</option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                          </div>
-                          {isRecurringPackage && (
-                            <div className="space-y-2 rounded-xl border border-brand-100 bg-brand-50/30 p-3">
-                              <div className="grid grid-cols-2 gap-2">
-                                <label className="block text-xs font-medium text-slate-700">
-                                  Giờ bắt đầu
-                                  <input type="time" value={recurringStart} onChange={(e) => setRecurringStart(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
-                                </label>
-                                <label className="block text-xs font-medium text-slate-700">
-                                  Giờ kết thúc
-                                  <input type="time" value={recurringEnd} onChange={(e) => setRecurringEnd(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
-                                </label>
-                              </div>
-                              {recurringEnd <= recurringStart ? (
-                                <p className="text-xs text-red-600">Giờ kết thúc phải sau giờ bắt đầu.</p>
-                              ) : (
-                                <div className="text-xs text-slate-700">
-                                  <p className="font-semibold text-slate-900 mb-1">
-                                    {recurringPattern === "246" ? "Thứ 2, 4, 6" : "Thứ 3, 5, 7"} • {recurringStart}–{recurringEnd}
-                                  </p>
-                                  <p>Thời hạn: {recurringMonths} tháng • Dự kiến {recurringOverview.length} buổi</p>
-                                  {recurringOverview.length > 0 && (
-                                    <p className="mt-1 text-[11px] text-slate-500">
-                                      Các buổi: {recurringOverview.slice(0, 8).map((d) => d.split("-").reverse().join("/")).join(", ")}
-                                      {recurringOverview.length > 8 ? "..." : ""}
-                                    </p>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {bookingMode === "custom" ? (
-                        <div className="space-y-3 rounded-xl border border-brand-100 bg-brand-50/30 p-3">
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <label className="block text-xs font-medium text-slate-700">
-                              Từ ngày
-                              <input
-                                type="date"
-                                min={localTodayStr()}
-                                value={customFrom}
-                                onChange={(e) => {
-                                  const next = e.target.value;
-                                  setCustomFrom(next);
-                                  if (customTo && customTo < next) setCustomTo(next);
-                                  setScheduledDate("");
-                                  setBookingError("");
-                                  setCustomBookingNotice(null);
-                                }}
-                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-                              />
-                            </label>
-                            <label className="block text-xs font-medium text-slate-700">
-                              Đến ngày
-                              <input
-                                type="date"
-                                min={customFrom || localTodayStr()}
-                                value={customTo}
-                                onChange={(e) => {
-                                  setCustomTo(e.target.value);
-                                  setScheduledDate("");
-                                  setBookingError("");
-                                  setCustomBookingNotice(null);
-                                }}
-                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-                              />
-                            </label>
-                          </div>
-                          {customFrom && customTo && (
-                            <div className="space-y-2">
-                              <BookingAvailabilityCalendar
-                                slots={tutor?.availableSlots || []}
-                                busySlots={tutor?.busySlots || []}
-                                rangeStart={customFrom}
-                                rangeEnd={customTo}
-                                selectedDate={scheduledDate}
-                                onSelectDate={(dateKey) => {
-                                  setScheduledDate(dateKey);
-                                  const first = (customRangeSlotsByDate[dateKey] || [])[0];
-                                  if (first) {
-                                    setCustomStart(first.startTime);
-                                    setCustomEnd(first.endTime);
-                                  }
-                                  setBookingError("");
-                                  setCustomBookingNotice(null);
-                                }}
-                              />
-                              {scheduledDate ? (
-                                <div className="space-y-1.5">
-                                  <p className="text-xs font-semibold text-slate-700">
-                                    Khung giờ ngày {scheduledDate.split("-").reverse().join("/")}
-                                  </p>
-                                  {(customRangeSlotsByDate[scheduledDate] || []).length === 0 ? (
-                                    <p className="text-xs text-slate-400">Không còn khung giờ khả dụng.</p>
-                                  ) : (
-                                    (customRangeSlotsByDate[scheduledDate] || []).map((slot) => (
-                                      <button
-                                        key={`${slot.slotId}-${scheduledDate}`}
-                                        type="button"
-                                        onClick={() => {
-                                          setCustomStart(slot.startTime);
-                                          setCustomEnd(slot.endTime);
-                                          setBookingError("");
-                                        }}
-                                        className={`w-full flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${
-                                          customStart === slot.startTime && customEnd === slot.endTime
-                                            ? "border-brand-600 bg-brand-50 text-brand-800 font-bold"
-                                            : "border-slate-200 bg-white text-slate-700 hover:border-brand-300"
-                                        }`}
-                                      >
-                                        <span>{slot.startTime} – {slot.endTime}</span>
-                                        <span>{slotHours(slot)} giờ</span>
-                                      </button>
-                                    ))
-                                  )}
-                                </div>
-                              ) : (
-                                <p className="text-xs text-slate-500">Chọn một ngày có lịch trống trong khoảng đã chọn.</p>
-                              )}
-                            </div>
-                          )}
-                          {scheduledDate && customStart && customEnd && (
-                            <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px]">
-                              <p className="font-semibold text-slate-800">Các buổi học dự kiến hàng tuần</p>
-                              {customRecurringPreview.available.length > 0 ? (
-                                <p className="mt-1 text-emerald-700">
-                                  {customRecurringPreview.available.map((dateKey) => dateKey.split("-").reverse().join("/")).join(", ")}
-                                </p>
-                              ) : (
-                                <p className="mt-1 text-slate-500">Chưa có buổi khả dụng trong khoảng đã chọn.</p>
-                              )}
-                              {customRecurringPreview.conflicts.length > 0 && (
-                                <p className="mt-1.5 text-red-700">
-                                  Xung đột: {customRecurringPreview.conflicts.map((item) => `${item.dateKey.split("-").reverse().join("/")} (${item.reason})`).join("; ")}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                          {customTimeCheck.overlap && (
-                            <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800">
-                              <strong>Đã trùng lịch với gia sư</strong> ({customTimeCheck.overlap.startTime}–{customTimeCheck.overlap.endTime} ngày {scheduledDate}). Vui lòng chọn giờ khác.
-                            </div>
-                          )}
-                          <p className="text-[11px] text-slate-600 leading-relaxed">
-                            Lịch theo yêu cầu cần đợi gia sư xác nhận. Sau khi gia sư đồng ý, bạn cần thanh toán trong vòng 12 giờ (không thể đặt trong vòng 13 giờ trước buổi học).
-                          </p>
-                        </div>
-                      ) : selectedSlot?.isRecurring && !selectedSlot?.specificDate && (
+                      {selectedSlot?.isRecurring && !selectedSlot?.specificDate && (
                         <div className="space-y-2">
                           <label className="block text-sm text-slate-600 font-medium">
                             Ngày học
@@ -1496,14 +1147,13 @@ export default function TutorProfile() {
                                 setBookingError("");
                               }}
                               className={`mt-1 w-full rounded-lg border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 ${
-                                !dateValidation.valid || selectedDateIsBooked
+                                !dateValidation.valid || selectedSlotStatus?.blocked
                                   ? "border-amber-400 bg-amber-50/40 focus:ring-amber-400/40 text-amber-950 font-medium"
                                   : "border-slate-200 focus:ring-brand-500/40 focus:border-brand-500"
                               }`}
                             />
                           </label>
 
-                          {/* Gợi ý các ngày khớp thứ trong 4 tuần tới */}
                           {upcomingDates.length > 0 && (
                             <div>
                               <p className="text-[11px] text-slate-500 mb-1.5 font-medium flex items-center gap-1">
@@ -1524,13 +1174,13 @@ export default function TutorProfile() {
                                       item.isBooked
                                         ? "bg-slate-100 text-slate-400 border-slate-200 line-through cursor-not-allowed"
                                         : scheduledDate === item.dateStr
-                                        ? "bg-brand-600 text-white border-brand-600 shadow-sm"
-                                        : "bg-slate-50 text-slate-700 border-slate-200 hover:border-brand-400 hover:bg-white"
+                                          ? "bg-brand-600 text-white border-brand-600 shadow-sm"
+                                          : "bg-slate-50 text-slate-700 border-slate-200 hover:border-brand-400 hover:bg-white"
                                     }`}
                                   >
                                     {item.displayStr}
                                     {item.isBooked ? (
-                                      <span className="ml-1 text-[10px]">(Đã đặt)</span>
+                                      <span className="ml-1 text-[10px]">(Đã đầy)</span>
                                     ) : (
                                       item.dateStr === firstOpenDateStr && (
                                         <span className="ml-1 text-[10px] opacity-80">(Gần nhất)</span>
@@ -1538,19 +1188,6 @@ export default function TutorProfile() {
                                     )}
                                   </button>
                                 ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Cảnh báo ngày không khớp thứ hoặc đã có người đặt */}
-                          {selectedDateIsBooked && (
-                            <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start gap-2">
-                              <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
-                              <div>
-                                <p className="font-semibold text-red-900">Ngày này đã có người đặt!</p>
-                                <p className="mt-0.5 text-red-700 leading-relaxed">
-                                  Vui lòng chọn một ngày trống khác ở trên.
-                                </p>
                               </div>
                             </div>
                           )}
@@ -1572,23 +1209,32 @@ export default function TutorProfile() {
                       )}
 
                       <p className="text-xs text-slate-500">
-                        {bookingMode === "custom"
-                          ? hours > 0
-                            ? `Yêu cầu lịch: ${scheduledDate || "Chưa chọn ngày"} • ${customStart}–${customEnd} (${hours} giờ)`
-                            : "Chọn ngày và khung giờ hợp lệ."
-                          : isRecurringPackage
-                            ? `Lịch định kỳ: ${recurringPattern === "246" ? "Thứ 2, 4, 6" : "Thứ 3, 5, 7"} • ${recurringStart}–${recurringEnd} (${hours} giờ) • ${recurringMonths} tháng`
-                          : selectedSlot
-                            ? `Đã chọn: ${formatDay(selectedSlot)} • ${selectedSlot.startTime}–${selectedSlot.endTime} (${hours} giờ)`
-                            : "Chưa chọn khung giờ bên trái."}
-                        {bookingMode === "preset" || bookingMode === "custom"
-                            ? ` • ${learningType === "Group" ? "Học theo lớp" : "Kèm 1-1"}`
-                            : ""}
+                        {selectedSlot
+                          ? `Đã chọn: ${scheduledDate ? `${scheduledDate.split("-").reverse().join("/")} • ` : ""}${formatDay(selectedSlot)} • ${selectedSlot.startTime}–${selectedSlot.endTime} (${hours} giờ) • ${bookingType === "GROUP" ? "Học theo lớp" : "Kèm 1-1"}`
+                          : "Chưa chọn khung giờ bên trái."}
                       </p>
 
-                      {((bookingMode === "custom" && hours > 0) || (bookingMode === "preset" && selectedSlot)) && (
+                      {selectedSlot && selectedSlotStatus?.blocked && (
+                        <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start gap-2">
+                          <AlertCircle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                          <span>{selectedSlotStatus.reason}</span>
+                        </div>
+                      )}
+
+                      {selectedSlot && bookingType === "GROUP" && selectedSlotStatus && !selectedSlotStatus.blocked && (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs flex items-center justify-between">
+                          <span className="text-slate-700 font-medium">Sĩ số lớp hiện tại</span>
+                          <span className="font-bold text-emerald-700">
+                            {selectedSlotStatus.currentStudents}/{selectedSlotStatus.maxCapacity} học viên · Còn chỗ
+                          </span>
+                        </div>
+                      )}
+
+                      {selectedSlot && (
                         <div className="text-sm text-slate-600">
-                          <p className="font-medium text-slate-700">Học phí buổi này</p>
+                          <p className="font-medium text-slate-700">
+                            {bookingType === "GROUP" ? "Học phí theo lớp" : "Học phí kèm 1-1"}
+                          </p>
                           <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 font-semibold">
                             {formatVnd(sessionPrice)}
                           </p>
@@ -1601,15 +1247,9 @@ export default function TutorProfile() {
                       <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/60 p-3 text-xs text-emerald-950 flex items-start gap-2.5">
                         <ShieldCheck size={18} className="text-emerald-600 shrink-0 mt-0.5" />
                         <div>
-                          <p className="font-bold text-slate-900">
-                            {bookingMode === "custom"
-                              ? "Thanh toán sau khi gia sư xác nhận"
-                              : "Tự động xác nhận ngay khi thanh toán"}
-                          </p>
+                          <p className="font-bold text-slate-900">Tự động xác nhận ngay khi thanh toán</p>
                           <p className="text-slate-600 mt-0.5 text-[11px] leading-relaxed">
-                            {bookingMode === "custom"
-                              ? "Đơn theo yêu cầu sẽ vào giỏ hàng ở trạng thái chờ duyệt. Khi gia sư đồng ý, bạn cần thanh toán qua PayOS trong vòng 12 giờ, nếu không lịch sẽ tự động hủy."
-                              : "Lịch gia sư mở sẵn không cần chờ duyệt thêm — vui lòng thanh toán qua PayOS trong vòng 12 giờ sau khi đặt, nếu không lịch sẽ tự động hủy."}
+                            Lịch gia sư mở sẵn không cần chờ duyệt thêm — vui lòng thanh toán qua PayOS trong vòng 12 giờ sau khi đặt, nếu không lịch sẽ tự động hủy.
                           </p>
                         </div>
                       </div>
@@ -1620,44 +1260,48 @@ export default function TutorProfile() {
                         </p>
                       )}
 
-                      {bookingMode === "custom" ? (
-                        <div className="pt-2">
-                          <button
-                            type="submit"
-                            disabled={bookingLoading || !customTimeCheck.valid}
-                            className="w-full bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-4 transition shadow-sm flex items-center justify-center gap-2"
-                          >
-                            {bookingLoading ? "Đang gửi yêu cầu..." : "Đặt lịch theo yêu cầu (Other)"}
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-                          <button
-                            type="button"
-                            onClick={(e) => handleBook(e, true)}
-                            disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked || presetTooClose}
-                            className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
-                          >
-                            {bookingLoading ? (
-                              "Đang xử lý..."
-                            ) : (
-                              <>
-                                <Wallet size={16} />
-                                Thanh toán ngay
-                              </>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => handleBook(e, false)}
-                            disabled={bookingLoading || slots.length === 0 || !dateValidation.valid || selectedDateIsBooked || presetTooClose}
-                            className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
-                          >
-                            <ShoppingCart size={16} />
-                            Thêm vào giỏ
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                        <button
+                          type="button"
+                          onClick={(e) => handleBook(e, true)}
+                          disabled={
+                            bookingLoading ||
+                            slots.length === 0 ||
+                            !selectedSlot ||
+                            !scheduledDate ||
+                            !dateValidation.valid ||
+                            selectedSlotStatus?.blocked ||
+                            presetTooClose
+                          }
+                          className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
+                        >
+                          {bookingLoading ? (
+                            "Đang xử lý..."
+                          ) : (
+                            <>
+                              <Wallet size={16} />
+                              Thanh toán ngay
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleBook(e, false)}
+                          disabled={
+                            bookingLoading ||
+                            slots.length === 0 ||
+                            !selectedSlot ||
+                            !scheduledDate ||
+                            !dateValidation.valid ||
+                            selectedSlotStatus?.blocked ||
+                            presetTooClose
+                          }
+                          className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
+                        >
+                          <ShoppingCart size={16} />
+                          Thêm vào giỏ
+                        </button>
+                      </div>
                     </form>
                   )}
                 </div>

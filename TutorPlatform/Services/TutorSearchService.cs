@@ -309,7 +309,8 @@ namespace TutorPlatform.Services
                 .Where(b => b.TutorId == tutorId
                     && b.ScheduledDate >= today
                     && b.Status != "Cancelled"
-                    && b.Status != "Rejected")
+                    && b.Status != "Rejected"
+                    && b.Status != "Excused")
                 .Select(b => new { b.SlotId, b.StudentId, b.ScheduledDate, b.StartTime, b.EndTime, b.TeachingMode, b.Status })
                 .ToListAsync(cancellationToken);
 
@@ -329,8 +330,20 @@ namespace TutorPlatform.Services
                 return "Private";
             }
 
-            bool HasOverlapBooking(DateOnly date, TimeOnly start, TimeOnly end) =>
-                activeBookings.Any(b => b.ScheduledDate == date && b.StartTime < end && b.EndTime > start);
+            bool HasFullOrPrivateOverlapBooking(DateOnly date, TimeOnly start, TimeOnly end)
+            {
+                var overlapping = activeBookings
+                    .Where(b => b.ScheduledDate == date && b.StartTime < end && b.EndTime > start)
+                    .ToList();
+                if (overlapping.Count == 0) return false;
+                if (overlapping.Any(b => ResolveLearningType(b.TeachingMode) == "Private")) return true;
+                var groupCount = overlapping
+                    .Where(b => ResolveLearningType(b.TeachingMode) == "Group")
+                    .Select(b => b.StudentId)
+                    .Distinct()
+                    .Count();
+                return groupCount >= 5;
+            }
 
             var recurringSignatures = tp.AvailabilitySlots
                 .Where(s => s.IsRecurring)
@@ -401,7 +414,7 @@ namespace TutorPlatform.Services
                         if (s.IsBooked || s.SpecificDate == null) return false;
                         if (s.SpecificDate < today) return false;
                         if (s.SpecificDate == today && s.StartTime <= nowTime) return false;
-                        if (HasOverlapBooking(s.SpecificDate.Value, s.StartTime, s.EndTime)) return false;
+                        if (HasFullOrPrivateOverlapBooking(s.SpecificDate.Value, s.StartTime, s.EndTime)) return false;
                         if (recurringSignatures.Contains((ToIsoDay(s.SpecificDate.Value), s.StartTime, s.EndTime))) return false;
                         return true;
                     })

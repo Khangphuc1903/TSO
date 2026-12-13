@@ -409,7 +409,32 @@ public class PaymentService
             {
                 var slot = await _db.AvailabilitySlots.FirstOrDefaultAsync(s => s.SlotId == slotId, ct);
                 if (slot is { IsRecurring: false })
-                    slot.IsBooked = true;
+                {
+                    var isGroupBooking = booking.TeachingMode != null &&
+                        booking.TeachingMode.Contains("GROUP", StringComparison.OrdinalIgnoreCase);
+                    if (!isGroupBooking)
+                    {
+                        slot.IsBooked = true;
+                    }
+                    else
+                    {
+                        var groupCount = await _db.Bookings
+                            .Where(b => b.TutorId == booking.TutorId &&
+                                b.ScheduledDate == booking.ScheduledDate &&
+                                b.Status != "Cancelled" &&
+                                b.Status != "Rejected" &&
+                                b.Status != "Excused" &&
+                                b.StartTime < booking.EndTime &&
+                                b.EndTime > booking.StartTime &&
+                                b.TeachingMode != null &&
+                                b.TeachingMode.Contains("GROUP"))
+                            .Select(b => b.StudentId)
+                            .Distinct()
+                            .CountAsync(ct);
+                        if (groupCount >= 5)
+                            slot.IsBooked = true;
+                    }
+                }
             }
         }
         return sosSessionId;
