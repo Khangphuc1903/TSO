@@ -365,6 +365,7 @@ public class BookingService
             .Include(b => b.Payments)
             .Include(b => b.Review)
             .Include(b => b.BookingReschedules)
+                .ThenInclude(r => r.RequestedByNavigation)
             .AsQueryable();
 
         var asTutor = role.Equals("Tutor", StringComparison.OrdinalIgnoreCase)
@@ -411,7 +412,11 @@ public class BookingService
             var lastPayment = successOrRefunded ?? b.Payments.OrderByDescending(p => p.CreatedAt).FirstOrDefault();
             var latestAbsence = b.BookingReschedules
                 .OrderByDescending(r => r.CreatedAt)
-                .FirstOrDefault(r => r.Reason != null);
+                .FirstOrDefault(IsAbsenceRequest);
+            var latestScheduleChange = b.BookingReschedules
+                .Where(IsScheduleChangeRequest)
+                .OrderByDescending(r => r.CreatedAt)
+                .FirstOrDefault();
             return new BookingListItemDto
             {
                 BookingId = b.BookingId,
@@ -450,7 +455,18 @@ public class BookingService
                 AbsenceRequestStatus = latestAbsence?.Status,
                 AbsenceRequestReason = latestAbsence?.Reason,
                 AbsenceRequestId = latestAbsence?.RescheduleId,
-                AbsenceRequesterId = latestAbsence?.RequestedBy
+                AbsenceRequesterId = latestAbsence?.RequestedBy,
+                ScheduleChangeStatus = latestScheduleChange?.Status,
+                ScheduleChangeReason = latestScheduleChange?.Reason,
+                ScheduleChangeRequestId = latestScheduleChange?.RescheduleId,
+                ScheduleChangeRequesterId = latestScheduleChange?.RequestedBy,
+                ScheduleChangeRequesterName = latestScheduleChange?.RequestedByNavigation.FullName,
+                ScheduleChangeOldDate = latestScheduleChange?.OldDate.ToString("yyyy-MM-dd"),
+                ScheduleChangeOldStartTime = latestScheduleChange?.OldStartTime.ToString("HH:mm"),
+                ScheduleChangeOldEndTime = latestScheduleChange?.OldEndTime.ToString("HH:mm"),
+                ScheduleChangeNewDate = latestScheduleChange?.NewDate.ToString("yyyy-MM-dd"),
+                ScheduleChangeNewStartTime = latestScheduleChange?.NewStartTime.ToString("HH:mm"),
+                ScheduleChangeNewEndTime = latestScheduleChange?.NewEndTime.ToString("HH:mm")
             };
         }).ToList();
     }
@@ -458,6 +474,8 @@ public class BookingService
     public async Task<(bool Success, int StatusCode, string Message, int? Data)> RequestAbsenceAsync(
         int userId, int bookingId, AbsenceRequestDto dto, CancellationToken cancellationToken)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockBookingRowAsync(bookingId, cancellationToken);
         var booking = await _db.Bookings
             .Include(b => b.BookingReschedules)
             .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
@@ -493,6 +511,7 @@ public class BookingService
         };
         _db.BookingReschedules.Add(request);
         await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
 
         var recipientId = userId == booking.StudentId ? booking.TutorId : booking.StudentId;
         var senderLabel = userId == booking.StudentId ? "Học viên" : "Gia sư";
@@ -511,6 +530,8 @@ public class BookingService
     public async Task<(bool Success, int StatusCode, string Message)> RespondAbsenceAsync(
         int userId, int bookingId, int requestId, bool approve, CancellationToken cancellationToken)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockBookingRowAsync(bookingId, cancellationToken);
         var booking = await _db.Bookings
             .Include(b => b.BookingReschedules)
             .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
@@ -518,15 +539,13 @@ public class BookingService
         if (booking == null)
             return (false, 404, "Không tìm thấy buổi học.");
 
-        var request = booking.BookingReschedules.FirstOrDefault(r => r.RescheduleId == requestId);
+        var request = booking.BookingReschedules.FirstOrDefault(r => r.RescheduleId == requestId && IsAbsenceRequest(r));
         if (request == null)
             return (false, 404, "Không tìm thấy yêu cầu xin nghỉ.");
         if (request.Status != "Pending")
             return (false, 400, "Yêu cầu xin nghỉ không còn ở trạng thái chờ xử lý.");
         if (request.RequestedBy == userId)
             return (false, 403, "Người gửi yêu cầu không thể tự duyệt yêu cầu của chính mình.");
-
-        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
 
         request.Status = approve ? "Approved" : "Rejected";
         request.ReviewedBy = userId;
@@ -565,6 +584,8 @@ public class BookingService
     public async Task<(bool Success, int StatusCode, string Message)> CancelAbsenceAsync(
         int userId, int bookingId, int requestId, CancellationToken cancellationToken)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockBookingRowAsync(bookingId, cancellationToken);
         var booking = await _db.Bookings
             .Include(b => b.BookingReschedules)
             .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
@@ -572,7 +593,7 @@ public class BookingService
         if (booking == null)
             return (false, 404, "Không tìm thấy buổi học.");
 
-        var request = booking.BookingReschedules.FirstOrDefault(r => r.RescheduleId == requestId);
+        var request = booking.BookingReschedules.FirstOrDefault(r => r.RescheduleId == requestId && IsAbsenceRequest(r));
         if (request == null)
             return (false, 404, "Không tìm thấy yêu cầu xin nghỉ.");
         if (request.RequestedBy != userId)
@@ -584,7 +605,285 @@ public class BookingService
         request.ReviewedBy = userId;
         request.ReviewedAt = DateTime.Now;
         await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+
+        var recipientId = userId == booking.StudentId ? booking.TutorId : booking.StudentId;
+        await _notifications.NotifyAsync(
+            recipientId,
+            "AbsenceCancelled",
+            "Yêu cầu xin nghỉ đã được hủy",
+            $"Yêu cầu xin nghỉ buổi ngày {booking.ScheduledDate:dd/MM/yyyy} đã được người gửi hủy.",
+            "Booking",
+            bookingId,
+            cancellationToken);
         return (true, 200, "Đã hủy yêu cầu xin nghỉ.");
+    }
+
+    public async Task<(bool Success, int StatusCode, string Message, int? Data)> RequestScheduleChangeAsync(
+        int userId, int bookingId, ScheduleChangeRequestDto dto, CancellationToken cancellationToken)
+    {
+        var reason = (dto.Reason ?? "").Trim();
+        if (reason.Length > 300)
+            return (false, 400, "Lý do đổi lịch không được vượt quá 300 ký tự.", null);
+        if (dto.NewDate == default || dto.NewEndTime <= dto.NewStartTime)
+            return (false, 400, "Ngày và khung giờ mới không hợp lệ.", null);
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockBookingRowAsync(bookingId, cancellationToken);
+        var booking = await _db.Bookings
+            .Include(b => b.BookingReschedules)
+            .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
+                (b.StudentId == userId || b.TutorId == userId), cancellationToken);
+        if (booking == null)
+            return (false, 404, "Không tìm thấy buổi học.", null);
+        if (booking.Status != "Confirmed" || booking.TutorCompleted || booking.StudentCompleted)
+            return (false, 400, "Chỉ có thể đổi lịch cho buổi học đã xác nhận và chưa hoàn thành.", null);
+
+        var nowVn = DateTime.UtcNow.AddHours(7);
+        if (booking.ScheduledDate.ToDateTime(booking.StartTime) <= nowVn)
+            return (false, 400, "Không thể đổi lịch cho buổi học đã bắt đầu hoặc đã qua.", null);
+        if (dto.NewDate.ToDateTime(dto.NewStartTime) <= nowVn)
+            return (false, 400, "Thời gian mới phải nằm trong tương lai.", null);
+        if (dto.NewDate == booking.ScheduledDate &&
+            dto.NewStartTime == booking.StartTime &&
+            dto.NewEndTime == booking.EndTime)
+            return (false, 400, "Thời gian mới phải khác lịch hiện tại.", null);
+        if (dto.NewEndTime.ToTimeSpan() - dto.NewStartTime.ToTimeSpan()
+            != booking.EndTime.ToTimeSpan() - booking.StartTime.ToTimeSpan())
+            return (false, 400, "Thời lượng buổi học phải được giữ nguyên khi đổi lịch.", null);
+        if (booking.BookingReschedules.Any(r => r.Status == "Pending"))
+            return (false, 409, "Buổi học đang có một yêu cầu xin nghỉ hoặc đổi lịch chờ xử lý.", null);
+
+        var request = new BookingReschedule
+        {
+            BookingId = bookingId,
+            RequestedBy = userId,
+            OldDate = booking.ScheduledDate,
+            OldStartTime = booking.StartTime,
+            OldEndTime = booking.EndTime,
+            NewDate = dto.NewDate,
+            NewStartTime = dto.NewStartTime,
+            NewEndTime = dto.NewEndTime,
+            Status = "Pending",
+            Reason = reason.Length == 0 ? null : reason,
+            CreatedAt = DateTime.Now
+        };
+        _db.BookingReschedules.Add(request);
+        await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+
+        var recipientId = userId == booking.StudentId ? booking.TutorId : booking.StudentId;
+        var senderLabel = userId == booking.TutorId ? "Gia sư" : "Học viên/Phụ huynh";
+        await _notifications.NotifyAsync(
+            recipientId,
+            "BookingRescheduleRequested",
+            "Có yêu cầu đổi lịch học",
+            $"{senderLabel} đề xuất đổi lịch từ {FormatSchedule(booking.ScheduledDate, booking.StartTime, booking.EndTime)} sang {FormatSchedule(dto.NewDate, dto.NewStartTime, dto.NewEndTime)}.",
+            "Booking",
+            bookingId,
+            cancellationToken);
+
+        return (true, 201, "Đã gửi yêu cầu đổi lịch. Lịch học chỉ cập nhật sau khi bên còn lại chấp nhận.", request.RescheduleId);
+    }
+
+    public async Task<(bool Success, int StatusCode, string Message)> RespondScheduleChangeAsync(
+        int userId, int bookingId, int requestId, bool accept, CancellationToken cancellationToken)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockBookingRowAsync(bookingId, cancellationToken);
+        var booking = await _db.Bookings
+            .Include(b => b.BookingReschedules)
+            .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
+                (b.StudentId == userId || b.TutorId == userId), cancellationToken);
+        if (booking == null)
+            return (false, 404, "Không tìm thấy buổi học.");
+
+        var request = booking.BookingReschedules.FirstOrDefault(r =>
+            r.RescheduleId == requestId && IsScheduleChangeRequest(r));
+        if (request == null)
+            return (false, 404, "Không tìm thấy yêu cầu đổi lịch.");
+        if (request.Status != "Pending")
+            return (false, 409, "Yêu cầu đổi lịch đã được xử lý hoặc không còn chờ xác nhận.");
+        if (request.RequestedBy == userId)
+            return (false, 403, "Người gửi không thể tự xác nhận yêu cầu đổi lịch.");
+
+        var expectedReviewerId = request.RequestedBy == booking.StudentId
+            ? booking.TutorId
+            : booking.StudentId;
+        if (userId != expectedReviewerId)
+            return (false, 403, "Chỉ bên còn lại của buổi học mới được xử lý yêu cầu này.");
+
+        var now = DateTime.Now;
+        string? conflictMessage = null;
+        if (!accept)
+        {
+            request.Status = "Rejected";
+            request.ReviewedBy = userId;
+            request.ReviewedAt = now;
+        }
+        else
+        {
+            var scheduleIsUnchanged =
+                booking.ScheduledDate == request.OldDate &&
+                booking.StartTime == request.OldStartTime &&
+                booking.EndTime == request.OldEndTime;
+            if (!scheduleIsUnchanged)
+            {
+                conflictMessage = "Lịch học đã được thay đổi trước đó. Yêu cầu đổi lịch đã bị từ chối để tránh ghi đè lịch mới.";
+            }
+            else if (booking.Status != "Confirmed" || booking.TutorCompleted || booking.StudentCompleted)
+            {
+                conflictMessage = "Buổi học không còn ở trạng thái có thể đổi lịch. Yêu cầu đã bị từ chối.";
+            }
+            else if (request.NewDate.ToDateTime(request.NewStartTime) <= DateTime.UtcNow.AddHours(7))
+            {
+                conflictMessage = "Thời gian đề xuất đã qua. Yêu cầu đổi lịch đã bị từ chối.";
+            }
+            else
+            {
+                var tutorConflict = await _db.Bookings.AnyAsync(b =>
+                    b.BookingId != bookingId &&
+                    b.TutorId == booking.TutorId &&
+                    b.ScheduledDate == request.NewDate &&
+                    b.Status != "Cancelled" &&
+                    b.Status != "Rejected" &&
+                    b.Status != "Excused" &&
+                    b.StartTime < request.NewEndTime &&
+                    b.EndTime > request.NewStartTime, cancellationToken);
+                var studentConflict = await _db.Bookings.AnyAsync(b =>
+                    b.BookingId != bookingId &&
+                    b.StudentId == booking.StudentId &&
+                    b.ScheduledDate == request.NewDate &&
+                    b.Status != "Cancelled" &&
+                    b.Status != "Rejected" &&
+                    b.Status != "Excused" &&
+                    b.StartTime < request.NewEndTime &&
+                    b.EndTime > request.NewStartTime, cancellationToken);
+                if (tutorConflict || studentConflict)
+                    conflictMessage = tutorConflict
+                        ? "Gia sư đã có buổi học khác trùng khung giờ đề xuất. Yêu cầu đã bị từ chối."
+                        : "Học viên đã có buổi học khác trùng khung giờ đề xuất. Yêu cầu đã bị từ chối.";
+            }
+
+            request.Status = conflictMessage == null ? "Accepted" : "Rejected";
+            request.ReviewedBy = userId;
+            request.ReviewedAt = now;
+            if (conflictMessage == null)
+            {
+                if (booking.SlotId is int oldSlotId)
+                {
+                    var oldSlot = await _db.AvailabilitySlots
+                        .FirstOrDefaultAsync(s => s.SlotId == oldSlotId, cancellationToken);
+                    if (oldSlot is { IsRecurring: false })
+                        oldSlot.IsBooked = false;
+                }
+
+                booking.ScheduledDate = request.NewDate;
+                booking.StartTime = request.NewStartTime;
+                booking.EndTime = request.NewEndTime;
+                booking.SlotId = null;
+            }
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+
+        var oldSchedule = FormatSchedule(request.OldDate, request.OldStartTime, request.OldEndTime);
+        var newSchedule = FormatSchedule(request.NewDate, request.NewStartTime, request.NewEndTime);
+        if (conflictMessage != null)
+        {
+            await _notifications.NotifyAsync(
+                request.RequestedBy,
+                "BookingRescheduleRejected",
+                "Yêu cầu đổi lịch không thể thực hiện",
+                conflictMessage,
+                "Booking",
+                bookingId,
+                cancellationToken);
+            return (false, 409, conflictMessage);
+        }
+
+        if (accept)
+        {
+            var calendarNotice = "";
+            if (!string.IsNullOrWhiteSpace(booking.GoogleEventId))
+            {
+                var calendarUpdate = await _googleMeet.UpdateBookingEventAsync(
+                    booking.BookingId, booking.GoogleEventId, cancellationToken);
+                if (!calendarUpdate.Ok)
+                    calendarNotice = " Lịch Google Calendar chưa đồng bộ được; vui lòng kiểm tra lại.";
+            }
+
+            await _notifications.NotifyAsync(
+                request.RequestedBy,
+                "BookingRescheduleAccepted",
+                "Yêu cầu đổi lịch đã được chấp nhận",
+                $"Lịch học đã đổi từ {oldSchedule} sang {newSchedule}.{calendarNotice}",
+                "Booking",
+                bookingId,
+                cancellationToken);
+            await _notifications.NotifyAsync(
+                userId,
+                "BookingRescheduleAccepted",
+                "Bạn đã chấp nhận yêu cầu đổi lịch",
+                $"Lịch học đã đổi từ {oldSchedule} sang {newSchedule}.{calendarNotice}",
+                "Booking",
+                bookingId,
+                cancellationToken);
+            return (true, 200, calendarNotice.Length == 0
+                ? "Đã chấp nhận yêu cầu và cập nhật lịch học."
+                : "Đã cập nhật lịch học. Lịch Google Calendar chưa đồng bộ được.");
+        }
+
+        await _notifications.NotifyAsync(
+            request.RequestedBy,
+            "BookingRescheduleRejected",
+            "Yêu cầu đổi lịch đã bị từ chối",
+            $"Lịch học ban đầu ({oldSchedule}) vẫn được giữ nguyên.",
+            "Booking",
+            bookingId,
+            cancellationToken);
+        return (true, 200, "Đã từ chối yêu cầu. Lịch học ban đầu được giữ nguyên.");
+    }
+
+    public async Task<(bool Success, int StatusCode, string Message)> CancelScheduleChangeAsync(
+        int userId, int bookingId, int requestId, CancellationToken cancellationToken)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockBookingRowAsync(bookingId, cancellationToken);
+        var booking = await _db.Bookings
+            .Include(b => b.BookingReschedules)
+            .FirstOrDefaultAsync(b => b.BookingId == bookingId &&
+                (b.StudentId == userId || b.TutorId == userId), cancellationToken);
+        if (booking == null)
+            return (false, 404, "Không tìm thấy buổi học.");
+
+        var request = booking.BookingReschedules.FirstOrDefault(r =>
+            r.RescheduleId == requestId && IsScheduleChangeRequest(r));
+        if (request == null)
+            return (false, 404, "Không tìm thấy yêu cầu đổi lịch.");
+        if (request.RequestedBy != userId)
+            return (false, 403, "Chỉ người gửi yêu cầu mới được hủy.");
+        if (request.Status != "Pending")
+            return (false, 409, "Chỉ có thể hủy yêu cầu đổi lịch đang chờ xử lý.");
+
+        request.Status = "Cancelled";
+        request.ReviewedBy = userId;
+        request.ReviewedAt = DateTime.Now;
+        await _db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+
+        var recipientId = userId == booking.StudentId ? booking.TutorId : booking.StudentId;
+        await _notifications.NotifyAsync(
+            recipientId,
+            "BookingRescheduleCancelled",
+            "Yêu cầu đổi lịch đã được hủy",
+            "Người gửi đã hủy yêu cầu đổi lịch. Lịch hiện tại không thay đổi.",
+            "Booking",
+            bookingId,
+            cancellationToken);
+
+        return (true, 200, "Đã hủy yêu cầu đổi lịch. Lịch học ban đầu được giữ nguyên.");
     }
 
     public async Task<(bool Success, int StatusCode, string Message)> RejectAsync(int tutorId, int bookingId, CancellationToken cancellationToken)
@@ -1088,6 +1387,29 @@ public class BookingService
 
         return expired.Count;
     }
+
+    private async Task LockBookingRowAsync(int bookingId, CancellationToken cancellationToken)
+    {
+        if (!_db.Database.IsSqlServer())
+            return;
+
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT BookingId FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE BookingId = {bookingId}",
+            cancellationToken);
+    }
+
+    private static bool IsScheduleChangeRequest(BookingReschedule request) =>
+        request.OldDate != request.NewDate ||
+        request.OldStartTime != request.NewStartTime ||
+        request.OldEndTime != request.NewEndTime;
+
+    private static bool IsAbsenceRequest(BookingReschedule request) =>
+        request.OldDate == request.NewDate &&
+        request.OldStartTime == request.NewStartTime &&
+        request.OldEndTime == request.NewEndTime;
+
+    private static string FormatSchedule(DateOnly date, TimeOnly start, TimeOnly end) =>
+        $"{date:dd/MM/yyyy} ({start:HH\\:mm}-{end:HH\\:mm})";
 
     private static List<DateOnly> GenerateRecurringDates(DateOnly startDate, int months, HashSet<byte> patternDays)
     {

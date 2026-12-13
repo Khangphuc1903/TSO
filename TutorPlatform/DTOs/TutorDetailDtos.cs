@@ -92,6 +92,14 @@ public class AbsenceRequestDto
     public string? Reason { get; set; }
 }
 
+public class ScheduleChangeRequestDto
+{
+    public DateOnly NewDate { get; set; }
+    public TimeOnly NewStartTime { get; set; }
+    public TimeOnly NewEndTime { get; set; }
+    public string? Reason { get; set; }
+}
+
 public class UpdateTutorTeachingProfileDto
 {
     public string? Bio { get; set; }

@@ -128,6 +128,59 @@ public class BookingsController : ControllerBase
             : StatusCode(result.StatusCode, new { message = result.Message });
     }
 
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/reschedule-requests")]
+    public async Task<IActionResult> RequestScheduleChange(
+        int id, [FromBody] ScheduleChangeRequestDto dto, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.RequestScheduleChangeAsync(userId, id, dto, cancellationToken);
+        return result.Success
+            ? StatusCode(result.StatusCode, new { message = result.Message, requestId = result.Data })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/reschedule-requests/{requestId:int}/accept")]
+    public async Task<IActionResult> AcceptScheduleChange(int id, int requestId, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.RespondScheduleChangeAsync(userId, id, requestId, true, cancellationToken);
+        return result.Success
+            ? Ok(new { message = result.Message })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/reschedule-requests/{requestId:int}/reject")]
+    public async Task<IActionResult> RejectScheduleChange(int id, int requestId, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.RespondScheduleChangeAsync(userId, id, requestId, false, cancellationToken);
+        return result.Success
+            ? Ok(new { message = result.Message })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("{id:int}/reschedule-requests/{requestId:int}/cancel")]
+    public async Task<IActionResult> CancelScheduleChange(int id, int requestId, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.CancelScheduleChangeAsync(userId, id, requestId, cancellationToken);
+        return result.Success
+            ? Ok(new { message = result.Message })
+            : StatusCode(result.StatusCode, new { message = result.Message });
+    }
+
     [Authorize(Roles = "Tutor")]
     [HttpPost("{id:int}/confirm")]
     public async Task<IActionResult> Confirm(int id, CancellationToken cancellationToken)
