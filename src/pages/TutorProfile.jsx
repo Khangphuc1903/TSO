@@ -133,6 +133,7 @@ function BookingAvailabilityCalendar({
   selectedDate = "",
   selectedSessionKeys = [],
   onSelectDate,
+  onSelectSlot,
   selectable = true,
   bookingType = "GROUP",
 }) {
@@ -282,50 +283,85 @@ function BookingAvailabilityCalendar({
           const hasPickedSession = dayItems.some(({ slot }) => selectedSessionKeys.includes(`${slot.slotId}_${cell.dateKey}`));
           const canSelect = selectable && hasAnySlot;
           return (
-            <button
+            <div
               key={cell.dateKey}
-              type="button"
-              disabled={!canSelect}
-              onClick={() => canSelect && onSelectDate?.(cell.dateKey)}
-              className={`min-h-[92px] border-r border-b border-slate-100 px-1 py-2 text-[10px] sm:text-xs transition ${
-                canSelect ? "hover:bg-brand-50 cursor-pointer" : "cursor-not-allowed bg-slate-50/60"
-              } ${isToday ? "ring-1 ring-inset ring-brand-300" : ""} ${
+              className={`min-h-[120px] border-r border-b border-slate-100 p-1.5 flex flex-col gap-1.5 transition ${
+                isToday ? "ring-1 ring-inset ring-brand-300" : ""
+              } ${
                 isSelected
-                  ? "bg-brand-600 text-white ring-2 ring-inset ring-brand-300"
+                  ? "bg-brand-50/70 ring-2 ring-inset ring-brand-500"
                   : hasPickedSession
-                    ? "bg-brand-50 text-brand-900 ring-2 ring-inset ring-brand-400"
+                    ? "bg-brand-50/40"
                     : hasAvailable
-                      ? "bg-emerald-50/50 text-slate-800"
-                      : hasAnySlot
-                        ? "bg-slate-100/80 text-slate-500"
-                        : "text-slate-400"
+                      ? "bg-emerald-50/40"
+                      : "bg-slate-50/60"
               }`}
             >
-              <span className="block font-bold">{cell.label}</span>
-              <span className="block mt-0.5">{cell.date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}</span>
-              {dayItems.length > 0 ? (
-                <span className="mt-1.5 block space-y-0.5">
-                  {dayItems.slice(0, 2).map(({ slot, isAvailable, statusLabel }) => (
-                    <span
-                      key={slot.slotId}
-                      className={`block rounded px-0.5 ${
-                        isSelected
-                          ? "bg-white/15"
-                          : isAvailable
-                            ? "text-emerald-700"
-                            : "text-slate-400 line-through"
-                      }`}
-                    >
-                      {slot.startTime}-{slot.endTime}
-                      {statusLabel ? ` · ${statusLabel}` : ""}
-                    </span>
-                  ))}
-                  {dayItems.length > 2 && <span className="block">+{dayItems.length - 2}</span>}
+              <button
+                type="button"
+                disabled={!canSelect}
+                onClick={() => canSelect && onSelectDate?.(cell.dateKey)}
+                className={`w-full rounded-lg px-1 py-1 text-center transition ${
+                  canSelect ? "hover:bg-white/80 cursor-pointer" : "cursor-not-allowed opacity-60"
+                }`}
+              >
+                <span className="flex items-center justify-center gap-1 text-[11px] font-bold text-slate-800">
+                  <span className={`h-1.5 w-1.5 rounded-full ${hasAvailable ? "bg-emerald-500" : "bg-slate-300"}`} />
+                  {cell.label}
                 </span>
+                <span className="block text-[10px] text-slate-500 mt-0.5">
+                  {cell.date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}
+                  {hasAnySlot && (
+                    <span className="ml-1 inline-block rounded bg-emerald-100 text-emerald-700 px-1 font-semibold">
+                      {dayItems.length} ca
+                    </span>
+                  )}
+                </span>
+              </button>
+
+              {dayItems.length > 0 ? (
+                <div className="space-y-1 flex-1">
+                  {dayItems.map(({ slot, isAvailable, statusLabel }) => {
+                    const sKey = `${slot.slotId}_${cell.dateKey}`;
+                    const isSlotPicked = selectedSessionKeys.includes(sKey);
+                    const slotDisabled = !selectable || !isAvailable;
+                    return (
+                      <button
+                        key={sKey}
+                        type="button"
+                        disabled={slotDisabled}
+                        onClick={() => {
+                          if (slotDisabled) return;
+                          if (onSelectSlot) {
+                            onSelectSlot(slot, cell.dateKey);
+                          } else {
+                            onSelectDate?.(cell.dateKey);
+                          }
+                        }}
+                        className={`w-full rounded-lg border px-1.5 py-1 text-left text-[10px] transition ${
+                          slotDisabled
+                            ? "border-slate-200 bg-white/60 text-slate-400 cursor-not-allowed line-through"
+                            : isSlotPicked
+                              ? "border-brand-600 bg-brand-600 text-white shadow-xs cursor-pointer"
+                              : "border-emerald-200 bg-white text-slate-800 hover:border-brand-500 hover:bg-brand-50/40 cursor-pointer"
+                        }`}
+                      >
+                        <span className="block font-bold leading-tight">
+                          {slot.startTime} - {slot.endTime}
+                        </span>
+                        <span className={`block text-[9px] mt-0.5 ${isSlotPicked ? "text-white/90" : "text-emerald-700"}`}>
+                          {isSlotPicked ? "✓ Đã chọn" : statusLabel || "Trống"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               ) : (
-                <span className="mt-2 block text-[9px]">Không có</span>
+                <div className="flex-1 flex items-center justify-center">
+                  <span className="text-[10px] text-slate-400">Không có</span>
+                </div>
               )}
-            </button>
+            </div>
           );
         })}
       </div>
@@ -608,7 +644,8 @@ export default function TutorProfile() {
     return { session, isGroupSession, isPrivateSession, currentStudents, maxCapacity, isFull, blocked, reason };
   }, [selectedSlot, scheduledDate, tutor?.busySlots, bookingType]);
 
-  const isRecurringPackage = bookingType === "PRIVATE" && recurringPattern !== "single";
+  const isRecurringPackage = recurringPattern !== "single";
+  const isFixedPattern = recurringPattern === "246" || recurringPattern === "357" || recurringPattern === "67";
 
   const recurringPatternDays = useMemo(() => {
     if (recurringPattern === "246") return new Set([1, 3, 5]);
@@ -618,14 +655,28 @@ export default function TutorProfile() {
   }, [recurringPattern]);
 
   const recurringPatternValid = useMemo(() => {
-    if (!isRecurringPackage || !selectedSlot) return true;
+    if (!isFixedPattern || !selectedSlot) return true;
     if (!selectedSlot.isRecurring || selectedSlot.dayOfWeek == null) return false;
     const normDay = Number(selectedSlot.dayOfWeek) === 0 ? 7 : Number(selectedSlot.dayOfWeek);
     return recurringPatternDays.has(normDay);
-  }, [isRecurringPackage, selectedSlot, recurringPatternDays]);
+  }, [isFixedPattern, selectedSlot, recurringPatternDays]);
 
   const recurringOverview = useMemo(() => {
-    if (!isRecurringPackage || !scheduledDate || recurringPatternDays.size === 0) return [];
+    if (!isRecurringPackage) return [];
+    if (recurringPattern === "weekly") {
+      const allDates = [];
+      for (const item of selectedSessions) {
+        const start = new Date(`${item.scheduledDate}T12:00:00`);
+        if (Number.isNaN(start.getTime())) continue;
+        const end = new Date(start);
+        end.setMonth(end.getMonth() + recurringMonths);
+        for (const d = new Date(start); d < end; d.setDate(d.getDate() + 7)) {
+          allDates.push(formatDateKey(d));
+        }
+      }
+      return Array.from(new Set(allDates)).sort();
+    }
+    if (!scheduledDate || recurringPatternDays.size === 0) return [];
     const start = new Date(`${scheduledDate}T12:00:00`);
     if (Number.isNaN(start.getTime())) return [];
     const end = new Date(start);
@@ -638,12 +689,12 @@ export default function TutorProfile() {
       }
     }
     return list;
-  }, [isRecurringPackage, scheduledDate, recurringMonths, recurringPatternDays]);
+  }, [isRecurringPackage, recurringPattern, selectedSessions, scheduledDate, recurringMonths, recurringPatternDays]);
 
-  const handleSelectSlot = (slot) => {
+  const handleSelectSlot = (slot, explicitDate = "") => {
     setBookingError("");
     setBookingOk("");
-    let effectiveDate = scheduledDate;
+    let effectiveDate = explicitDate || scheduledDate;
     if (slot.specificDate) {
       const parts = String(slot.specificDate).split("-");
       if (parts.length === 3) {
@@ -658,35 +709,33 @@ export default function TutorProfile() {
         const list = getUpcomingDatesForSlot(slot, 6);
         const firstOpen = list.find((item) => !item.isBooked) || list[0];
         effectiveDate = firstOpen ? firstOpen.dateStr : "";
-        setScheduledDate(effectiveDate);
       }
+      setScheduledDate(effectiveDate);
     }
 
     if (!effectiveDate) return;
     const key = `${slot.slotId}_${effectiveDate}`;
 
-    if (isRecurringPackage) {
+    if (isFixedPattern) {
       setSelectedSlot(slot);
       setSelectedSessions([{ key, slot, scheduledDate: effectiveDate }]);
       return;
     }
 
-    setSelectedSessions((prev) => {
-      const exists = prev.some((item) => item.key === key);
-      const next = exists ? prev.filter((item) => item.key !== key) : [...prev, { key, slot, scheduledDate: effectiveDate }];
-      const last = next[next.length - 1] || null;
-      setSelectedSlot(last ? last.slot : null);
-      return next;
-    });
+    const exists = selectedSessions.some((item) => item.key === key);
+    const next = exists
+      ? selectedSessions.filter((item) => item.key !== key)
+      : [...selectedSessions, { key, slot, scheduledDate: effectiveDate }];
+    const last = next[next.length - 1] || null;
+    setSelectedSessions(next);
+    setSelectedSlot(last ? last.slot : null);
   };
 
   const removeSelectedSession = (key) => {
-    setSelectedSessions((prev) => {
-      const next = prev.filter((item) => item.key !== key);
-      const last = next[next.length - 1] || null;
-      setSelectedSlot(last ? last.slot : null);
-      return next;
-    });
+    const next = selectedSessions.filter((item) => item.key !== key);
+    const last = next[next.length - 1] || null;
+    setSelectedSessions(next);
+    setSelectedSlot(last ? last.slot : null);
   };
 
   const handleBook = async (e, isDirectCheckout = true) => {
@@ -701,17 +750,25 @@ export default function TutorProfile() {
     const rate = Number(tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? tutor?.hourlyRateMax ?? tutor?.price ?? 0);
 
     if (isRecurringPackage) {
-      if (!selectedSlot || !scheduledDate) {
-        setBookingError("Hãy chọn một khung giờ trống phù hợp với lịch định kỳ.");
+      const packageTargets = recurringPattern === "weekly"
+        ? (selectedSessions.length > 0
+          ? selectedSessions
+          : (selectedSlot && scheduledDate ? [{ key: `${selectedSlot.slotId}_${scheduledDate}`, slot: selectedSlot, scheduledDate }] : []))
+        : (selectedSlot && scheduledDate ? [{ key: `${selectedSlot.slotId}_${scheduledDate}`, slot: selectedSlot, scheduledDate }] : []);
+
+      if (packageTargets.length === 0) {
+        setBookingError("Hãy chọn ít nhất một khung giờ trống phù hợp với lịch định kỳ.");
         return;
       }
-      if (!recurringPatternValid) {
+      if (isFixedPattern && !recurringPatternValid) {
         setBookingError("Khung giờ đã chọn không thuộc thứ trong lịch định kỳ. Vui lòng chọn khung giờ tương ứng.");
         return;
       }
-      if (presetTooClose) {
-        setBookingError("Không thể đặt lịch trong vòng 13 giờ trước khi buổi học bắt đầu.");
-        return;
+      for (const item of packageTargets) {
+        if (isWithinMinAdvanceHours(item.scheduledDate, item.slot.startTime, 13)) {
+          setBookingError(`Buổi ${item.scheduledDate.split("-").reverse().join("/")} (${item.slot.startTime}) nằm trong vòng 13 giờ tới, không thể đặt.`);
+          return;
+        }
       }
       if (selectedSlotStatus?.blocked) {
         setBookingError(selectedSlotStatus.reason || "Khung giờ này đã có người đặt.");
@@ -720,35 +777,49 @@ export default function TutorProfile() {
 
       setBookingLoading(true);
       try {
-        const slotHrs = slotHours(selectedSlot);
-        const payload = {
-          tutorId: Number(tutorId),
-          slotId: selectedSlot.slotId,
-          subjectId: Number(bookingSubjectId),
-          scheduledDate,
-          startTime: selectedSlot.startTime,
-          endTime: selectedSlot.endTime,
-          price: Math.round(slotHrs * rate),
-          paymentType,
-          isRecurringPackage: true,
-          recurringWeekPattern: recurringPattern,
-          recurringMonths,
-          learningType: "Private",
-        };
-        const res = await createBooking(payload);
+        const allBookingIds = [];
+        let firstBookingObj = null;
+        let lastResMsg = "";
+        for (const item of packageTargets) {
+          const slotHrs = slotHours(item.slot);
+          const payload = {
+            tutorId: Number(tutorId),
+            slotId: item.slot.slotId,
+            subjectId: Number(bookingSubjectId),
+            scheduledDate: item.scheduledDate,
+            startTime: item.slot.startTime,
+            endTime: item.slot.endTime,
+            price: Math.round(slotHrs * rate),
+            paymentType,
+            isRecurringPackage: true,
+            recurringWeekPattern: recurringPattern,
+            recurringMonths,
+            learningType: bookingType === "GROUP" ? "Group" : "Private",
+          };
+          const res = await createBooking(payload);
+          lastResMsg = res.message || lastResMsg;
+          if (!firstBookingObj && res.booking) firstBookingObj = res.booking;
+          if (Array.isArray(res.bookingIds)) {
+            allBookingIds.push(...res.bookingIds);
+          } else if (res.booking?.bookingId) {
+            allBookingIds.push(res.booking.bookingId);
+          }
+        }
         await refreshCart();
 
         if (isDirectCheckout) {
-          setBookingOk(`${res.message || "Đặt lịch định kỳ thành công!"} Đang chuyển đến trang thanh toán...`);
-          if (res.booking?.bookingId) {
+          setBookingOk(`${lastResMsg || "Đặt lịch định kỳ thành công!"} Đang chuyển đến trang thanh toán...`);
+          if (allBookingIds.length > 0) {
+            const idsQuery = allBookingIds.length > 1 ? `?ids=${allBookingIds.join(",")}` : "";
             setTimeout(() => {
-              navigate(`/checkout/${res.booking.bookingId}`);
+              navigate(`/checkout/${allBookingIds[0]}${idsQuery}`);
             }, 600);
           }
         } else {
           const foundSubject = (tutor?.subjectDetails || []).find((s) => String(s.subjectId) === String(bookingSubjectId));
           setLastAddedBooking({
-            ...res.booking,
+            ...firstBookingObj,
+            count: allBookingIds.length,
             tutorName: tutor?.name,
             subjectName: foundSubject?.subjectName || "Môn học",
           });
@@ -840,11 +911,13 @@ export default function TutorProfile() {
       await refreshCart();
 
       if (isDirectCheckout) {
-        if (createdBookings.length === 1 && createdBookings[0]?.bookingId) {
+        const createdIds = createdBookings.map((b) => b.bookingId).filter(Boolean);
+        if (createdIds.length > 0) {
           setBookingOk("Đặt lịch thành công! Đang chuyển đến trang thanh toán...");
-          setForm((p) => ({ ...p, bookingId: String(createdBookings[0].bookingId) }));
+          setForm((p) => ({ ...p, bookingId: String(createdIds[0]) }));
+          const idsQuery = createdIds.length > 1 ? `?ids=${createdIds.join(",")}` : "";
           setTimeout(() => {
-            navigate(`/checkout/${createdBookings[0].bookingId}`);
+            navigate(`/checkout/${createdIds[0]}${idsQuery}`);
           }, 600);
         } else {
           setBookingOk(`Đã đặt ${createdBookings.length} buổi học! Đang chuyển đến giỏ hàng để thanh toán...`);
@@ -1087,10 +1160,11 @@ export default function TutorProfile() {
                         selectedSessionKeys={selectedSessions.map((s) => s.key)}
                         onSelectDate={(dateKey) => {
                           setScheduledDate(dateKey);
-                          if (isRecurringPackage) setSelectedSlot(null);
+                          if (isFixedPattern) setSelectedSlot(null);
                           setBookingError("");
                           setBookingOk("");
                         }}
+                        onSelectSlot={handleSelectSlot}
                         bookingType={bookingType}
                       />
                       <div className="space-y-2">
@@ -1400,48 +1474,48 @@ export default function TutorProfile() {
                         </select>
                       </label>
 
-                      {bookingType === "PRIVATE" && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label className="block text-sm text-slate-600">
+                          Lịch học
+                          <select
+                            value={recurringPattern}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setRecurringPattern(val);
+                              setBookingError("");
+                              if ((val === "246" || val === "357" || val === "67") && selectedSessions.length > 1) {
+                                const last = selectedSessions[selectedSessions.length - 1];
+                                setSelectedSessions([last]);
+                                setSelectedSlot(last.slot);
+                                setScheduledDate(last.scheduledDate);
+                              }
+                            }}
+                            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
+                          >
+                            <option value="single">Chọn từng buổi</option>
+                            <option value="weekly">Lặp hàng tuần (nhiều ngày)</option>
+                            <option value="246">Thứ 2 - 4 - 6</option>
+                            <option value="357">Thứ 3 - 5 - 7</option>
+                            <option value="67">Thứ 7 - Chủ nhật</option>
+                          </select>
+                        </label>
+                        {isRecurringPackage && (
                           <label className="block text-sm text-slate-600">
-                            Lịch định kỳ
+                            Thời hạn
                             <select
-                              value={recurringPattern}
-                              onChange={(e) => {
-                                setRecurringPattern(e.target.value);
-                                setBookingError("");
-                                if (e.target.value !== "single" && selectedSessions.length > 1) {
-                                  const last = selectedSessions[selectedSessions.length - 1];
-                                  setSelectedSessions([last]);
-                                  setSelectedSlot(last.slot);
-                                  setScheduledDate(last.scheduledDate);
-                                }
-                              }}
+                              value={recurringMonths}
+                              onChange={(e) => setRecurringMonths(Number(e.target.value))}
                               className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
                             >
-                              <option value="single">Chọn từng buổi</option>
-                              <option value="246">Thứ 2 - 4 - 6</option>
-                              <option value="357">Thứ 3 - 5 - 7</option>
-                              <option value="67">Thứ 7 - Chủ nhật</option>
+                              {Array.from({ length: 12 }, (_, i) => i + 1).map((months) => (
+                                <option key={months} value={months}>{months === 1 ? "1 tháng" : `${months} tháng`}</option>
+                              ))}
                             </select>
                           </label>
-                          {isRecurringPackage && (
-                            <label className="block text-sm text-slate-600">
-                              Thời hạn
-                              <select
-                                value={recurringMonths}
-                                onChange={(e) => setRecurringMonths(Number(e.target.value))}
-                                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
-                              >
-                                {Array.from({ length: 12 }, (_, i) => i + 1).map((months) => (
-                                  <option key={months} value={months}>{months === 1 ? "1 tháng" : `${months} tháng`}</option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                        </div>
-                      )}
+                        )}
+                      </div>
 
-                      {isRecurringPackage && selectedSlot && !recurringPatternValid && (
+                      {isFixedPattern && selectedSlot && !recurringPatternValid && (
                         <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
                           <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
                           <span>
@@ -1458,15 +1532,17 @@ export default function TutorProfile() {
                         </div>
                       )}
 
-                      {isRecurringPackage && selectedSlot && recurringPatternValid && recurringOverview.length > 0 && (
+                      {isRecurringPackage && recurringOverview.length > 0 && (recurringPattern === "weekly" ? selectedSessions.length > 0 : (selectedSlot && recurringPatternValid)) && (
                         <div className="rounded-xl border border-brand-100 bg-brand-50/40 p-3 text-xs text-slate-700 space-y-1">
                           <p className="font-semibold text-slate-900">
-                            {recurringPattern === "246"
-                              ? "Thứ 2 - 4 - 6"
-                              : recurringPattern === "357"
-                                ? "Thứ 3 - 5 - 7"
-                                : "Thứ 7 - Chủ nhật"}{" "}
-                            • {selectedSlot.startTime}–{selectedSlot.endTime}
+                            {recurringPattern === "weekly"
+                              ? `Lặp hàng tuần (${selectedSessions.length} ca/tuần)`
+                              : recurringPattern === "246"
+                                ? "Thứ 2 - 4 - 6"
+                                : recurringPattern === "357"
+                                  ? "Thứ 3 - 5 - 7"
+                                  : "Thứ 7 - Chủ nhật"}
+                            {recurringPattern !== "weekly" && selectedSlot ? ` • ${selectedSlot.startTime}–${selectedSlot.endTime}` : ""}
                           </p>
                           <p>
                             Thời hạn: {recurringMonths} tháng • Dự kiến <strong>{recurringOverview.length} buổi</strong>
@@ -1478,7 +1554,7 @@ export default function TutorProfile() {
                         </div>
                       )}
 
-                      {!isRecurringPackage && selectedSessions.length > 0 ? (
+                      {(!isFixedPattern) && selectedSessions.length > 0 ? (
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs text-slate-600">
                             <span className="font-semibold">
@@ -1587,7 +1663,7 @@ export default function TutorProfile() {
                           disabled={
                             bookingLoading ||
                             slots.length === 0 ||
-                            (isRecurringPackage
+                            (isFixedPattern
                               ? !selectedSlot || !scheduledDate || !recurringPatternValid || selectedSlotStatus?.blocked || presetTooClose
                               : selectedSessions.length === 0)
                           }
@@ -1608,7 +1684,7 @@ export default function TutorProfile() {
                           disabled={
                             bookingLoading ||
                             slots.length === 0 ||
-                            (isRecurringPackage
+                            (isFixedPattern
                               ? !selectedSlot || !scheduledDate || !recurringPatternValid || selectedSlotStatus?.blocked || presetTooClose
                               : selectedSessions.length === 0)
                           }
