@@ -45,39 +45,6 @@ const ISO_DAY_LABELS = {
   7: "Chủ nhật",
 };
 
-function computeMonthlyPackageDates(startDateStr, months, pattern, slotDayOfWeek) {
-  if (!startDateStr || slotDayOfWeek == null) return [];
-  const parts = String(startDateStr).split("-").map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) return [];
-  const start = new Date(parts[0], parts[1] - 1, parts[2]);
-  const end = new Date(parts[0], parts[1] - 1 + Number(months || 1), parts[2]);
-
-  const slotIso = Number(slotDayOfWeek) === 0 ? 7 : Number(slotDayOfWeek);
-  const allowedDays =
-    pattern === "246"
-      ? new Set([1, 3, 5])
-      : pattern === "357"
-        ? new Set([2, 4, 6])
-        : new Set([slotIso]);
-
-  const out = [];
-  for (let d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
-    const jsDay = d.getDay();
-    const iso = jsDay === 0 ? 7 : jsDay;
-    if (allowedDays.has(iso)) {
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const dd = String(d.getDate()).padStart(2, "0");
-      out.push({
-        dateStr: `${yyyy}-${mm}-${dd}`,
-        displayStr: `${dd}/${mm}/${yyyy}`,
-        dayLabel: ISO_DAY_LABELS[iso] || "",
-      });
-    }
-  }
-  return out;
-}
-
 const DAY_LABELS = {
   0: "Chủ nhật",
   1: "Thứ 2",
@@ -543,10 +510,6 @@ export default function TutorProfile() {
     setBookingPrice(String(Math.round(hours * rate)));
   }, [selectedSlot, tutor]);
 
-  useEffect(() => {
-    setRecurringPattern("weekly");
-  }, [selectedSlot?.slotId]);
-
   const handleReview = async (e) => {
     e.preventDefault();
     setFormError("");
@@ -599,12 +562,24 @@ export default function TutorProfile() {
   }, [selectedSlot, scheduledDate]);
 
   const presetTooClose = useMemo(() => {
+    if (recurringPattern !== "single" && recurringPattern !== "weekly") {
+      if (!selectedSlot) return false;
+      const effectiveDate = selectedSlot.specificDate
+        ? String(selectedSlot.specificDate).slice(0, 10)
+        : scheduledDate;
+      return isWithinMinAdvanceHours(effectiveDate, selectedSlot.startTime, 13);
+    }
+    if (selectedSessions.length > 0) {
+      return selectedSessions.some((item) =>
+        isWithinMinAdvanceHours(item.scheduledDate, item.slot?.startTime, 13)
+      );
+    }
     if (!selectedSlot) return false;
     const effectiveDate = selectedSlot.specificDate
       ? String(selectedSlot.specificDate).slice(0, 10)
       : scheduledDate;
     return isWithinMinAdvanceHours(effectiveDate, selectedSlot.startTime, 13);
-  }, [selectedSlot, scheduledDate]);
+  }, [recurringPattern, selectedSessions, selectedSlot, scheduledDate]);
 
 
   const selectedSlotStatus = useMemo(() => {
@@ -662,35 +637,60 @@ export default function TutorProfile() {
     return recurringPatternDays.has(normDay);
   }, [isFixedPattern, selectedSlot, recurringPatternDays]);
 
-  const recurringOverview = useMemo(() => {
+  const slots = Array.isArray(tutor?.availableSlots) ? tutor.availableSlots : [];
+
+  const fixedPatternMissingDays = useMemo(() => {
+    if (!isFixedPattern || !selectedSlot || !recurringPatternValid) return [];
+    const daysOpen = new Set(
+      slots
+        .filter((s) => s.isRecurring && s.startTime === selectedSlot.startTime && s.endTime === selectedSlot.endTime)
+        .map((s) => (Number(s.dayOfWeek) === 0 ? 7 : Number(s.dayOfWeek)))
+    );
+    return Array.from(recurringPatternDays)
+      .filter((d) => !daysOpen.has(d))
+      .sort((a, b) => a - b)
+      .map((d) => ISO_DAY_LABELS[d] || `Thứ ${d}`);
+  }, [isFixedPattern, selectedSlot, recurringPatternValid, slots, recurringPatternDays]);
+
+  const recurringOccurrences = useMemo(() => {
     if (!isRecurringPackage) return [];
     if (recurringPattern === "weekly") {
-      const allDates = [];
+      const occs = [];
       for (const item of selectedSessions) {
+        if (!item.slot?.isRecurring) continue;
         const start = new Date(`${item.scheduledDate}T12:00:00`);
         if (Number.isNaN(start.getTime())) continue;
         const end = new Date(start);
         end.setMonth(end.getMonth() + recurringMonths);
+        const hrs = slotHours(item.slot);
         for (const d = new Date(start); d < end; d.setDate(d.getDate() + 7)) {
-          allDates.push(formatDateKey(d));
+          const dateStr = formatDateKey(d);
+          occs.push({ key: `${item.slot.slotId}_${dateStr}`, dateStr, hours: hrs, slot: item.slot });
         }
       }
-      return Array.from(new Set(allDates)).sort();
+      return occs.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
     }
-    if (!scheduledDate || recurringPatternDays.size === 0) return [];
+    if (!scheduledDate || !selectedSlot?.isRecurring || recurringPatternDays.size === 0) return [];
     const start = new Date(`${scheduledDate}T12:00:00`);
     if (Number.isNaN(start.getTime())) return [];
     const end = new Date(start);
     end.setMonth(end.getMonth() + recurringMonths);
-    const list = [];
+    const hrs = slotHours(selectedSlot);
+    const occs = [];
     for (const d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
       const isoDay = d.getDay() === 0 ? 7 : d.getDay();
       if (recurringPatternDays.has(isoDay)) {
-        list.push(formatDateKey(d));
+        const dateStr = formatDateKey(d);
+        occs.push({ key: `${selectedSlot.slotId}_${dateStr}`, dateStr, hours: hrs, slot: selectedSlot });
       }
     }
-    return list;
-  }, [isRecurringPackage, recurringPattern, selectedSessions, scheduledDate, recurringMonths, recurringPatternDays]);
+    return occs;
+  }, [isRecurringPackage, recurringPattern, selectedSessions, scheduledDate, selectedSlot, recurringMonths, recurringPatternDays]);
+
+  const recurringOverview = useMemo(
+    () => Array.from(new Set(recurringOccurrences.map((o) => o.dateStr))).sort(),
+    [recurringOccurrences]
+  );
 
   const handleSelectSlot = (slot, explicitDate = "") => {
     setBookingError("");
@@ -715,6 +715,11 @@ export default function TutorProfile() {
     }
 
     if (!effectiveDate) return;
+    if (isRecurringPackage && !slot.isRecurring) {
+      setBookingError("Khung giờ ngày lẻ chỉ đặt theo từng buổi, không áp dụng cho gói định kỳ. Hãy chọn khung giờ lặp hàng tuần hoặc đổi sang 'Chọn từng buổi'.");
+      return;
+    }
+
     const key = `${slot.slotId}_${effectiveDate}`;
 
     if (isFixedPattern) {
@@ -728,12 +733,28 @@ export default function TutorProfile() {
       setBookingError(`Bạn đã chọn đủ ${sessionsPerWeek} buổi/tuần. Hãy bỏ chọn 1 buổi nếu muốn đổi.`);
       return;
     }
+
+    if (!exists && recurringPattern === "weekly") {
+      const pickedDate = new Date(`${effectiveDate}T12:00:00`);
+      const pickedIso = pickedDate.getDay() === 0 ? 7 : pickedDate.getDay();
+      const duplicateWeekly = selectedSessions.some((item) => {
+        const itemDate = new Date(`${item.scheduledDate}T12:00:00`);
+        const itemIso = itemDate.getDay() === 0 ? 7 : itemDate.getDay();
+        return itemIso === pickedIso && item.slot.startTime < slot.endTime && item.slot.endTime > slot.startTime;
+      });
+      if (duplicateWeekly) {
+        setBookingError("Khi lặp hàng tuần, mỗi thứ + khung giờ chỉ cần chọn 1 buổi bắt đầu (hệ thống sẽ tự lặp cho các tuần tiếp theo).");
+        return;
+      }
+    }
+
     const next = exists
       ? selectedSessions.filter((item) => item.key !== key)
       : [...selectedSessions, { key, slot, scheduledDate: effectiveDate }];
     const last = next[next.length - 1] || null;
     setSelectedSessions(next);
     setSelectedSlot(last ? last.slot : null);
+    setScheduledDate(last ? last.scheduledDate : "");
   };
 
   const removeSelectedSession = (key) => {
@@ -741,6 +762,25 @@ export default function TutorProfile() {
     const last = next[next.length - 1] || null;
     setSelectedSessions(next);
     setSelectedSlot(last ? last.slot : null);
+    setScheduledDate(last ? last.scheduledDate : "");
+  };
+
+  const extractBookingResult = (res) => {
+    const wrapper =
+      res?.booking && (Array.isArray(res.booking.bookingIds) || res.booking.booking)
+        ? res.booking
+        : res;
+    const firstBooking = wrapper?.booking?.bookingId
+      ? wrapper.booking
+      : wrapper?.bookingId
+        ? wrapper
+        : null;
+    const ids = Array.isArray(wrapper?.bookingIds)
+      ? wrapper.bookingIds.filter(Boolean)
+      : firstBooking?.bookingId
+        ? [firstBooking.bookingId]
+        : [];
+    return { wrapper, firstBooking, ids };
   };
 
   const handleBook = async (e, isDirectCheckout = true) => {
@@ -753,6 +793,34 @@ export default function TutorProfile() {
     }
 
     const rate = Number(tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? tutor?.hourlyRateMax ?? tutor?.price ?? 0);
+
+    const checkSessionConflict = (slot, dateStr) => {
+      if (isWithinMinAdvanceHours(dateStr, slot.startTime, 13)) {
+        return `Buổi ${dateStr.split("-").reverse().join("/")} (${slot.startTime}) nằm trong vòng 13 giờ tới, không thể đặt.`;
+      }
+      const session = (tutor?.busySlots || []).find((b) =>
+        b.scheduledDate === dateStr &&
+        b.startTime < slot.endTime &&
+        b.endTime > slot.startTime
+      );
+      if (bookingType === "PRIVATE" && (session || (!slot.isRecurring && slot.isBooked))) {
+        return `Khung giờ ${dateStr.split("-").reverse().join("/")} (${slot.startTime}) đã có người đặt.`;
+      }
+      if (bookingType === "GROUP") {
+        if (session?.learningType === "Private") {
+          return `Khung giờ ${dateStr.split("-").reverse().join("/")} (${slot.startTime}) đã được đăng ký 1-1.`;
+        }
+        const currentStudents = session?.learningType === "Group" ? (session.currentStudents ?? 0) : 0;
+        const maxCap = session?.learningType === "Group" ? (session.maxCapacity ?? 5) : (slot.maxCapacity ?? 5);
+        if (session?.sessionStatus === "Full" || (session?.learningType === "Group" && currentStudents >= maxCap)) {
+          return `Lớp ${dateStr.split("-").reverse().join("/")} (${slot.startTime}) đã đủ học viên.`;
+        }
+        if (!slot.isRecurring && slot.isBooked && !session) {
+          return `Khung giờ ${dateStr.split("-").reverse().join("/")} (${slot.startTime}) đã được đặt.`;
+        }
+      }
+      return "";
+    };
 
     if (isRecurringPackage) {
       const packageTargets = recurringPattern === "weekly"
@@ -769,22 +837,30 @@ export default function TutorProfile() {
         setBookingError("Khung giờ đã chọn không thuộc thứ trong lịch định kỳ. Vui lòng chọn khung giờ tương ứng.");
         return;
       }
+      if (isFixedPattern && fixedPatternMissingDays.length > 0) {
+        setBookingError(`Gia sư chưa mở lịch lặp lại cùng khung giờ cho ${fixedPatternMissingDays.join(", ")}.`);
+        return;
+      }
       for (const item of packageTargets) {
-        if (isWithinMinAdvanceHours(item.scheduledDate, item.slot.startTime, 13)) {
-          setBookingError(`Buổi ${item.scheduledDate.split("-").reverse().join("/")} (${item.slot.startTime}) nằm trong vòng 13 giờ tới, không thể đặt.`);
+        if (!item.slot?.isRecurring) {
+          setBookingError("Gói học định kỳ yêu cầu khung giờ lặp lại theo thứ.");
+          return;
+        }
+        const conflictMsg = checkSessionConflict(item.slot, item.scheduledDate);
+        if (conflictMsg) {
+          setBookingError(conflictMsg);
           return;
         }
       }
-      if (selectedSlotStatus?.blocked) {
-        setBookingError(selectedSlotStatus.reason || "Khung giờ này đã có người đặt.");
-        return;
-      }
 
       setBookingLoading(true);
+      const allBookingIds = [];
+      let firstBookingObj = null;
+      let totalRecurringCount = 0;
+      let totalPackageAmount = 0;
+      let lastEndDate = "";
+      let lastResMsg = "";
       try {
-        const allBookingIds = [];
-        let firstBookingObj = null;
-        let lastResMsg = "";
         for (const item of packageTargets) {
           const slotHrs = slotHours(item.slot);
           const payload = {
@@ -803,33 +879,40 @@ export default function TutorProfile() {
           };
           const res = await createBooking(payload);
           lastResMsg = res.message || lastResMsg;
-          if (!firstBookingObj && res.booking) firstBookingObj = res.booking;
-          if (Array.isArray(res.bookingIds)) {
-            allBookingIds.push(...res.bookingIds);
-          } else if (res.booking?.bookingId) {
-            allBookingIds.push(res.booking.bookingId);
+          const { wrapper, firstBooking, ids } = extractBookingResult(res);
+          if (!firstBookingObj && firstBooking) firstBookingObj = firstBooking;
+          allBookingIds.push(...ids);
+          totalRecurringCount += Number(wrapper?.recurringCount || ids.length || 0);
+          totalPackageAmount += Number(wrapper?.totalPrice || firstBooking?.price || 0);
+          if (wrapper?.endDate && (!lastEndDate || wrapper.endDate > lastEndDate)) {
+            lastEndDate = wrapper.endDate;
           }
         }
         await refreshCart();
 
         if (isDirectCheckout) {
-          setBookingOk(`${lastResMsg || "Đặt lịch định kỳ thành công!"} Đang chuyển đến trang thanh toán...`);
           if (allBookingIds.length > 0) {
             const idsQuery = allBookingIds.length > 1 ? `?ids=${allBookingIds.join(",")}` : "";
-            setTimeout(() => {
-              navigate(`/checkout/${allBookingIds[0]}${idsQuery}`);
-            }, 600);
+            navigate(`/checkout/${allBookingIds[0]}${idsQuery}`);
+            return;
           }
-        } else {
-          const foundSubject = (tutor?.subjectDetails || []).find((s) => String(s.subjectId) === String(bookingSubjectId));
-          setLastAddedBooking({
-            ...firstBookingObj,
-            count: allBookingIds.length,
-            tutorName: tutor?.name,
-            subjectName: foundSubject?.subjectName || "Môn học",
-          });
-          setAddedToCartModal(true);
+          setBookingOk(`${lastResMsg || "Đặt lịch định kỳ thành công!"} Đang chuyển đến giỏ hàng để thanh toán...`);
+          navigate("/cart");
+          return;
         }
+
+        const foundSubject = (tutor?.subjectDetails || []).find((s) => String(s.subjectId) === String(bookingSubjectId));
+        setLastAddedBooking({
+          ...(firstBookingObj || {}),
+          count: allBookingIds.length,
+          recurringCount: totalRecurringCount || allBookingIds.length,
+          recurringMonths,
+          totalPrice: totalPackageAmount || firstBookingObj?.price || 0,
+          endDate: lastEndDate || firstBookingObj?.scheduledDate || "",
+          tutorName: tutor?.name,
+          subjectName: foundSubject?.subjectName || "Môn học",
+        });
+        setAddedToCartModal(true);
 
         const detail = await getTutorDetail(tutorId);
         setTutor(detail);
@@ -837,6 +920,9 @@ export default function TutorProfile() {
         setSelectedSessions([]);
         setScheduledDate("");
       } catch (err) {
+        if (allBookingIds.length > 0) {
+          await refreshCart().catch(() => {});
+        }
         if (err.response?.status === 401) {
           setBookingError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục đặt lịch.");
           return;
@@ -867,34 +953,17 @@ export default function TutorProfile() {
     }
 
     for (const item of targets) {
-      if (isWithinMinAdvanceHours(item.scheduledDate, item.slot.startTime, 13)) {
-        setBookingError(`Buổi ${item.scheduledDate.split("-").reverse().join("/")} (${item.slot.startTime}) nằm trong vòng 13 giờ tới, không thể đặt.`);
+      const conflictMsg = checkSessionConflict(item.slot, item.scheduledDate);
+      if (conflictMsg) {
+        setBookingError(conflictMsg);
         return;
-      }
-      const session = (tutor?.busySlots || []).find((b) =>
-        b.scheduledDate === item.scheduledDate &&
-        b.startTime < item.slot.endTime &&
-        b.endTime > item.slot.startTime
-      );
-      if (bookingType === "PRIVATE" && session) {
-        setBookingError(`Khung giờ ${item.scheduledDate.split("-").reverse().join("/")} (${item.slot.startTime}) đã có người đặt.`);
-        return;
-      }
-      if (bookingType === "GROUP") {
-        if (session?.learningType === "Private") {
-          setBookingError(`Khung giờ ${item.scheduledDate.split("-").reverse().join("/")} (${item.slot.startTime}) đã được đăng ký 1-1.`);
-          return;
-        }
-        if (session?.sessionStatus === "Full") {
-          setBookingError(`Lớp ${item.scheduledDate.split("-").reverse().join("/")} (${item.slot.startTime}) đã đủ học viên.`);
-          return;
-        }
       }
     }
 
     setBookingLoading(true);
+    const createdBookings = [];
     try {
-      const createdBookings = [];
+      let totalAmount = 0;
       for (const item of targets) {
         const slotHrs = slotHours(item.slot);
         const payload = {
@@ -910,7 +979,11 @@ export default function TutorProfile() {
           learningType: bookingType === "GROUP" ? "Group" : "Private",
         };
         const res = await createBooking(payload);
-        if (res.booking) createdBookings.push(res.booking);
+        const { firstBooking } = extractBookingResult(res);
+        if (firstBooking) {
+          createdBookings.push(firstBooking);
+          totalAmount += Number(firstBooking.price || 0);
+        }
       }
 
       await refreshCart();
@@ -918,29 +991,27 @@ export default function TutorProfile() {
       if (isDirectCheckout) {
         const createdIds = createdBookings.map((b) => b.bookingId).filter(Boolean);
         if (createdIds.length > 0) {
-          setBookingOk("Đặt lịch thành công! Đang chuyển đến trang thanh toán...");
-          setForm((p) => ({ ...p, bookingId: String(createdIds[0]) }));
           const idsQuery = createdIds.length > 1 ? `?ids=${createdIds.join(",")}` : "";
-          setTimeout(() => {
-            navigate(`/checkout/${createdIds[0]}${idsQuery}`);
-          }, 600);
-        } else {
-          setBookingOk(`Đã đặt ${createdBookings.length} buổi học! Đang chuyển đến giỏ hàng để thanh toán...`);
-          setTimeout(() => {
-            navigate("/cart");
-          }, 600);
+          navigate(`/checkout/${createdIds[0]}${idsQuery}`);
+          return;
         }
-      } else {
-        const foundSubject = (tutor?.subjectDetails || []).find((s) => String(s.subjectId) === String(bookingSubjectId));
-        const firstBooking = createdBookings[0] || {};
-        setLastAddedBooking({
-          ...firstBooking,
-          count: createdBookings.length,
-          tutorName: tutor?.name,
-          subjectName: foundSubject?.subjectName || "Môn học",
-        });
-        setAddedToCartModal(true);
+        navigate("/cart");
+        return;
       }
+
+      const foundSubject = (tutor?.subjectDetails || []).find((s) => String(s.subjectId) === String(bookingSubjectId));
+      const firstBooking = createdBookings[0] || {};
+      const lastBooking = createdBookings[createdBookings.length - 1] || {};
+      setLastAddedBooking({
+        ...firstBooking,
+        count: createdBookings.length,
+        recurringCount: createdBookings.length,
+        totalPrice: totalAmount || firstBooking.price || 0,
+        endDate: createdBookings.length > 1 ? lastBooking.scheduledDate : "",
+        tutorName: tutor?.name,
+        subjectName: foundSubject?.subjectName || "Môn học",
+      });
+      setAddedToCartModal(true);
 
       const detail = await getTutorDetail(tutorId);
       setTutor(detail);
@@ -948,6 +1019,9 @@ export default function TutorProfile() {
       setSelectedSessions([]);
       setScheduledDate("");
     } catch (err) {
+      if (createdBookings.length > 0) {
+        await refreshCart().catch(() => {});
+      }
       if (err.response?.status === 401) {
         setBookingError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục đặt lịch.");
         return;
@@ -971,50 +1045,18 @@ export default function TutorProfile() {
   const average = Number(summary?.averageRating ?? tutor?.rating ?? 0);
   const total = summary?.totalReviews ?? tutor?.reviews ?? 0;
   const reviews = Array.isArray(summary?.reviews) ? summary.reviews : [];
-  const slots = Array.isArray(tutor?.availableSlots) ? tutor.availableSlots : [];
   const certificates = Array.isArray(tutor?.certificates) ? tutor.certificates : [];
   const locationText = [tutor?.address, tutor?.district, tutor?.city].filter(Boolean).join(", ");
   const hourlyRate = Number(tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? tutor?.hourlyRateMax ?? tutor?.price ?? 0);
   const totalHours = isRecurringPackage
-    ? (selectedSlot ? slotHours(selectedSlot) * Math.max(recurringOverview.length, 1) : 0)
+    ? recurringOccurrences.reduce((sum, occ) => sum + occ.hours, 0)
     : selectedSessions.reduce((sum, item) => sum + slotHours(item.slot), 0);
   const hours = selectedSlot ? slotHours(selectedSlot) : 0;
   const sessionPrice = Math.round((isRecurringPackage ? hours : totalHours) * hourlyRate);
-  const totalPackagePrice = Math.round(totalHours * hourlyRate);
+  const totalPackagePrice = isRecurringPackage
+    ? recurringOccurrences.reduce((sum, occ) => sum + Math.round(occ.hours * hourlyRate), 0)
+    : Math.round(totalHours * hourlyRate);
   const priceText = formatVnd(hourlyRate);
-
-  const selectedIsoDay = selectedSlot?.dayOfWeek != null
-    ? (Number(selectedSlot.dayOfWeek) === 0 ? 7 : Number(selectedSlot.dayOfWeek))
-    : null;
-
-  const canPattern246 = useMemo(() => {
-    if (!selectedSlot?.isRecurring || ![1, 3, 5].includes(selectedIsoDay)) return false;
-    const daysOpen = new Set(
-      slots
-        .filter((s) => s.isRecurring && s.startTime === selectedSlot.startTime && s.endTime === selectedSlot.endTime)
-        .map((s) => (Number(s.dayOfWeek) === 0 ? 7 : Number(s.dayOfWeek)))
-    );
-    return [1, 3, 5].every((d) => daysOpen.has(d));
-  }, [slots, selectedSlot, selectedIsoDay]);
-
-  const canPattern357 = useMemo(() => {
-    if (!selectedSlot?.isRecurring || ![2, 4, 6].includes(selectedIsoDay)) return false;
-    const daysOpen = new Set(
-      slots
-        .filter((s) => s.isRecurring && s.startTime === selectedSlot.startTime && s.endTime === selectedSlot.endTime)
-        .map((s) => (Number(s.dayOfWeek) === 0 ? 7 : Number(s.dayOfWeek)))
-    );
-    return [2, 4, 6].every((d) => daysOpen.has(d));
-  }, [slots, selectedSlot, selectedIsoDay]);
-
-  const packagePreviewDates = useMemo(() => {
-    if (!selectedSlot?.isRecurring || !scheduledDate || !dateValidation.valid) return [];
-    return computeMonthlyPackageDates(scheduledDate, recurringMonths, recurringPattern, selectedSlot.dayOfWeek);
-  }, [selectedSlot, scheduledDate, dateValidation.valid, recurringMonths, recurringPattern]);
-
-  const packageTotalPrice = packagePreviewDates.length > 0
-    ? packagePreviewDates.length * sessionPrice
-    : sessionPrice;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
@@ -1165,7 +1207,10 @@ export default function TutorProfile() {
                         selectedSessionKeys={selectedSessions.map((s) => s.key)}
                         onSelectDate={(dateKey) => {
                           setScheduledDate(dateKey);
-                          if (isFixedPattern) setSelectedSlot(null);
+                          if (isFixedPattern) {
+                            setSelectedSlot(null);
+                            setSelectedSessions([]);
+                          }
                           setBookingError("");
                           setBookingOk("");
                         }}
@@ -1411,7 +1456,6 @@ export default function TutorProfile() {
                           type="button"
                           onClick={() => {
                             setBookingType("GROUP");
-                            setRecurringPattern("single");
                             setSelectedSlot(null);
                             setSelectedSessions([]);
                             setBookingError("");
@@ -1505,10 +1549,14 @@ export default function TutorProfile() {
                               onClick={() => {
                                 setSessionsPerWeek(opt.value);
                                 setBookingError("");
+                                if (isFixedPattern) {
+                                  setRecurringPattern("weekly");
+                                }
                                 if (opt.value > 0 && selectedSessions.length > opt.value) {
                                   const trimmed = selectedSessions.slice(0, opt.value);
                                   setSelectedSessions(trimmed);
                                   setSelectedSlot(trimmed[trimmed.length - 1]?.slot || null);
+                                  setScheduledDate(trimmed[trimmed.length - 1]?.scheduledDate || "");
                                 }
                               }}
                               className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition cursor-pointer ${
@@ -1534,6 +1582,7 @@ export default function TutorProfile() {
                               setBookingError("");
                               if (val === "246" || val === "357") setSessionsPerWeek(3);
                               else if (val === "67") setSessionsPerWeek(2);
+                              else if (val === "single") setSessionsPerWeek(0);
                               if ((val === "246" || val === "357" || val === "67") && selectedSessions.length > 1) {
                                 const last = selectedSessions[selectedSessions.length - 1];
                                 setSelectedSessions([last]);
@@ -1560,6 +1609,7 @@ export default function TutorProfile() {
                               if (months === 0) {
                                 setRecurringPattern("single");
                                 setRecurringMonths(1);
+                                setSessionsPerWeek(0);
                               } else {
                                 setRecurringMonths(months);
                                 if (recurringPattern === "single") {
@@ -1594,7 +1644,17 @@ export default function TutorProfile() {
                         </div>
                       )}
 
-                      {isRecurringPackage && recurringOverview.length > 0 && (recurringPattern === "weekly" ? selectedSessions.length > 0 : (selectedSlot && recurringPatternValid)) && (
+                      {isFixedPattern && selectedSlot && recurringPatternValid && fixedPatternMissingDays.length > 0 && (
+                        <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
+                          <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                          <span>
+                            Gia sư chưa mở lịch lặp lại cùng khung giờ <strong>{selectedSlot.startTime}–{selectedSlot.endTime}</strong> vào{" "}
+                            <strong>{fixedPatternMissingDays.join(", ")}</strong>. Hãy chọn khung giờ khác hoặc đổi sang <strong>Lặp hàng tuần (nhiều ngày)</strong>.
+                          </span>
+                        </div>
+                      )}
+
+                      {isRecurringPackage && recurringOccurrences.length > 0 && (recurringPattern === "weekly" ? selectedSessions.length > 0 : (selectedSlot && recurringPatternValid && fixedPatternMissingDays.length === 0)) && (
                         <div className="rounded-xl border border-brand-100 bg-brand-50/40 p-3 text-xs text-slate-700 space-y-1">
                           <p className="font-semibold text-slate-900">
                             {recurringPattern === "weekly"
@@ -1607,7 +1667,7 @@ export default function TutorProfile() {
                             {recurringPattern !== "weekly" && selectedSlot ? ` • ${selectedSlot.startTime}–${selectedSlot.endTime}` : ""}
                           </p>
                           <p>
-                            Thời hạn: {recurringMonths} tháng • Dự kiến <strong>{recurringOverview.length} buổi</strong>
+                            Thời hạn: {recurringMonths} tháng • Dự kiến <strong>{recurringOccurrences.length} buổi</strong>
                           </p>
                           <p className="text-[11px] text-slate-500">
                             Các buổi: {recurringOverview.slice(0, 6).map((d) => d.split("-").reverse().join("/")).join(", ")}
@@ -1682,11 +1742,11 @@ export default function TutorProfile() {
                         </div>
                       )}
 
-                      {(isRecurringPackage ? Boolean(selectedSlot) : selectedSessions.length > 0) && (
+                      {(isRecurringPackage ? recurringOccurrences.length > 0 : selectedSessions.length > 0) && (
                         <div className="text-sm text-slate-600">
                           <p className="font-medium text-slate-700">
                             {isRecurringPackage
-                              ? `Tổng học phí gói (${recurringOverview.length} buổi)`
+                              ? `Tổng học phí gói (${recurringOccurrences.length} buổi)`
                               : selectedSessions.length > 1
                                 ? `Tổng học phí (${selectedSessions.length} buổi)`
                                 : bookingType === "GROUP"
@@ -1726,8 +1786,8 @@ export default function TutorProfile() {
                             bookingLoading ||
                             slots.length === 0 ||
                             (isFixedPattern
-                              ? !selectedSlot || !scheduledDate || !recurringPatternValid || selectedSlotStatus?.blocked || presetTooClose
-                              : selectedSessions.length === 0)
+                              ? !selectedSlot || !scheduledDate || !recurringPatternValid || fixedPatternMissingDays.length > 0 || selectedSlotStatus?.blocked || presetTooClose
+                              : selectedSessions.length === 0 || presetTooClose)
                           }
                           className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
                         >
@@ -1747,8 +1807,8 @@ export default function TutorProfile() {
                             bookingLoading ||
                             slots.length === 0 ||
                             (isFixedPattern
-                              ? !selectedSlot || !scheduledDate || !recurringPatternValid || selectedSlotStatus?.blocked || presetTooClose
-                              : selectedSessions.length === 0)
+                              ? !selectedSlot || !scheduledDate || !recurringPatternValid || fixedPatternMissingDays.length > 0 || selectedSlotStatus?.blocked || presetTooClose
+                              : selectedSessions.length === 0 || presetTooClose)
                           }
                           className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
                         >

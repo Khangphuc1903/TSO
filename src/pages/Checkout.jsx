@@ -159,6 +159,10 @@ export default function Checkout() {
             setError("Yêu cầu đặt lịch theo giờ riêng này đang chờ gia sư xác nhận. Bạn chưa thể thanh toán cho đến khi gia sư đồng ý.");
             setBooking(null);
             return;
+          } else if (found.status === "Cancelled" || found.status === "Rejected" || found.status === "Excused") {
+            setError("Buổi học này đã bị hủy hoặc từ chối nên không thể thanh toán.");
+            setBooking(null);
+            return;
           } else {
             setBooking(found);
             setPackageBookings(pkgList.length > 0 ? pkgList : [found]);
