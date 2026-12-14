@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using System.Data;
 using TutorPlatform.Datas;
@@ -187,9 +188,11 @@ public class BookingService
         if (studentOverlap)
             return (false, StatusCodes.Status409Conflict, "Bạn đã có một lịch học khác trùng vào khung giờ này.", null);
 
+        // FIX 1: Đảm bảo mode không bị null trước khi gọi Equals.
         var mode = string.IsNullOrWhiteSpace(dto.TeachingMode)
-            ? tutorProfile.TeachingMode
+            ? (tutorProfile.TeachingMode ?? "Online")
             : dto.TeachingMode.Trim();
+
         mode = learningType.Equals("Group", StringComparison.OrdinalIgnoreCase)
             ? (mode.Equals("Offline", StringComparison.OrdinalIgnoreCase) ? "Offline-GROUP" : "Online-GROUP")
             : (mode.Equals("Offline", StringComparison.OrdinalIgnoreCase) ? "Offline-PRIVATE" : "Online-PRIVATE");
@@ -235,7 +238,9 @@ public class BookingService
                     $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {dto.TutorId}",
                     cancellationToken);
 
-                var customActiveStatuses = new[] { "Pending", "AwaitingTutor", "Confirmed", "Completed", "Excused" };
+                // FIX 2: Buổi Excused không còn chiếm khung giờ.
+                var customActiveStatuses = new[] { "Pending", "AwaitingTutor", "Confirmed", "Completed" };
+
                 var availableSlots = await _db.AvailabilitySlots
                     .AsNoTracking()
                     .Where(s => s.TutorId == dto.TutorId)
@@ -365,18 +370,22 @@ public class BookingService
                         recurringEndDate = dto.RecurringEndDate.Value.ToString("yyyy-MM-dd")
                     });
             }
+
             if (dto.RecurringMonths < 1 || dto.RecurringMonths > 12)
                 return (false, StatusCodes.Status400BadRequest, "Thời hạn gói học phải từ 1 đến 12 tháng.", null);
-
             if (!slot!.DayOfWeek.HasValue)
                 return (false, StatusCodes.Status400BadRequest, "Gói học định kỳ yêu cầu khung giờ lặp lại theo thứ.", null);
 
-            var selectedIsoDay = slot.DayOfWeek == 0 ? (byte)7 : slot.DayOfWeek.Value;
+            var selectedIsoDay = slot.DayOfWeek == 0
+                ? (byte)7
+                : slot.DayOfWeek.Value;
+
             var rawPattern = (dto.RecurringWeekPattern ?? "weekly").Trim();
             var patternDays = new HashSet<byte>();
             string normalizedPattern;
 
-            if (string.IsNullOrEmpty(rawPattern) || rawPattern.Equals("weekly", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(rawPattern) ||
+                rawPattern.Equals("weekly", StringComparison.OrdinalIgnoreCase))
             {
                 patternDays.Add(selectedIsoDay);
                 normalizedPattern = "weekly";
@@ -391,19 +400,30 @@ public class BookingService
                 patternDays.UnionWith(new byte[] { 2, 4, 6 });
                 normalizedPattern = "357";
             }
+            else if (rawPattern == "67")
+            {
+                patternDays.UnionWith(new byte[] { 6, 7 });
+                normalizedPattern = "67";
+            }
             else
             {
-                foreach (var token in rawPattern.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                foreach (var token in rawPattern.Split(
+                    ',',
+                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
                     if (byte.TryParse(token, out var dayNum))
                     {
                         var iso = dayNum == 0 ? (byte)7 : dayNum;
+
                         if (iso is >= 1 and <= 7)
                             patternDays.Add(iso);
                     }
                 }
+
                 if (patternDays.Count == 0)
-                    return (false, StatusCodes.Status400BadRequest, "Mẫu lặp hàng tuần không hợp lệ.", null);
+                    return (false, StatusCodes.Status400BadRequest,
+                        "Mẫu lặp hàng tuần không hợp lệ.", null);
+
                 normalizedPattern = string.Join(",", patternDays.OrderBy(d => d));
             }
 
@@ -442,7 +462,9 @@ public class BookingService
                 $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {dto.TutorId}",
                 cancellationToken);
 
-            var activeStatuses = new[] { "Pending", "AwaitingTutor", "Confirmed", "Completed", "Excused" };
+            // FIX 3: Buổi Excused không còn chiếm khung giờ.
+            var activeStatuses = new[] { "Pending", "AwaitingTutor", "Confirmed", "Completed" };
+
             foreach (var date in recurringDates)
             {
                 var lessonStart = date.ToDateTime(startTime);
@@ -859,6 +881,14 @@ public class BookingService
                 await tx.RollbackAsync(cancellationToken);
                 return (false, 400, "Không thể duyệt nghỉ buổi học đã hoàn thành.");
             }
+
+            // FIX 4: Không duyệt nghỉ nếu booking đã ở trạng thái kết thúc.
+            if (booking.Status is "Cancelled" or "Rejected" or "Excused")
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return (false, 400, "Buổi học không còn ở trạng thái có thể duyệt xin nghỉ.");
+            }
+
             booking.Status = "Excused";
             booking.CancelledBy = userId;
             booking.CancelledAt = DateTime.Now;
@@ -1246,8 +1276,8 @@ public class BookingService
             booking.BookingId,
             cancellationToken);
 
-        return (true, 200, successPayment != null 
-            ? "Đã từ chối đơn đặt lịch và tự động hoàn trả 100% tiền giữ chỗ cho học viên." 
+        return (true, 200, successPayment != null
+            ? "Đã từ chối đơn đặt lịch và tự động hoàn trả 100% tiền giữ chỗ cho học viên."
             : "Đã từ chối đơn đặt lịch.");
     }
 
