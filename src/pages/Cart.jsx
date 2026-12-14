@@ -61,8 +61,12 @@ export default function Cart() {
 
   const handleCheckout = () => {
     if (selectedItems.length === 0) return;
-    // Chuyển tới thanh toán buổi học đầu tiên được chọn
-    navigate(`/checkout/${selectedItems[0].bookingId}`);
+    if (selectedItems.length === 1) {
+      navigate(`/checkout/${selectedItems[0].bookingId}`);
+      return;
+    }
+    const ids = selectedItems.map((i) => i.bookingId).join(",");
+    navigate(`/checkout/${selectedItems[0].bookingId}?ids=${ids}`);
   };
 
   return (

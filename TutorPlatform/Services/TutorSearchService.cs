@@ -21,6 +21,8 @@ namespace TutorPlatform.Services
         public decimal? HourlyRateMin { get; set; }
         public decimal? HourlyRateMax { get; set; }
         public string? TeachingMode { get; set; }
+        public string? Gender { get; set; }
+        public int CertificatesCount { get; set; }
         public decimal AverageRating { get; set; }
         public int TotalReviews { get; set; }
         public string? VerificationStatus { get; set; }
@@ -132,11 +134,33 @@ namespace TutorPlatform.Services
                     ts.Subject.EducationLevel.Contains(level, StringComparison.OrdinalIgnoreCase)));
             }
 
-            return query
-                .OrderByDescending(tp => tp.AverageRating)
-                .ThenByDescending(tp => tp.TotalReviews)
-                .ThenByDescending(tp => tp.CreatedAt)
-                .ToList();
+            if (!string.IsNullOrWhiteSpace(search.Gender))
+            {
+                var g = search.Gender.Trim();
+                if (g.Equals("Male", StringComparison.OrdinalIgnoreCase) || g.Equals("Nam", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(tp => tp.Tutor != null && tp.Tutor.Gender != null &&
+                        (tp.Tutor.Gender.Equals("Male", StringComparison.OrdinalIgnoreCase) ||
+                         tp.Tutor.Gender.Equals("Nam", StringComparison.OrdinalIgnoreCase)));
+                }
+                else if (g.Equals("Female", StringComparison.OrdinalIgnoreCase) || g.Equals("Nữ", StringComparison.OrdinalIgnoreCase) || g.Equals("Nu", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(tp => tp.Tutor != null && tp.Tutor.Gender != null &&
+                        (tp.Tutor.Gender.Equals("Female", StringComparison.OrdinalIgnoreCase) ||
+                         tp.Tutor.Gender.Equals("Nữ", StringComparison.OrdinalIgnoreCase) ||
+                         tp.Tutor.Gender.Equals("Nu", StringComparison.OrdinalIgnoreCase)));
+                }
+            }
+
+            var ordered = search.SortBy?.Trim().ToLowerInvariant() switch
+            {
+                "price_asc" => query.OrderBy(tp => tp.HourlyRateMin ?? tp.HourlyRateMax ?? decimal.MaxValue).ThenByDescending(tp => tp.AverageRating),
+                "price_desc" => query.OrderByDescending(tp => tp.HourlyRateMax ?? tp.HourlyRateMin ?? 0m).ThenByDescending(tp => tp.AverageRating),
+                "experience" => query.OrderByDescending(tp => tp.YearsOfExperience ?? 0).ThenByDescending(tp => tp.AverageRating),
+                _ => query.OrderByDescending(tp => tp.AverageRating).ThenByDescending(tp => tp.TotalReviews).ThenByDescending(tp => tp.CreatedAt)
+            };
+
+            return ordered.ToList();
         }
 
         public async Task<List<TutorSearchResultItem>> SearchAsync(TutorSearchRequest? request, CancellationToken cancellationToken = default)
@@ -146,6 +170,7 @@ namespace TutorPlatform.Services
             var query = _db.TutorProfiles
                 .AsNoTracking()
                 .Include(tp => tp.Tutor)
+                .Include(tp => tp.TutorCertificates)
                 .Include(tp => tp.TutorSubjects)
                     .ThenInclude(ts => ts.Subject)
                 .Where(tp => !search.IsPublishedOnly || tp.IsPublished);
@@ -235,11 +260,28 @@ namespace TutorPlatform.Services
                     ts.Subject.EducationLevel.Contains(level)));
             }
 
-            var tutors = await query
-                .OrderByDescending(tp => tp.AverageRating)
-                .ThenByDescending(tp => tp.TotalReviews)
-                .ThenByDescending(tp => tp.CreatedAt)
-                .ToListAsync(cancellationToken);
+            if (!string.IsNullOrWhiteSpace(search.Gender))
+            {
+                var g = search.Gender.Trim().ToLower();
+                if (g is "male" or "nam")
+                {
+                    query = query.Where(tp => tp.Tutor != null && (tp.Tutor.Gender == "Male" || tp.Tutor.Gender == "Nam"));
+                }
+                else if (g is "female" or "nữ" or "nu")
+                {
+                    query = query.Where(tp => tp.Tutor != null && (tp.Tutor.Gender == "Female" || tp.Tutor.Gender == "Nữ" || tp.Tutor.Gender == "Nu"));
+                }
+            }
+
+            var orderedQuery = search.SortBy?.Trim().ToLowerInvariant() switch
+            {
+                "price_asc" => query.OrderBy(tp => tp.HourlyRateMin ?? tp.HourlyRateMax ?? decimal.MaxValue).ThenByDescending(tp => tp.AverageRating),
+                "price_desc" => query.OrderByDescending(tp => tp.HourlyRateMax ?? tp.HourlyRateMin ?? 0m).ThenByDescending(tp => tp.AverageRating),
+                "experience" => query.OrderByDescending(tp => tp.YearsOfExperience ?? 0).ThenByDescending(tp => tp.AverageRating),
+                _ => query.OrderByDescending(tp => tp.AverageRating).ThenByDescending(tp => tp.TotalReviews).ThenByDescending(tp => tp.CreatedAt)
+            };
+
+            var tutors = await orderedQuery.ToListAsync(cancellationToken);
 
             var tutorIds = tutors.Select(tp => tp.TutorId).ToList();
             var reviewStats = tutorIds.Count == 0
@@ -276,6 +318,8 @@ namespace TutorPlatform.Services
                     HourlyRateMin = tp.HourlyRateMin,
                     HourlyRateMax = tp.HourlyRateMax,
                     TeachingMode = tp.TeachingMode,
+                    Gender = tp.Tutor?.Gender,
+                    CertificatesCount = tp.TutorCertificates.Count,
                     AverageRating = hasStats ? rs.Avg : 0,
                     TotalReviews = hasStats ? rs.Count : 0,
                     VerificationStatus = tp.VerificationStatus,
@@ -309,7 +353,8 @@ namespace TutorPlatform.Services
                 .Where(b => b.TutorId == tutorId
                     && b.ScheduledDate >= today
                     && b.Status != "Cancelled"
-                    && b.Status != "Rejected")
+                    && b.Status != "Rejected"
+                    && b.Status != "Excused")
                 .Select(b => new { b.SlotId, b.StudentId, b.ScheduledDate, b.StartTime, b.EndTime, b.TeachingMode, b.Status })
                 .ToListAsync(cancellationToken);
 
@@ -329,8 +374,20 @@ namespace TutorPlatform.Services
                 return "Private";
             }
 
-            bool HasOverlapBooking(DateOnly date, TimeOnly start, TimeOnly end) =>
-                activeBookings.Any(b => b.ScheduledDate == date && b.StartTime < end && b.EndTime > start);
+            bool HasFullOrPrivateOverlapBooking(DateOnly date, TimeOnly start, TimeOnly end)
+            {
+                var overlapping = activeBookings
+                    .Where(b => b.ScheduledDate == date && b.StartTime < end && b.EndTime > start)
+                    .ToList();
+                if (overlapping.Count == 0) return false;
+                if (overlapping.Any(b => ResolveLearningType(b.TeachingMode) == "Private")) return true;
+                var groupCount = overlapping
+                    .Where(b => ResolveLearningType(b.TeachingMode) == "Group")
+                    .Select(b => b.StudentId)
+                    .Distinct()
+                    .Count();
+                return groupCount >= 5;
+            }
 
             var recurringSignatures = tp.AvailabilitySlots
                 .Where(s => s.IsRecurring)
@@ -401,7 +458,7 @@ namespace TutorPlatform.Services
                         if (s.IsBooked || s.SpecificDate == null) return false;
                         if (s.SpecificDate < today) return false;
                         if (s.SpecificDate == today && s.StartTime <= nowTime) return false;
-                        if (HasOverlapBooking(s.SpecificDate.Value, s.StartTime, s.EndTime)) return false;
+                        if (HasFullOrPrivateOverlapBooking(s.SpecificDate.Value, s.StartTime, s.EndTime)) return false;
                         if (recurringSignatures.Contains((ToIsoDay(s.SpecificDate.Value), s.StartTime, s.EndTime))) return false;
                         return true;
                     })

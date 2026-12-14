@@ -56,3 +56,27 @@ IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', '
 IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'GoogleEventId') IS NULL
     ALTER TABLE dbo.Bookings ADD GoogleEventId NVARCHAR(200) NULL;
 GO
+
+-- Ví tiền gia sư & yêu cầu rút tiền
+IF OBJECT_ID(N'dbo.TutorWithdrawalRequests', N'U') IS NULL AND OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL
+BEGIN
+    CREATE TABLE dbo.TutorWithdrawalRequests (
+        WithdrawalId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        TutorId INT NOT NULL,
+        Amount DECIMAL(12, 0) NOT NULL,
+        BankCode NVARCHAR(30) NOT NULL,
+        BankName NVARCHAR(150) NOT NULL,
+        AccountNumber NVARCHAR(50) NOT NULL,
+        AccountHolderName NVARCHAR(150) NOT NULL,
+        QrCodeUrl NVARCHAR(500) NULL,
+        Status NVARCHAR(20) NOT NULL CONSTRAINT DF_TWR_Status DEFAULT N'Pending',
+        Note NVARCHAR(500) NULL,
+        ProofUrl NVARCHAR(500) NULL,
+        ProcessedByAdminId INT NULL,
+        ProcessedAt DATETIME2 NULL,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_TWR_CreatedAt DEFAULT (GETUTCDATE()),
+        CONSTRAINT FK_TWR_Tutor FOREIGN KEY (TutorId) REFERENCES dbo.Users(UserId)
+    );
+    CREATE INDEX IX_TWR_Tutor_Created ON dbo.TutorWithdrawalRequests(TutorId, CreatedAt DESC);
+END
+GO

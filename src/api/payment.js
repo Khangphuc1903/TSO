@@ -1,10 +1,14 @@
 import axiosClient from "./axiosClient";
 
-export async function createPaymentIntent(bookingId, couponCode) {
-  const res = await axiosClient.post("/payments/create-intent", {
+export async function createPaymentIntent(bookingId, couponCode, bookingIds = null) {
+  const payload = {
     bookingId,
     couponCode: couponCode || null,
-  });
+  };
+  if (Array.isArray(bookingIds) && bookingIds.length > 0) {
+    payload.bookingIds = bookingIds;
+  }
+  const res = await axiosClient.post("/payments/create-intent", payload);
   return res.data;
 }
 

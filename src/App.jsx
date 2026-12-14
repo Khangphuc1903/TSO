@@ -40,6 +40,7 @@ import PaymentHistory from "./pages/PaymentHistory";
 import AiDiagnosis from "./pages/AiDiagnosis";
 import SosSession from "./pages/SosSession";
 import TutorDashboard from "./pages/TutorDashboard";
+import TutorWallet from "./pages/TutorWallet";
 import LearningReports from "./pages/LearningReports";
 
 function RoleRoute({ role, children }) {
@@ -151,6 +152,14 @@ function App() {
               element={
                 <RoleRoute role="Tutor">
                   <TutorDashboard />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="/wallet"
+              element={
+                <RoleRoute role="Tutor">
+                  <TutorWallet />
                 </RoleRoute>
               }
             />

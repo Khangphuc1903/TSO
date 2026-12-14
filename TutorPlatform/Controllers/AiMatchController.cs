@@ -30,9 +30,7 @@ public class AiMatchController : ControllerBase
         }
     }
 
-    /// <summary>
-    /// Học sinh tải ảnh bài tập / bài kiểm tra lên để AI chẩn đoán lỗ hổng kiến thức và gợi ý Top 3 gia sư
-    /// </summary>
+
     [Authorize]
     [HttpPost("diagnose")]
     [Consumes("multipart/form-data")]
@@ -124,6 +122,30 @@ public class AiMatchController : ControllerBase
         {
             _logger.LogError(ex, "Lỗi tìm kiếm tự nhiên qua AI");
             return StatusCode(500, new { message = "Không thể phân tích yêu cầu tìm kiếm lúc này." });
+        }
+    }
+
+    /// <summary>
+    /// AI phân tích CV và so sánh nhiều gia sư theo nhiều tiêu chí (học vấn, kinh nghiệm, chứng chỉ, test, đánh giá, học phí)
+    /// </summary>
+    [HttpPost("compare-tutors")]
+    public async Task<IActionResult> CompareTutors(
+        [FromBody] CompareTutorsRequestDto request,
+        CancellationToken ct)
+    {
+        try
+        {
+            var result = await _aiService.CompareTutorsCvAsync(request, ct);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Lỗi phân tích và so sánh CV gia sư");
+            return StatusCode(500, new { message = "Không thể phân tích so sánh CV gia sư lúc này." });
         }
     }
 

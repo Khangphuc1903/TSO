@@ -358,6 +358,16 @@ export default function Navbar() {
                     <User size={16} />
                     Trang cá nhân
                   </Link>
+                  {isTutor && tutorReady && (
+                    <Link
+                      to="/wallet"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                    >
+                      <Wallet size={16} />
+                      Ví tiền &amp; Rút tiền
+                    </Link>
+                  )}
                   {!isAdmin && (!isTutor || tutorReady) && (
                     <Link
                       to="/payments"

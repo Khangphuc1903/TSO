@@ -23,6 +23,8 @@ export function mapTutor(item) {
     city: item.city || "",
     district: item.district || "",
     teachingMode: item.teachingMode || "",
+    gender: item.gender || "",
+    certificatesCount: item.certificatesCount ?? 0,
     yearsOfExperience: item.yearsOfExperience ?? 0,
     hourlyRate: price,
     hourlyRateMin: price,
