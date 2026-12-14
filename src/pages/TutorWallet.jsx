@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { walletApi } from "../api/wallet";
+import { getBankAccount } from "../api/payment";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref, formatVnd } from "../utils/format";
 import BankAccountManager from "../components/BankAccountManager";
@@ -52,8 +53,14 @@ export default function TutorWallet() {
     setLoading(true);
     setError("");
     try {
-      const data = await walletApi.getMyWallet();
-      setWallet(data);
+      const [data, fallbackBank] = await Promise.all([
+        walletApi.getMyWallet(),
+        getBankAccount().catch(() => null),
+      ]);
+      setWallet({
+        ...data,
+        linkedBank: data?.linkedBank || fallbackBank || null,
+      });
     } catch (err) {
       setError(err.response?.data?.message || "Không tải được thông tin ví gia sư.");
     } finally {
@@ -311,6 +318,14 @@ export default function TutorWallet() {
                     />
                   </label>
 
+                  {Number(wallet?.availableBalance || 0) < (wallet?.minimumWithdrawal || 50000) && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+                      Số dư khả dụng hiện tại là <strong>{formatVnd(wallet?.availableBalance || 0)}</strong> (cần tối thiểu{" "}
+                      <strong>{formatVnd(wallet?.minimumWithdrawal || 50000)}</strong>). Nếu học viên đã thanh toán nhưng tiền đang ở mục{" "}
+                      <strong>Đang ký quỹ</strong>, hãy hoàn thành buổi học để mở khóa 80% vào số dư khả dụng.
+                    </div>
+                  )}
+
                   <button
                     type="submit"
                     disabled={submitting || !wallet?.linkedBank || Number(wallet?.availableBalance || 0) < (wallet?.minimumWithdrawal || 50000)}
@@ -454,7 +469,7 @@ export default function TutorWallet() {
 
                   {activeTab === "bank" && (
                     <div>
-                      <BankAccountManager />
+                      <BankAccountManager onAccountSaved={loadWallet} />
                     </div>
                   )}
                 </div>

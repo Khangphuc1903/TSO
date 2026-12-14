@@ -217,6 +217,7 @@ export default function Navbar() {
               : []),
           ]
         : [
+            ...(loggedIn ? [{ label: "Dashboard", to: "/student/dashboard" }] : []),
             { label: "Trang chủ", to: "/" },
             { label: "Tìm gia sư", to: "/tutors" },
             { label: "Chẩn đoán", to: "/ai-diagnosis" },

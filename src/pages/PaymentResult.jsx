@@ -20,17 +20,25 @@ import {
 import { getPaymentByBooking } from "../api/payment";
 import { getMyBookings, openConversation } from "../api/study";
 import { avatarUrl } from "../auth";
+import { useCart } from "../context/CartContext";
 
 export default function PaymentResult() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { refreshCart } = useCart();
 
   const bookingId = searchParams.get("bookingId");
+  const idsParam = searchParams.get("ids") || "";
+  const packageIds = idsParam
+    .split(",")
+    .map((x) => Number(x.trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
   const orderCode = searchParams.get("orderCode");
   const queryStatus = searchParams.get("status");
 
   const [payment, setPayment] = useState(null);
   const [booking, setBooking] = useState(null);
+  const [packageBookings, setPackageBookings] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -49,6 +57,11 @@ export default function PaymentResult() {
         setPayment(payRes);
         const found = bookings.find((b) => b.bookingId === Number(bookingId));
         setBooking(found);
+        const pkg = packageIds.length > 1
+          ? bookings.filter((b) => packageIds.includes(b.bookingId))
+          : (found ? [found] : []);
+        setPackageBookings(pkg);
+        await refreshCart().catch(() => {});
       } catch (err) {
       } finally {
         setLoading(false);
@@ -117,7 +130,7 @@ export default function PaymentResult() {
               <span className="w-7 h-7 rounded-xl bg-brand-600 text-white flex items-center justify-center text-xs font-bold shadow-md shadow-brand-600/30 ring-4 ring-brand-100">
                 3
               </span>
-              <span className="text-xs font-bold text-brand-600">Gia sư duyệt</span>
+              <span className="text-xs font-bold text-brand-600">Xác nhận &amp; Vào học</span>
             </div>
           </div>
         </div>
@@ -142,12 +155,14 @@ export default function PaymentResult() {
               </span>
 
               <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-2">
-                Thanh toán thành công!
+                {packageBookings.length > 1
+                  ? `Thanh toán trọn gói ${packageBookings.length} buổi thành công!`
+                  : "Thanh toán thành công!"}
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto mb-8 leading-relaxed">
                 {String(booking?.location || "").startsWith("SOS:")
                   ? "Phí SOS đã được ghi nhận thành công."
-                  : "Khoản học phí đã được giữ an toàn trong Quỹ TSG Escrow. Gia sư phụ trách đã nhận được thông báo xác nhận và sẽ duyệt lịch học ngay."}
+                  : "Khoản học phí đã được giữ an toàn trong Quỹ TSG Escrow. Lịch học của bạn đã được xác nhận và sẵn sàng theo dõi trong mục Lịch học."}
               </p>
 
               {/* Thông tin biên lai điện tử */}
@@ -155,7 +170,9 @@ export default function PaymentResult() {
                 <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                   <span className="font-extrabold text-slate-900 text-sm flex items-center gap-1.5">
                     <BookOpen size={16} className="text-brand-600" />
-                    Biên lai điện tử TSG #{bookingId}
+                    {packageBookings.length > 1
+                      ? `Biên lai gói ${packageBookings.length} buổi TSG #${bookingId}`
+                      : `Biên lai điện tử TSG #${bookingId}`}
                   </span>
                   <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
                     Đã thanh toán
@@ -190,7 +207,10 @@ export default function PaymentResult() {
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Số tiền đã ký quỹ:</span>
                   <span className="font-mono font-black text-brand-600 text-base sm:text-lg">
-                    {Number(payment?.amount || booking?.price || 0).toLocaleString("vi-VN")} ₫
+                    {(packageBookings.length > 1
+                      ? packageBookings.reduce((sum, item) => sum + Number(item.price || 0), 0)
+                      : Number(payment?.amount || booking?.price || 0)
+                    ).toLocaleString("vi-VN")} ₫
                   </span>
                 </div>
 

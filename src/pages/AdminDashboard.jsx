@@ -1978,7 +1978,7 @@ export default function AdminDashboard() {
               {payoutSubTab === "tutor" && (
                 <div className="space-y-3">
                   <p className="text-sm text-slate-500">
-                    Chi trả 80% học phí cho gia sư sau khi hoàn thành buổi dạy hoặc hoàn thành cứu viện SOS (đã trừ 20% phí nền tảng). Upload ảnh chuyển khoản trước khi xác nhận.
+                    Chi trả trực tiếp 80% học phí theo từng buổi/SOS đã thanh toán (đã trừ 20% phí nền tảng). Với các yêu cầu gia sư tự rút từ Ví, vui lòng duyệt tại tab <strong>0. Yêu cầu rút tiền từ Ví gia sư</strong> để tự động trừ số dư ví.
                   </p>
                   {tutorList.length === 0 ? (
                     <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có khoản chi trả gia sư nào.</div>

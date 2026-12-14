@@ -40,6 +40,7 @@ import PaymentHistory from "./pages/PaymentHistory";
 import AiDiagnosis from "./pages/AiDiagnosis";
 import SosSession from "./pages/SosSession";
 import TutorDashboard from "./pages/TutorDashboard";
+import StudentDashboard from "./pages/StudentDashboard";
 import TutorWallet from "./pages/TutorWallet";
 import LearningReports from "./pages/LearningReports";
 
@@ -47,6 +48,16 @@ function RoleRoute({ role, children }) {
   const user = getUser();
   if (!isLoggedIn()) return <Navigate to="/login" replace />;
   if ((user?.role || "").toLowerCase() !== role.toLowerCase()) {
+    return <Navigate to={homeForRole(user?.role)} replace />;
+  }
+  return children;
+}
+
+function LearnerRoute({ children }) {
+  const user = getUser();
+  if (!isLoggedIn()) return <Navigate to="/login" replace />;
+  const role = (user?.role || "").toLowerCase();
+  if (role === "admin" || role === "tutor") {
     return <Navigate to={homeForRole(user?.role)} replace />;
   }
   return children;
@@ -153,6 +164,14 @@ function App() {
                 <RoleRoute role="Tutor">
                   <TutorDashboard />
                 </RoleRoute>
+              }
+            />
+            <Route
+              path="/student/dashboard"
+              element={
+                <LearnerRoute>
+                  <StudentDashboard />
+                </LearnerRoute>
               }
             />
             <Route
