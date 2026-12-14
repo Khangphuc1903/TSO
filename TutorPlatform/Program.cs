@@ -125,6 +125,7 @@ builder.Services.AddScoped<IdentityVerificationService>();
 builder.Services.AddHostedService<IdentityImagePurgeService>();
 builder.Services.AddScoped<AiMatchmakerService>();
 builder.Services.AddScoped<GoogleCalendarMeetService>();
+builder.Services.AddScoped<WalletService>();
 
 var payOsSection = builder.Configuration.GetSection("PayOS");
 builder.Services.AddSingleton(new PayOS.PayOSClient(
@@ -202,6 +203,27 @@ try
             WHERE TABLE_NAME = 'StudyGroups' AND COLUMN_NAME = 'StudyGoal' AND CHARACTER_MAXIMUM_LENGTH < 500
         )
             ALTER TABLE dbo.StudyGroups ALTER COLUMN StudyGoal NVARCHAR(500) NOT NULL;
+        IF OBJECT_ID(N'dbo.TutorWithdrawalRequests', N'U') IS NULL AND OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL
+        BEGIN
+            CREATE TABLE dbo.TutorWithdrawalRequests (
+                WithdrawalId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                TutorId INT NOT NULL,
+                Amount DECIMAL(12, 0) NOT NULL,
+                BankCode NVARCHAR(30) NOT NULL,
+                BankName NVARCHAR(150) NOT NULL,
+                AccountNumber NVARCHAR(50) NOT NULL,
+                AccountHolderName NVARCHAR(150) NOT NULL,
+                QrCodeUrl NVARCHAR(500) NULL,
+                Status NVARCHAR(20) NOT NULL CONSTRAINT DF_TWR_Status DEFAULT N'Pending',
+                Note NVARCHAR(500) NULL,
+                ProofUrl NVARCHAR(500) NULL,
+                ProcessedByAdminId INT NULL,
+                ProcessedAt DATETIME2 NULL,
+                CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_TWR_CreatedAt DEFAULT (GETUTCDATE()),
+                CONSTRAINT FK_TWR_Tutor FOREIGN KEY (TutorId) REFERENCES dbo.Users(UserId)
+            );
+            CREATE INDEX IX_TWR_Tutor_Created ON dbo.TutorWithdrawalRequests(TutorId, CreatedAt DESC);
+        END
     ");
 }
 catch (Exception ex)

@@ -3,6 +3,7 @@ namespace TutorPlatform.DTOs;
 public class CreatePaymentIntentRequest
 {
     public int BookingId { get; set; }
+    public List<int>? BookingIds { get; set; }
     public string? CouponCode { get; set; }
 }
 
@@ -10,6 +11,7 @@ public class PaymentIntentResponse
 {
     public int PaymentId { get; set; }
     public int BookingId { get; set; }
+    public List<int> BookingIds { get; set; } = new();
     public long OrderCode { get; set; }
     public string CheckoutUrl { get; set; } = string.Empty;
     public string QrCode { get; set; } = string.Empty;

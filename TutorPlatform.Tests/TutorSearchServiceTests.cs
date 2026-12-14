@@ -79,4 +79,25 @@ public class TutorSearchServiceTests
         Assert.Equal(2, result.Count);
         Assert.All(result, tutor => Assert.True(tutor.IsPublished));
     }
+
+    [Fact]
+    public void ApplyFilters_GenderAndSortByPrice_ShouldFilterAndOrderAccurately()
+    {
+        var tutors = new List<TutorProfile>
+        {
+            new TutorProfile { TutorId = 1, IsPublished = true, HourlyRateMin = 250000, YearsOfExperience = 3, Tutor = new User { FullName = "Lan", Gender = "Nữ" }, TutorSubjects = new List<TutorSubject>() },
+            new TutorProfile { TutorId = 2, IsPublished = true, HourlyRateMin = 150000, YearsOfExperience = 5, Tutor = new User { FullName = "Mai", Gender = "Female" }, TutorSubjects = new List<TutorSubject>() },
+            new TutorProfile { TutorId = 3, IsPublished = true, HourlyRateMin = 120000, YearsOfExperience = 4, Tutor = new User { FullName = "Minh", Gender = "Nam" }, TutorSubjects = new List<TutorSubject>() }
+        };
+
+        var females = TutorSearchService.ApplyFilters(tutors, new TutorSearchRequest
+        {
+            Gender = "Female",
+            SortBy = "price_asc"
+        });
+
+        Assert.Equal(2, females.Count);
+        Assert.Equal(2, females[0].TutorId);
+        Assert.Equal(1, females[1].TutorId);
+    }
 }

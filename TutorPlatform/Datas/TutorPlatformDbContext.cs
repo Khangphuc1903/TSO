@@ -92,6 +92,8 @@ public partial class TutorPlatformDbContext : DbContext
 
     public virtual DbSet<UserBankAccount> UserBankAccounts { get; set; }
 
+    public virtual DbSet<TutorWithdrawalRequest> TutorWithdrawalRequests { get; set; }
+
     public virtual DbSet<SosRequest> SosRequests { get; set; }
 
     public virtual DbSet<SosSession> SosSessions { get; set; }
@@ -1060,6 +1062,28 @@ public partial class TutorPlatformDbContext : DbContext
             entity.HasOne(e => e.Subject)
                 .WithMany()
                 .HasForeignKey(e => e.SubjectId);
+        });
+
+        modelBuilder.Entity<TutorWithdrawalRequest>(entity =>
+        {
+            entity.ToTable("TutorWithdrawalRequests");
+            entity.HasKey(e => e.WithdrawalId);
+            entity.Property(e => e.Amount).HasColumnType("decimal(12, 0)");
+            entity.Property(e => e.BankCode).HasMaxLength(30);
+            entity.Property(e => e.BankName).HasMaxLength(150);
+            entity.Property(e => e.AccountNumber).HasMaxLength(50);
+            entity.Property(e => e.AccountHolderName).HasMaxLength(150);
+            entity.Property(e => e.QrCodeUrl).HasMaxLength(500);
+            entity.Property(e => e.Status).HasMaxLength(20).HasDefaultValue("Pending");
+            entity.Property(e => e.Note).HasMaxLength(500);
+            entity.Property(e => e.ProofUrl).HasMaxLength(500);
+            entity.Property(e => e.ProcessedAt).HasColumnType("datetime2");
+            entity.Property(e => e.CreatedAt).HasColumnType("datetime2").HasDefaultValueSql("(getutcdate())");
+
+            entity.HasOne(e => e.Tutor)
+                .WithMany()
+                .HasForeignKey(e => e.TutorId)
+                .OnDelete(DeleteBehavior.ClientSetNull);
         });
 
         OnModelCreatingPartial(modelBuilder);

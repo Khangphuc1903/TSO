@@ -4,27 +4,43 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
-  Brain,
-  Zap,
-  RotateCcw,
+  Scale,
+  X,
   ShieldCheck,
   Siren,
   ArrowRight,
   Loader2,
+  Award,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import TutorResultCard from "../components/TutorResultCard";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 import { getSubjects, searchTutors } from "../api/tutorSearch";
-import { naturalSearchTutors } from "../api/ai";
+import { compareTutorsCv } from "../api/ai";
 import { wishlistApi } from "../api/wishlist";
 import { isLoggedIn } from "../auth";
 import { API_ORIGIN } from "../api/axiosClient";
 import Pagination, { paginateItems } from "../components/ui/Pagination";
-import { fileHref } from "../utils/format";
+import { fileHref, formatVnd } from "../utils/format";
 import LocationFields from "../components/LocationFields";
 import { SkeletonTutorCard } from "../components/ui/Skeleton";
 import EmptyState from "../components/ui/EmptyState";
 import Button from "../components/ui/Button";
+
+const EMPTY_FILTERS = {
+  keyword: "",
+  subjectId: "",
+  city: "",
+  district: "",
+  teachingMode: "",
+  educationLevel: "",
+  gender: "",
+  minPrice: "",
+  maxPrice: "",
+  minExperience: "",
+  sortBy: "",
+};
 
 export default function FindTutors() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -36,11 +52,12 @@ export default function FindTutors() {
   const [error, setError] = useState("");
   const [savedIds, setSavedIds] = useState(() => new Set());
 
-  // AI Natural Search state
-  const [aiPrompt, setAiPrompt] = useState("");
-  const [aiSearching, setAiSearching] = useState(false);
-  const [aiActive, setAiActive] = useState(false);
-  const [aiResult, setAiResult] = useState(null);
+  // AI CV Comparison state (2 - 3 tutors)
+  const [compareTutorsList, setCompareTutorsList] = useState([]);
+  const [compareGoal, setCompareGoal] = useState("");
+  const [comparing, setComparing] = useState(false);
+  const [compareResult, setCompareResult] = useState(null);
+  const [compareError, setCompareError] = useState("");
 
   const [filters, setFilters] = useState({
     keyword: searchParams.get("keyword") || "",
@@ -49,9 +66,11 @@ export default function FindTutors() {
     district: searchParams.get("district") || "",
     teachingMode: searchParams.get("teachingMode") || "",
     educationLevel: searchParams.get("educationLevel") || "",
+    gender: searchParams.get("gender") || "",
     minPrice: searchParams.get("minPrice") || "",
     maxPrice: searchParams.get("maxPrice") || "",
     minExperience: searchParams.get("minExperience") || "",
+    sortBy: searchParams.get("sortBy") || "",
   });
 
   useEffect(() => {
@@ -67,7 +86,6 @@ export default function FindTutors() {
   }, []);
 
   useEffect(() => {
-    if (aiActive) return; // Do not overwrite if AI mode is active
     const next = {
       keyword: searchParams.get("keyword") || "",
       subjectId: searchParams.get("subjectId") || "",
@@ -75,13 +93,15 @@ export default function FindTutors() {
       district: searchParams.get("district") || "",
       teachingMode: searchParams.get("teachingMode") || "",
       educationLevel: searchParams.get("educationLevel") || "",
+      gender: searchParams.get("gender") || "",
       minPrice: searchParams.get("minPrice") || "",
       maxPrice: searchParams.get("maxPrice") || "",
       minExperience: searchParams.get("minExperience") || "",
+      sortBy: searchParams.get("sortBy") || "",
     };
     setFilters(next);
     loadTutors(next);
-  }, [searchParams, aiActive]);
+  }, [searchParams]);
 
   const loadTutors = async (current) => {
     setLoading(true);
@@ -94,9 +114,11 @@ export default function FindTutors() {
       if (current.district) params.district = current.district;
       if (current.teachingMode) params.teachingMode = current.teachingMode;
       if (current.educationLevel) params.educationLevel = current.educationLevel;
+      if (current.gender) params.gender = current.gender;
       if (current.minPrice) params.minPrice = Number(current.minPrice);
       if (current.maxPrice) params.maxPrice = Number(current.maxPrice);
       if (current.minExperience) params.minExperience = Number(current.minExperience);
+      if (current.sortBy) params.sortBy = current.sortBy;
 
       const result = await searchTutors(params);
       setTutors(result.items);
@@ -113,8 +135,6 @@ export default function FindTutors() {
 
   const applyFilters = (e) => {
     e.preventDefault();
-    setAiActive(false);
-    setAiResult(null);
     const next = {};
     Object.entries(filters).forEach(([key, value]) => {
       if (value !== "" && value != null) next[key] = value;
@@ -122,55 +142,46 @@ export default function FindTutors() {
     setSearchParams(next);
   };
 
+  const resetFilters = () => {
+    setFilters({ ...EMPTY_FILTERS });
+    setSearchParams({});
+  };
+
   const update = (key) => (e) =>
     setFilters((prev) => ({ ...prev, [key]: e.target.value }));
 
-  // Xử lý tìm kiếm bằng câu văn tự nhiên qua Gemini
-  const handleAiNaturalSearch = async (e) => {
-    e?.preventDefault();
-    if (!aiPrompt.trim()) return;
-
-    try {
-      setAiSearching(true);
-      setError("");
-      const res = await naturalSearchTutors(aiPrompt.trim());
-      const rawTutors = res.tutors || res.Tutors || [];
-      const filter = res.filter || res.Filter || {};
-
-      setAiResult({ filter, tutors: rawTutors });
-      setAiActive(true);
-
-      // Map AI tutors to TutorResultCard format
-      const mapped = rawTutors.map((t) => ({
-        id: t.tutorId ?? t.TutorId,
-        name: t.fullName ?? t.FullName,
-        university: t.university ?? t.University,
-        degree: t.university ?? t.University,
-        tier: t.verificationStatus ?? t.VerificationStatus,
-        rating: t.averageRating ?? t.AverageRating,
-        reviews: t.totalReviews ?? t.TotalReviews,
-        bio: t.bio ?? t.Bio,
-        tags: t.subjectNames ?? t.SubjectNames ?? [],
-        price: t.hourlyRateMin ?? t.HourlyRateMin ?? 0,
-        photoUrl: fileHref(t.avatarUrl ?? t.AvatarUrl, API_ORIGIN) || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
-        aiReason: t.reason ?? t.Reason,
-        matchScore: t.matchScore ?? t.MatchScore,
-      }));
-
-      setTutors(mapped);
-      setTotal(mapped.length);
-    } catch (err) {
-      setError(err.response?.data?.message || err.message || "Lỗi tìm kiếm qua AI.");
-    } finally {
-      setAiSearching(false);
-    }
+  const toggleCompareTutor = (tutor) => {
+    setCompareError("");
+    setCompareTutorsList((prev) => {
+      const exists = prev.some((x) => Number(x.id) === Number(tutor.id));
+      if (exists) return prev.filter((x) => Number(x.id) !== Number(tutor.id));
+      if (prev.length >= 3) {
+        setCompareError("Bạn chỉ nên chọn tối đa 3 gia sư để AI so sánh trực quan nhất.");
+        return prev;
+      }
+      return [...prev, tutor];
+    });
   };
 
-  const handleClearAiSearch = () => {
-    setAiActive(false);
-    setAiResult(null);
-    setAiPrompt("");
-    loadTutors(filters);
+  const handleCompareCv = async (e) => {
+    e?.preventDefault();
+    if (compareTutorsList.length < 2) {
+      setCompareError("Vui lòng chọn ít nhất 2 gia sư từ danh sách bên dưới để so sánh CV.");
+      return;
+    }
+    setComparing(true);
+    setCompareError("");
+    try {
+      const data = await compareTutorsCv(
+        compareTutorsList.map((t) => Number(t.id)),
+        compareGoal.trim()
+      );
+      setCompareResult(data);
+    } catch (err) {
+      setCompareError(err.response?.data?.message || "Không thể phân tích so sánh CV lúc này.");
+    } finally {
+      setComparing(false);
+    }
   };
 
   return (
@@ -192,7 +203,7 @@ export default function FindTutors() {
                 Tìm <span className="bg-gradient-to-r from-teal-200 to-emerald-200 bg-clip-text text-transparent">gia sư giỏi</span> phù hợp mục tiêu
               </h1>
               <p className="text-white/75 text-xs sm:text-sm mt-2 max-w-2xl">
-                Lọc nhanh theo môn học, cấp học, khu vực, học phí hoặc mô tả trực tiếp bằng câu tự nhiên để AI gợi ý gia sư sát nhu cầu nhất.
+                Lọc chi tiết theo môn học, cấp học, giới tính, khu vực, mức giá, kinh nghiệm và chọn nhiều gia sư để AI phân tích – so sánh CV khách quan.
               </p>
               <div className="flex flex-wrap items-center gap-2 mt-4">
                 <span className="text-[11px] font-semibold text-white/60">Môn phổ biến:</span>
@@ -203,7 +214,6 @@ export default function FindTutors() {
                     onClick={() => {
                       const next = { ...filters, keyword: subjectTag };
                       setFilters(next);
-                      setAiActive(false);
                       loadTutors(next);
                     }}
                     className="px-3 py-1 rounded-full text-xs font-semibold bg-white/10 hover:bg-teal-400 hover:text-slate-950 text-teal-100 border border-white/15 transition cursor-pointer"
@@ -252,37 +262,15 @@ export default function FindTutors() {
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal size={16} className="text-brand-600" />
-                <h2 className="font-bold text-slate-900 text-sm">Bộ lọc cơ bản</h2>
+                <h2 className="font-bold text-slate-900 text-sm">Bộ lọc gia sư</h2>
               </div>
-              <div className="flex items-center gap-2">
-                {aiActive && (
-                  <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
-                    AI Active
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const empty = {
-                      keyword: "",
-                      subjectId: "",
-                      city: "",
-                      district: "",
-                      teachingMode: "",
-                      educationLevel: "",
-                      minPrice: "",
-                      maxPrice: "",
-                      minExperience: "",
-                    };
-                    setFilters(empty);
-                    setAiActive(false);
-                    loadTutors(empty);
-                  }}
-                  className="text-[11px] font-semibold text-slate-400 hover:text-brand-600 cursor-pointer"
-                >
-                  Đặt lại
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-[11px] font-semibold text-slate-400 hover:text-brand-600 cursor-pointer"
+              >
+                Đặt lại
+              </button>
             </div>
 
           <form onSubmit={applyFilters} className="space-y-3.5">
@@ -341,6 +329,19 @@ export default function FindTutors() {
             </div>
 
             <label className="block text-xs font-semibold text-slate-700">
+              Giới tính gia sư
+              <select
+                value={filters.gender}
+                onChange={update("gender")}
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 bg-white"
+              >
+                <option value="">Tất cả giới tính</option>
+                <option value="Male">Nam</option>
+                <option value="Female">Nữ</option>
+              </select>
+            </label>
+
+            <label className="block text-xs font-semibold text-slate-700">
               Hình thức dạy
               <select
                 value={filters.teachingMode}
@@ -381,6 +382,34 @@ export default function FindTutors() {
               </label>
             </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Kinh nghiệm tối thiểu
+                <input
+                  type="number"
+                  min="0"
+                  max="40"
+                  value={filters.minExperience}
+                  onChange={update("minExperience")}
+                  placeholder="VD: 2 năm"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Sắp xếp
+                <select
+                  value={filters.sortBy}
+                  onChange={update("sortBy")}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 bg-white"
+                >
+                  <option value="">Đánh giá cao</option>
+                  <option value="price_asc">Giá tăng dần</option>
+                  <option value="price_desc">Giá giảm dần</option>
+                  <option value="experience">Kinh nghiệm cao</option>
+                </select>
+              </label>
+            </div>
+
             <Button type="submit" className="w-full text-xs py-2.5 rounded-xl cursor-pointer">
               Áp dụng bộ lọc
             </Button>
@@ -410,134 +439,93 @@ export default function FindTutors() {
         {/* PHẦN NỘI DUNG CHÍNH */}
         <section className="space-y-5">
 
-          {/* KHUNG TÌM KIẾM BẰNG CÂU VĂN TỰ NHIÊN (AI NATURAL SEARCH) */}
+          {/* KHUNG AI PHÂN TÍCH & SO SÁNH CV GIA SƯ */}
           <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <Brain size={16} className="text-brand-600" />
-                Tìm kiếm thông minh bằng câu văn tự nhiên (AI Natural Search)
-              </label>
-              {aiActive && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <Scale size={16} className="text-brand-600" />
+                  AI Phân tích CV &amp; So sánh Gia sư theo nhiều tiêu chí
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Chọn từ 2 đến 3 gia sư ở danh sách bên dưới để AI đối chiếu học vấn, kinh nghiệm, chứng chỉ, kết quả kiểm tra và học phí.
+                </p>
+              </div>
+              {compareTutorsList.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleClearAiSearch}
-                  className="text-xs font-semibold text-slate-500 hover:text-red-600 flex items-center gap-1 cursor-pointer transition"
+                  onClick={() => {
+                    setCompareTutorsList([]);
+                    setCompareResult(null);
+                    setCompareError("");
+                  }}
+                  className="text-xs font-semibold text-slate-500 hover:text-red-600 cursor-pointer"
                 >
-                  <RotateCcw size={13} /> Xóa tìm kiếm AI, về danh sách gốc
+                  Bỏ chọn tất cả ({compareTutorsList.length})
                 </button>
               )}
             </div>
 
-            <form onSubmit={handleAiNaturalSearch} className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  value={aiPrompt}
-                  onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder="VD: Tìm gia sư nữ dạy Toán 12 ôn thi ĐH khối A1, tính tình kiên nhẫn, dạy online tối 2-4-6 khoảng 180k/buổi..."
-                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 pr-10"
-                />
-                <Sparkles size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-brand-500 pointer-events-none" />
+            {compareTutorsList.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {compareTutorsList.map((t) => (
+                  <span
+                    key={t.id}
+                    className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800"
+                  >
+                    <img src={t.photoUrl} alt="" className="h-5 w-5 rounded-full object-cover" />
+                    {t.name}
+                    <button
+                      type="button"
+                      onClick={() => toggleCompareTutor(t)}
+                      className="text-brand-600 hover:text-red-600 cursor-pointer"
+                      aria-label={`Bỏ chọn ${t.name}`}
+                    >
+                      <X size={13} />
+                    </button>
+                  </span>
+                ))}
               </div>
+            )}
+
+            <form onSubmit={handleCompareCv} className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={compareGoal}
+                onChange={(e) => setCompareGoal(e.target.value)}
+                placeholder="Mục tiêu học tập (tùy chọn): VD: Ôn thi ĐH Toán 12, cần gia sư nhiều kinh nghiệm luyện đề..."
+                className="flex-1 px-4 py-2.5 rounded-2xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+              />
               <button
                 type="submit"
-                disabled={aiSearching || !aiPrompt.trim()}
-                className="px-5 py-3 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-2xl shadow-sm transition flex items-center gap-1.5 cursor-pointer shrink-0"
+                disabled={comparing || compareTutorsList.length < 2}
+                className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm rounded-2xl shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
               >
-                {aiSearching ? (
+                {comparing ? (
                   <>
-                    <Loader2 size={16} className="animate-spin" />
-                    Đang phân tích...
+                    <Loader2 size={15} className="animate-spin" />
+                    Đang phân tích CV...
                   </>
                 ) : (
                   <>
-                    <Zap size={16} />
-                    Hỏi AI
+                    <Sparkles size={15} />
+                    So sánh CV ({compareTutorsList.length}/3)
                   </>
                 )}
               </button>
             </form>
 
-            {/* MẪU PROMPT GỢI Ý */}
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 pt-1">
-              <span className="font-semibold text-slate-400">Gợi ý câu mẫu:</span>
-              <button
-                type="button"
-                onClick={() => setAiPrompt("Tìm gia sư nữ dạy Toán 12 ôn thi ĐH khối A1, kiên nhẫn, dạy online tầm 200k")}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-              >
-                "Gia sư nữ dạy Toán 12 ôn khối A1 online..."
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiPrompt("Cần gia sư Lý 11 dạy kèm lấy lại gốc học lực trung bình tối thứ 3 thứ 5")}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-              >
-                "Gia sư Lý 11 lấy lại gốc tối 3-5..."
-              </button>
-            </div>
-
-            {/* HIỂN THỊ KẾT QUẢ BÓC TÁCH TỪ AI (NẾU ĐANG CHẠY AI SEARCH) */}
-            {aiActive && aiResult?.filter && (
-              <div className="mt-3 p-3.5 bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200/80 rounded-2xl text-xs space-y-2 animate-in fade-in">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-purple-900 flex items-center gap-1.5">
-                    <Sparkles size={14} className="text-purple-600" />
-                    AI đã tự động bóc tách bộ lọc từ yêu cầu của bạn:
-                  </span>
-                  <span className="font-extrabold text-brand-700 font-mono">
-                    Tìm thấy {tutors.length} kết quả
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {(aiResult.filter.subjectName || aiResult.filter.SubjectName) && (
-                    <span className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 font-bold text-purple-800 text-[11px]">
-                      Môn: {aiResult.filter.subjectName || aiResult.filter.SubjectName}
-                    </span>
-                  )}
-                  {(aiResult.filter.gradeLevel || aiResult.filter.GradeLevel) && (
-                    <span className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 font-bold text-purple-800 text-[11px]">
-                      {aiResult.filter.gradeLevel || aiResult.filter.GradeLevel}
-                    </span>
-                  )}
-                  {(aiResult.filter.gender || aiResult.filter.Gender) && (
-                    <span className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 font-semibold text-slate-700 text-[11px]">
-                      Giới tính: {(aiResult.filter.gender || aiResult.filter.Gender) === "Female" ? "Nữ" : "Nam"}
-                    </span>
-                  )}
-                  {(aiResult.filter.teachingMode || aiResult.filter.TeachingMode) && (
-                    <span className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 font-semibold text-slate-700 text-[11px]">
-                      Hình thức: {aiResult.filter.teachingMode || aiResult.filter.TeachingMode}
-                    </span>
-                  )}
-                  {(aiResult.filter.maxPrice || aiResult.filter.MaxPrice) && (
-                    <span className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 font-bold text-emerald-700 text-[11px] font-mono">
-                      Giá &lt;= {(aiResult.filter.maxPrice || aiResult.filter.MaxPrice).toLocaleString("vi-VN")} ₫
-                    </span>
-                  )}
-                  {(aiResult.filter.keywords || aiResult.filter.Keywords)?.map((kw, i) => (
-                    <span key={i} className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 font-medium text-slate-600 text-[11px]">
-                      #{kw}
-                    </span>
-                  ))}
-                </div>
-
-                {(aiResult.filter.explanation || aiResult.filter.Explanation) && (
-                  <p className="text-[11px] text-purple-800/80 italic pt-1">
-                    "{aiResult.filter.explanation || aiResult.filter.Explanation}"
-                  </p>
-                )}
-              </div>
+            {compareError && (
+              <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                {compareError}
+              </p>
             )}
           </div>
 
           {/* HEADER DANH SÁCH GIA SƯ */}
           <div className="flex items-end justify-between">
             <div>
-              <h2 className="text-xl font-bold text-slate-900">
-                {aiActive ? "Kết quả gợi ý từ AI Gemini" : "Danh sách gia sư"}
-              </h2>
+              <h2 className="text-xl font-bold text-slate-900">Danh sách gia sư</h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {loading ? "Đang tải dữ liệu..." : `${total} gia sư phù hợp`}
               </p>
@@ -560,25 +548,10 @@ export default function FindTutors() {
             <div className="bg-white rounded-3xl border border-slate-200/90 p-8 text-center space-y-3">
               <EmptyState
                 title="Không tìm thấy gia sư phù hợp"
-                description={
-                  aiActive
-                    ? "Thử nới lỏng yêu cầu bằng câu tìm kiếm khác hoặc quay lại danh sách gia sư thường."
-                    : "Thử thay đổi từ khóa, môn học hoặc nới lỏng bộ lọc giá và khu vực."
-                }
+                description="Thử thay đổi từ khóa, giới tính, môn học hoặc nới lỏng bộ lọc giá và khu vực."
                 action={{
-                  label: aiActive ? "Quay lại danh sách thường" : "Xóa bộ lọc",
-                  onClick: aiActive ? handleClearAiSearch : () =>
-                    setFilters({
-                      keyword: "",
-                      subjectId: "",
-                      city: "",
-                      district: "",
-                      teachingMode: "",
-                      educationLevel: "",
-                      minPrice: "",
-                      maxPrice: "",
-                      minExperience: "",
-                    }),
+                  label: "Xóa bộ lọc",
+                  onClick: resetFilters,
                 }}
               />
             </div>
@@ -590,6 +563,9 @@ export default function FindTutors() {
                   <TutorResultCard
                     tutor={tutor}
                     saved={savedIds.has(Number(tutor.id))}
+                    compareSelected={compareTutorsList.some((x) => Number(x.id) === Number(tutor.id))}
+                    compareDisabled={compareTutorsList.length >= 3}
+                    onToggleCompare={toggleCompareTutor}
                     onWishlistChange={(next) => {
                       setSavedIds((prev) => {
                         const copy = new Set(prev);
@@ -599,20 +575,6 @@ export default function FindTutors() {
                       });
                     }}
                   />
-                  {/* Hiển thị lý do AI đề xuất nếu là kết quả tìm kiếm AI */}
-                  {tutor.aiReason && (
-                    <div className="mt-2 mx-2 p-2.5 rounded-xl bg-purple-50/80 border border-purple-200/70 text-[11px] text-purple-900 flex items-center justify-between gap-2 shadow-2xs">
-                      <span className="font-medium truncate flex items-center gap-1">
-                        <Sparkles size={12} className="text-purple-600 shrink-0" />
-                        {tutor.aiReason}
-                      </span>
-                      {tutor.matchScore && (
-                        <span className="font-extrabold text-purple-700 shrink-0">
-                          {tutor.matchScore}%
-                        </span>
-                      )}
-                    </div>
-                  )}
                 </div>
               ))}
               </div>
@@ -630,6 +592,185 @@ export default function FindTutors() {
           )}
         </section>
       </main>
+
+      {/* MODAL KẾT QUẢ AI PHÂN TÍCH & SO SÁNH CV */}
+      {compareResult && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-5xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
+            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-slate-100 px-6 py-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Sparkles size={18} className="text-brand-600" />
+                  <h3 className="text-lg font-bold text-slate-900">
+                    Bảng phân tích &amp; so sánh CV gia sư
+                  </h3>
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200">
+                    {compareResult.usedAi ? "Gemini AI" : "Đánh giá đa tiêu chí"}
+                  </span>
+                </div>
+                {compareResult.studentGoal && (
+                  <p className="text-xs text-slate-500 mt-0.5">Mục tiêu: {compareResult.studentGoal}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompareResult(null)}
+                className="h-9 w-9 rounded-xl border border-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6">
+              <div className="rounded-2xl bg-gradient-to-r from-brand-50 to-emerald-50 border border-brand-200 p-4 space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wide text-brand-800 flex items-center gap-1.5">
+                  <Award size={15} /> Nhận định tổng quan
+                </p>
+                <p className="text-sm text-slate-800 leading-relaxed">{compareResult.overallVerdict}</p>
+                {compareResult.comparisonHighlights?.length > 0 && (
+                  <ul className="grid sm:grid-cols-3 gap-2 pt-1">
+                    {compareResult.comparisonHighlights.map((hl, idx) => (
+                      <li key={idx} className="rounded-xl bg-white/90 border border-brand-100 px-3 py-2 text-xs text-slate-700">
+                        {hl}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead className="bg-slate-50 border-b border-slate-200">
+                    <tr>
+                      <th className="p-3.5 font-semibold text-slate-600 min-w-[150px]">Tiêu chí CV</th>
+                      {(compareResult.tutors || []).map((t) => {
+                        const isRecommended = t.tutorId === compareResult.recommendedTutorId;
+                        return (
+                          <th key={t.tutorId} className="p-3.5 min-w-[220px] align-top">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <p className="font-bold text-slate-900">{t.fullName}</p>
+                                <p className="text-[11px] font-normal text-slate-500">
+                                  Điểm tổng: <strong className="text-brand-700">{t.overallScore}/100</strong>
+                                </p>
+                              </div>
+                              {isRecommended && (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  Đề xuất #1
+                                </span>
+                              )}
+                            </div>
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    <tr>
+                      <td className="p-3.5 font-semibold text-slate-600">Học vấn &amp; Chuyên ngành</td>
+                      {(compareResult.tutors || []).map((t) => (
+                        <td key={t.tutorId} className="p-3.5 align-top">
+                          <p className="font-medium text-slate-800">{t.university || "Chưa cập nhật"}</p>
+                          <p className="text-xs text-slate-500">{t.major || "—"}</p>
+                          <p className="text-[11px] font-semibold text-brand-700 mt-1">
+                            Điểm học vấn: {t.criteriaScores?.educationScore ?? 0}/100
+                          </p>
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="p-3.5 font-semibold text-slate-600">Kinh nghiệm &amp; Thực tế</td>
+                      {(compareResult.tutors || []).map((t) => (
+                        <td key={t.tutorId} className="p-3.5 align-top">
+                          <p className="font-medium text-slate-800">{t.yearsOfExperience} năm kinh nghiệm</p>
+                          <p className="text-xs text-slate-500">{t.completedLessons} buổi dạy hoàn thành</p>
+                          <p className="text-[11px] font-semibold text-brand-700 mt-1">
+                            Điểm kinh nghiệm: {t.criteriaScores?.experienceScore ?? 0}/100
+                          </p>
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="p-3.5 font-semibold text-slate-600">Chứng chỉ &amp; Kiểm tra</td>
+                      {(compareResult.tutors || []).map((t) => (
+                        <td key={t.tutorId} className="p-3.5 align-top space-y-1">
+                          <p className="text-xs text-slate-700">
+                            {t.certificates?.length > 0 ? t.certificates.join(", ") : "Chưa đính kèm chứng chỉ"}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            Test đạt: {t.passedTests?.length > 0 ? t.passedTests.join(" · ") : "Chưa có"}
+                          </p>
+                          <p className="text-[11px] font-semibold text-brand-700">
+                            Điểm năng lực: {t.criteriaScores?.certificateAndTestScore ?? 0}/100
+                          </p>
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="p-3.5 font-semibold text-slate-600">Đánh giá &amp; Học phí</td>
+                      {(compareResult.tutors || []).map((t) => (
+                        <td key={t.tutorId} className="p-3.5 align-top">
+                          <p className="font-semibold text-slate-900">{formatVnd(t.hourlyRate)}/giờ</p>
+                          <p className="text-xs text-slate-500">
+                            {Number(t.averageRating || 0).toFixed(1)}★ ({t.totalReviews} đánh giá)
+                          </p>
+                          <p className="text-[11px] font-semibold text-brand-700 mt-1">
+                            Giá trị / Chi phí: {t.criteriaScores?.priceValueScore ?? 0}/100
+                          </p>
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="p-3.5 font-semibold text-slate-600">Điểm mạnh</td>
+                      {(compareResult.tutors || []).map((t) => (
+                        <td key={t.tutorId} className="p-3.5 align-top">
+                          <ul className="space-y-1">
+                            {(t.strengths || []).map((s, idx) => (
+                              <li key={idx} className="flex items-start gap-1.5 text-xs text-emerald-800">
+                                <CheckCircle2 size={13} className="shrink-0 mt-0.5 text-emerald-600" />
+                                <span>{s}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="p-3.5 font-semibold text-slate-600">Điểm cần lưu ý</td>
+                      {(compareResult.tutors || []).map((t) => (
+                        <td key={t.tutorId} className="p-3.5 align-top">
+                          <ul className="space-y-1">
+                            {(t.weaknesses || []).map((w, idx) => (
+                              <li key={idx} className="flex items-start gap-1.5 text-xs text-amber-800">
+                                <AlertCircle size={13} className="shrink-0 mt-0.5 text-amber-600" />
+                                <span>{w}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="p-3.5 font-semibold text-slate-600">Phù hợp nhất với</td>
+                      {(compareResult.tutors || []).map((t) => (
+                        <td key={t.tutorId} className="p-3.5 align-top space-y-2">
+                          <p className="text-xs font-medium text-slate-800">{t.bestFor}</p>
+                          <Link
+                            to={`/tutors/${t.tutorId}`}
+                            className="inline-flex items-center gap-1 rounded-xl bg-brand-600 hover:bg-brand-700 px-3 py-1.5 text-xs font-semibold text-white"
+                          >
+                            Xem lịch &amp; đăng ký <ArrowRight size={12} />
+                          </Link>
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

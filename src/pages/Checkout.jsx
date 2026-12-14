@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import {
   CreditCard,
   QrCode,
@@ -69,10 +69,23 @@ const BANK_MAP = {
 
 export default function Checkout() {
   const { bookingId } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { refreshCart } = useCart();
 
+  const packageBookingIds = useMemo(() => {
+    const raw = searchParams.get("ids") || "";
+    const parsed = raw
+      .split(",")
+      .map((x) => Number(x.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+    const primary = Number(bookingId);
+    if (parsed.length === 0) return primary > 0 ? [primary] : [];
+    return primary > 0 && !parsed.includes(primary) ? [primary, ...parsed] : parsed;
+  }, [bookingId, searchParams]);
+
   const [booking, setBooking] = useState(null);
+  const [packageBookings, setPackageBookings] = useState([]);
   const [refundInfo, setRefundInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
@@ -95,12 +108,13 @@ export default function Checkout() {
 
   const paymentRequest = useRef(0);
 
-  const initPayment = useCallback(async (bId, coupon) => {
+  const initPayment = useCallback(async (bId, coupon, idsOverride = null) => {
     const token = ++paymentRequest.current;
     try {
       setPaying(true);
       setError("");
-      const res = await createPaymentIntent(Number(bId), coupon || "");
+      const ids = idsOverride ?? packageBookingIds;
+      const res = await createPaymentIntent(Number(bId), coupon || "", ids.length > 1 ? ids : null);
       if (token !== paymentRequest.current) return false;
       setQrImageError(false);
       setPaymentData(res);
@@ -114,7 +128,7 @@ export default function Checkout() {
     } finally {
       if (token === paymentRequest.current) setPaying(false);
     }
-  }, []);
+  }, [packageBookingIds]);
 
   useEffect(() => {
     if (!isLoggedIn()) {
@@ -132,6 +146,9 @@ export default function Checkout() {
         ]);
 
         const found = bookings.find((b) => b.bookingId === Number(bookingId));
+        const pkgList = packageBookingIds.length > 1
+          ? bookings.filter((b) => packageBookingIds.includes(b.bookingId) && b.status === "Pending")
+          : (found ? [found] : []);
         if (isMounted) {
           if (!found) {
             setError("Không tìm thấy thông tin đơn đặt lịch này.");
@@ -144,8 +161,9 @@ export default function Checkout() {
             return;
           } else {
             setBooking(found);
+            setPackageBookings(pkgList.length > 0 ? pkgList : [found]);
             setRefundInfo(refund);
-            initPayment(found.bookingId);
+            initPayment(found.bookingId, "", pkgList.length > 1 ? pkgList.map((b) => b.bookingId) : [found.bookingId]);
           }
         }
       } catch {
@@ -227,7 +245,9 @@ export default function Checkout() {
     setCouponError("");
     setCouponSuccess("");
 
-    const basePrice = Number(booking?.price || 0);
+    const basePrice = packageBookings.length > 1
+      ? packageBookings.reduce((sum, item) => sum + Number(item.price || 0), 0)
+      : Number(booking?.price || 0);
     let nextDiscount = 0;
     let success = "";
     if (cleanCode === "TSG50K") {
@@ -309,7 +329,9 @@ export default function Checkout() {
     }
   };
 
-  const originalPrice = Number(booking?.price || 0);
+  const originalPrice = packageBookings.length > 1
+    ? packageBookings.reduce((sum, item) => sum + Number(item.price || 0), 0)
+    : Number(booking?.price || 0);
   const finalPrice = Math.max(0, originalPrice - discount);
   const qrValue = paymentData?.qrCode || paymentData?.checkoutUrl || "";
 
@@ -700,9 +722,25 @@ export default function Checkout() {
                   <h2 className="text-lg font-extrabold text-slate-900">Chi tiết thanh toán</h2>
                 </div>
                 <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-brand-50 text-brand-600 border border-brand-200">
-                  Buổi học #{booking?.bookingId}
+                  {packageBookings.length > 1 ? `Gói ${packageBookings.length} buổi` : `Buổi học #${booking?.bookingId}`}
                 </span>
               </div>
+
+              {packageBookings.length > 1 && (
+                <div className="rounded-2xl border border-brand-100 bg-brand-50/40 p-3.5 text-xs space-y-1.5">
+                  <p className="font-bold text-brand-900">
+                    Thanh toán trọn gói {packageBookings.length} buổi học lặp hàng tuần
+                  </p>
+                  <div className="max-h-28 overflow-y-auto space-y-1 pr-1 text-slate-600">
+                    {packageBookings.map((item, idx) => (
+                      <div key={item.bookingId} className="flex justify-between">
+                        <span>Buổi {idx + 1}: {item.scheduledDate} ({item.startTime}–{item.endTime})</span>
+                        <span className="font-semibold text-slate-800">{Number(item.price || 0).toLocaleString("vi-VN")} ₫</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
 
 

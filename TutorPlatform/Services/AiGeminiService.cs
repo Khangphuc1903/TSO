@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TutorPlatform.DTOs;
 
 namespace TutorPlatform.Services;
 
@@ -369,6 +370,101 @@ BẮT BUỘC TRẢ VỀ DUY NHẤT ĐỊNH DẠNG JSON HỢP LỆ (KHÔNG THÊM 
         return CleanAndParseJson<GeminiNaturalSearchOutput>(responseJson);
     }
 
+    public async Task<GeminiCvComparisonOutput?> CompareTutorsCvAsync(
+        List<TutorCvComparisonItemDto> profiles,
+        string? studentGoal,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(ApiKey) || ApiKey.Contains("YOUR_GEMINI_API_KEY", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var profileSummaryJson = JsonSerializer.Serialize(profiles.Select(p => new
+        {
+            p.TutorId,
+            p.FullName,
+            p.Gender,
+            p.University,
+            p.Major,
+            p.YearsOfExperience,
+            p.HourlyRate,
+            p.AverageRating,
+            p.TotalReviews,
+            p.CompletedLessons,
+            p.Subjects,
+            p.Certificates,
+            p.PassedTests,
+            p.City,
+            p.District,
+            p.TeachingMode,
+            p.AiSummary
+        }));
+
+        var goalLine = string.IsNullOrWhiteSpace(studentGoal)
+            ? "Chưa nêu mục tiêu cụ thể — đánh giá cân bằng mọi tiêu chí."
+            : studentGoal.Trim();
+
+        var prompt = $@"
+BẠN LÀ CHUYÊN GIA TUYỂN DỤNG & ĐÁNH GIÁ HỌC THUẬT GIA SƯ.
+NHIỆM VỤ: Phân tích CV/Hồ sơ năng lực của {profiles.Count} gia sư dưới đây và SO SÁNH ĐÁNH GIÁ KHÁCH QUAN theo nhiều tiêu chí để giúp học viên/phụ huynh chọn đúng người.
+
+MỤC TIÊU HỌC TẬP CỦA HỌC VIÊN: ""{goalLine}""
+
+DỮ LIỆU HỒ SƠ GIA SƯ:
+{profileSummaryJson}
+
+CHẤM ĐIỂM THANG 0-100 CHO TỪNG GIA SƯ Ở 5 TIÊU CHÍ:
+1. educationScore: Trường đại học, chuyên ngành phù hợp môn dạy.
+2. experienceScore: Số năm kinh nghiệm và số buổi dạy hoàn thành.
+3. certificateAndTestScore: Chứng chỉ học thuật/sư phạm và bài test năng lực đã vượt qua.
+4. ratingAndTrackRecordScore: Điểm đánh giá trung bình, số lượt đánh giá thực tế.
+5. priceValueScore: Mức học phí/giờ so với năng lực hồ sơ.
+
+TRẢ VỀ DUY NHẤT JSON HỢP LỆ (KHÔNG THÊM VĂN BẢN NGOÀI JSON):
+{{
+  ""recommendedTutorId"": 1,
+  ""overallVerdict"": ""Kết luận ngắn gọn 2-3 câu so sánh ai mạnh nhất ở điểm nào và nên chọn ai theo mục tiêu."",
+  ""comparisonHighlights"": [
+    ""So sánh tiêu chí 1 (học vấn/chứng chỉ)"",
+    ""So sánh tiêu chí 2 (kinh nghiệm/đánh giá)"",
+    ""So sánh tiêu chí 3 (chi phí/độ phù hợp)""
+  ],
+  ""tutors"": [
+    {{
+      ""tutorId"": 1,
+      ""overallScore"": 88,
+      ""educationScore"": 90,
+      ""experienceScore"": 85,
+      ""certificateAndTestScore"": 88,
+      ""ratingAndTrackRecordScore"": 90,
+      ""priceValueScore"": 84,
+      ""strengths"": [""Điểm mạnh 1"", ""Điểm mạnh 2""],
+      ""weaknesses"": [""Điểm cần lưu ý 1""],
+      ""bestFor"": ""Phù hợp nhất với học sinh ..."",
+      ""aiSummary"": ""Nhận xét CV ngắn gọn 1-2 câu""
+    }}
+  ]
+}}";
+
+        var payload = new
+        {
+            contents = new[]
+            {
+                new { parts = new object[] { new { text = prompt } } }
+            },
+            generationConfig = new
+            {
+                temperature = 0.2,
+                maxOutputTokens = 8192,
+                responseMimeType = "application/json"
+            }
+        };
+
+        var responseJson = await CallGeminiApiAsync(payload, ct);
+        if (string.IsNullOrWhiteSpace(responseJson)) return null;
+
+        return CleanAndParseJson<GeminiCvComparisonOutput>(responseJson);
+    }
+
     private static string NormalizeImageMimeType(string? mimeType)
     {
         if (!string.IsNullOrWhiteSpace(mimeType) &&
@@ -648,4 +744,27 @@ public class GeminiNaturalSearchOutput
     public decimal? MaxPrice { get; set; }
     public List<string>? Keywords { get; set; }
     public string? Explanation { get; set; }
+}
+
+public class GeminiCvComparisonOutput
+{
+    public int? RecommendedTutorId { get; set; }
+    public string? OverallVerdict { get; set; }
+    public List<string>? ComparisonHighlights { get; set; }
+    public List<GeminiCvComparisonTutorItem>? Tutors { get; set; }
+}
+
+public class GeminiCvComparisonTutorItem
+{
+    public int TutorId { get; set; }
+    public int OverallScore { get; set; }
+    public int EducationScore { get; set; }
+    public int ExperienceScore { get; set; }
+    public int CertificateAndTestScore { get; set; }
+    public int RatingAndTrackRecordScore { get; set; }
+    public int PriceValueScore { get; set; }
+    public List<string>? Strengths { get; set; }
+    public List<string>? Weaknesses { get; set; }
+    public string? BestFor { get; set; }
+    public string? AiSummary { get; set; }
 }
