@@ -206,7 +206,7 @@ export const scanImageFile = async (file) => {
   });
 };
 
-export default function BankAccountManager() {
+export default function BankAccountManager({ onAccountSaved } = {}) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [account, setAccount] = useState(null);
@@ -410,6 +410,7 @@ export default function BankAccountManager() {
       });
 
       setAccount(res);
+      onAccountSaved?.(res);
       setUploadedFile(null);
       if (isCustomQrUrl(res.qrCodeUrl)) {
         setUseCustomQr(true);

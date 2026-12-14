@@ -204,9 +204,10 @@ export default function Checkout() {
 
     try {
       hub = createAppHub();
+      const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
       hub.on("PaymentSucceeded", (data) => {
-        if (Number(data.bookingId) === Number(bookingId)) {
-          navigate(`/payment/result?bookingId=${bookingId}&status=success`);
+        if (Number(data.bookingId) === Number(bookingId) || packageBookingIds.includes(Number(data.bookingId))) {
+          navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
         }
       });
       hub.start().catch(() => {});
@@ -214,11 +215,12 @@ export default function Checkout() {
 
     // Polling fallback every 3.5 seconds if QR is displayed
     if (paymentData) {
+      const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
       pollInterval = setInterval(async () => {
         try {
           const res = await getPaymentByBooking(bookingId);
           if (res && res.status === "Success") {
-            navigate(`/payment/result?bookingId=${bookingId}&status=success`);
+            navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
           }
         } catch {}
       }, 3500);
@@ -228,7 +230,7 @@ export default function Checkout() {
       if (hub) hub.stop();
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [bookingId, paymentData, navigate]);
+  }, [bookingId, packageBookingIds, paymentData, navigate]);
 
   const handleStartPayment = () => initPayment(bookingId, couponCode);
 
@@ -292,7 +294,8 @@ export default function Checkout() {
       setStatusMessage("");
       const res = await getPaymentByBooking(bookingId);
       if (res && res.status === "Success") {
-        navigate(`/payment/result?bookingId=${bookingId}&status=success`);
+        const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
+        navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
       } else {
         setStatusMessage("Hệ thống chưa ghi nhận tiền về tài khoản. Nếu bạn vừa chuyển tiền xong, vui lòng chờ 3-5 giây để cổng PayOS và ngân hàng đồng bộ dữ liệu.");
         setTimeout(() => setStatusMessage(""), 7000);
@@ -309,9 +312,11 @@ export default function Checkout() {
     try {
       setCheckingStatus(true);
       await simulatePaymentSuccess(bookingId);
-      navigate(`/payment/result?bookingId=${bookingId}&status=success`);
+      const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
+      navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
     } catch {
-      navigate(`/payment/result?bookingId=${bookingId}&status=success`);
+      const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
+      navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
     } finally {
       setCheckingStatus(false);
     }
