@@ -461,7 +461,8 @@ export default function TutorProfile() {
   const [bookingLoading, setBookingLoading] = useState(false);
   const [bookingPrice, setBookingPrice] = useState("");
   const [bookingType, setBookingType] = useState("GROUP"); // "GROUP" | "PRIVATE"
-  const [recurringPattern, setRecurringPattern] = useState("single"); // "single" | "246" | "357" | "67"
+  const [sessionsPerWeek, setSessionsPerWeek] = useState(0); // 0 = tùy chọn, 1..7 buổi/tuần
+  const [recurringPattern, setRecurringPattern] = useState("single"); // "single" | "weekly" | "246" | "357" | "67"
   const [recurringMonths, setRecurringMonths] = useState(1);
   const [addedToCartModal, setAddedToCartModal] = useState(false);
   const [lastAddedBooking, setLastAddedBooking] = useState(null);
@@ -723,6 +724,10 @@ export default function TutorProfile() {
     }
 
     const exists = selectedSessions.some((item) => item.key === key);
+    if (!exists && sessionsPerWeek > 0 && selectedSessions.length >= sessionsPerWeek) {
+      setBookingError(`Bạn đã chọn đủ ${sessionsPerWeek} buổi/tuần. Hãy bỏ chọn 1 buổi nếu muốn đổi.`);
+      return;
+    }
     const next = exists
       ? selectedSessions.filter((item) => item.key !== key)
       : [...selectedSessions, { key, slot, scheduledDate: effectiveDate }];
@@ -1474,6 +1479,50 @@ export default function TutorProfile() {
                         </select>
                       </label>
 
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-sm text-slate-600">Bạn muốn học 1 tuần bao nhiêu buổi?</span>
+                          {sessionsPerWeek > 0 && !isFixedPattern && (
+                            <span className={`text-[11px] font-semibold ${selectedSessions.length === sessionsPerWeek ? "text-emerald-600" : "text-brand-700"}`}>
+                              {selectedSessions.length}/{sessionsPerWeek} buổi
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[
+                            { value: 0, label: "Tùy chọn" },
+                            { value: 1, label: "1 buổi" },
+                            { value: 2, label: "2 buổi" },
+                            { value: 3, label: "3 buổi" },
+                            { value: 4, label: "4 buổi" },
+                            { value: 5, label: "5 buổi" },
+                            { value: 6, label: "6 buổi" },
+                            { value: 7, label: "7 buổi" },
+                          ].map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                setSessionsPerWeek(opt.value);
+                                setBookingError("");
+                                if (opt.value > 0 && selectedSessions.length > opt.value) {
+                                  const trimmed = selectedSessions.slice(0, opt.value);
+                                  setSelectedSessions(trimmed);
+                                  setSelectedSlot(trimmed[trimmed.length - 1]?.slot || null);
+                                }
+                              }}
+                              className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                                sessionsPerWeek === opt.value
+                                  ? "border-brand-600 bg-brand-50 text-brand-800 shadow-2xs"
+                                  : "border-slate-200 bg-white text-slate-600 hover:border-brand-300"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <label className="block text-sm text-slate-600">
                           Lịch học
@@ -1483,6 +1532,8 @@ export default function TutorProfile() {
                               const val = e.target.value;
                               setRecurringPattern(val);
                               setBookingError("");
+                              if (val === "246" || val === "357") setSessionsPerWeek(3);
+                              else if (val === "67") setSessionsPerWeek(2);
                               if ((val === "246" || val === "357" || val === "67") && selectedSessions.length > 1) {
                                 const last = selectedSessions[selectedSessions.length - 1];
                                 setSelectedSessions([last]);
@@ -1499,20 +1550,31 @@ export default function TutorProfile() {
                             <option value="67">Thứ 7 - Chủ nhật</option>
                           </select>
                         </label>
-                        {isRecurringPackage && (
-                          <label className="block text-sm text-slate-600">
-                            Thời hạn
-                            <select
-                              value={recurringMonths}
-                              onChange={(e) => setRecurringMonths(Number(e.target.value))}
-                              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
-                            >
-                              {Array.from({ length: 12 }, (_, i) => i + 1).map((months) => (
-                                <option key={months} value={months}>{months === 1 ? "1 tháng" : `${months} tháng`}</option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
+                        <label className="block text-sm text-slate-600">
+                          Thời gian học
+                          <select
+                            value={isRecurringPackage ? recurringMonths : 0}
+                            onChange={(e) => {
+                              const months = Number(e.target.value);
+                              setBookingError("");
+                              if (months === 0) {
+                                setRecurringPattern("single");
+                                setRecurringMonths(1);
+                              } else {
+                                setRecurringMonths(months);
+                                if (recurringPattern === "single") {
+                                  setRecurringPattern("weekly");
+                                }
+                              }
+                            }}
+                            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
+                          >
+                            <option value={0}>Theo buổi đã chọn (không lặp)</option>
+                            {Array.from({ length: 12 }, (_, i) => i + 1).map((months) => (
+                              <option key={months} value={months}>{months === 1 ? "1 tháng" : `${months} tháng`}</option>
+                            ))}
+                          </select>
+                        </label>
                       </div>
 
                       {isFixedPattern && selectedSlot && !recurringPatternValid && (
