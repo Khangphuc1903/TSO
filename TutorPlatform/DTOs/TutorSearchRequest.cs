@@ -14,6 +14,8 @@ namespace TutorPlatform.DTOs
         public string? TeachingMode { get; set; }
         public string? VerificationStatus { get; set; }
         public string? EducationLevel { get; set; }
+        public string? Gender { get; set; }
+        public string? SortBy { get; set; }
         public bool IsPublishedOnly { get; set; } = true;
     }
 }

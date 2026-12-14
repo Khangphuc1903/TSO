@@ -19,6 +19,7 @@ public class AdminController : ControllerBase
     private readonly IdentityVerificationService _identity;
     private readonly NotificationService _notifications;
     private readonly CloudinaryStorageService _storage;
+    private readonly WalletService _wallet;
 
     private static readonly HashSet<string> AllowedProofExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -29,12 +30,14 @@ public class AdminController : ControllerBase
         TutorPlatformDbContext db,
         IdentityVerificationService identity,
         NotificationService notifications,
-        CloudinaryStorageService storage)
+        CloudinaryStorageService storage,
+        WalletService wallet)
     {
         _db = db;
         _identity = identity;
         _notifications = notifications;
         _storage = storage;
+        _wallet = wallet;
     }
 
     private int CurrentUserId
@@ -573,6 +576,37 @@ public class AdminController : ControllerBase
         return Ok(new { message = $"Đã xác nhận chuyển thù lao cứu viện SOS #{session.SessionId} cho gia sư." });
     }
 
+    [HttpGet("withdrawals")]
+    public async Task<IActionResult> ListWithdrawals(CancellationToken cancellationToken)
+    {
+        var list = await _wallet.ListWithdrawalsForAdminAsync(cancellationToken);
+        return Ok(list);
+    }
+
+    [HttpPost("withdrawals/{withdrawalId:int}/approve")]
+    public async Task<IActionResult> ApproveWithdrawal(
+        int withdrawalId,
+        [FromBody] ConfirmTransferProofDto? dto,
+        CancellationToken cancellationToken)
+    {
+        var res = await _wallet.ApproveWithdrawalAsync(CurrentUserId, withdrawalId, dto?.ProofUrl, cancellationToken);
+        return res.Success
+            ? StatusCode(res.StatusCode, new { message = res.Message })
+            : StatusCode(res.StatusCode, new { message = res.Message });
+    }
+
+    [HttpPost("withdrawals/{withdrawalId:int}/reject")]
+    public async Task<IActionResult> RejectWithdrawal(
+        int withdrawalId,
+        [FromBody] RejectWithdrawalDto? dto,
+        CancellationToken cancellationToken)
+    {
+        var res = await _wallet.RejectWithdrawalAsync(CurrentUserId, withdrawalId, dto?.Reason, cancellationToken);
+        return res.Success
+            ? StatusCode(res.StatusCode, new { message = res.Message })
+            : StatusCode(res.StatusCode, new { message = res.Message });
+    }
+
     [HttpPost("payouts/refunds/{refundId:int}/confirm")]
     public async Task<IActionResult> ConfirmBookingRefund(int refundId, [FromBody] ConfirmTransferProofDto? dto, CancellationToken cancellationToken)
     {
@@ -779,13 +813,58 @@ public class AdminController : ControllerBase
         var totalUsers = await _db.Users.CountAsync(cancellationToken);
         var totalTutors = await _db.Users.CountAsync(u => u.Role.RoleName == "Tutor", cancellationToken);
         var totalStudents = await _db.Users.CountAsync(u => u.Role.RoleName == "Student", cancellationToken);
+        var totalParents = await _db.Users.CountAsync(u => u.Role.RoleName == "Parent", cancellationToken);
+        var activeTutors = await _db.TutorProfiles.CountAsync(t => t.IsPublished, cancellationToken);
         var bannedUsers = await _db.Users.CountAsync(u => u.Status == "Banned", cancellationToken);
         var pendingIdentity = await _db.IdentityDocuments.CountAsync(d => d.Status == "Pending", cancellationToken);
         var lowConfidenceFaces = await _db.FaceVerificationLogs.CountAsync(f => f.MatchConfidenceScore < 70, cancellationToken);
         var pendingReports = await _db.Reports.CountAsync(r => r.Status == "Pending", cancellationToken);
         var bookings = await _db.Bookings.CountAsync(cancellationToken);
+        var completedBookings = await _db.Bookings.CountAsync(b => b.Status == "Completed", cancellationToken);
         var paidPayments = await _db.Payments.CountAsync(p => p.Status == "Success" || p.Status == "Paid" || p.Status == "Completed", cancellationToken);
         var testsPassed = await _db.TutorTestAttempts.CountAsync(a => a.IsPassed, cancellationToken);
+
+        var settledPayments = await LoadSettledPaymentsAsync(cancellationToken);
+        var settledSos = await _db.SosSessions
+            .AsNoTracking()
+            .Include(s => s.Request)
+            .Where(s => s.Request.PaymentStatus == "Paid")
+            .ToListAsync(cancellationToken);
+
+        decimal totalGrossRevenue = 0m;
+        decimal platformFeeRevenue = 0m;
+        decimal escrowHeldAmount = 0m;
+        decimal directPaidOut = 0m;
+
+        foreach (var p in settledPayments)
+        {
+            var split = SplitPayment(p);
+            totalGrossRevenue += split.Net;
+            platformFeeRevenue += split.PlatformFee;
+            if (p.TutorPaidAt == null && p.Booking.Status is "Confirmed" or "Pending")
+                escrowHeldAmount += split.TutorShare;
+            if (p.TutorPaidAt != null)
+                directPaidOut += split.TutorShare;
+        }
+        foreach (var s in settledSos)
+        {
+            var tutorShare = Math.Round(s.FeeAmount * 0.80m, 0, MidpointRounding.AwayFromZero);
+            totalGrossRevenue += s.FeeAmount;
+            platformFeeRevenue += s.FeeAmount - tutorShare;
+            if (s.TutorPaidAt == null && s.PayoutStatus != "Paid" && s.EndedAt == null && s.EndsAt > DateTime.UtcNow)
+                escrowHeldAmount += tutorShare;
+            if (s.TutorPaidAt != null || s.PayoutStatus == "Paid")
+                directPaidOut += tutorShare;
+        }
+
+        var withdrawalStats = await _db.TutorWithdrawalRequests
+            .AsNoTracking()
+            .GroupBy(w => w.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count(), Amount = g.Sum(x => x.Amount) })
+            .ToListAsync(cancellationToken);
+        var pendingWithdrawalsCount = withdrawalStats.FirstOrDefault(x => x.Status == "Pending")?.Count ?? 0;
+        var pendingWithdrawalsAmount = withdrawalStats.FirstOrDefault(x => x.Status == "Pending")?.Amount ?? 0m;
+        var approvedWithdrawalsAmount = withdrawalStats.FirstOrDefault(x => x.Status == "Approved")?.Amount ?? 0m;
 
         // Monthly growth: past 12 months
         var now = DateTime.UtcNow;
@@ -803,6 +882,16 @@ public class AdminController : ControllerBase
                 u => u.Role.RoleName == "Parent" && u.CreatedAt >= monthDate && u.CreatedAt < nextMonth, cancellationToken);
             var bookingCount = await _db.Bookings.CountAsync(
                 b => b.CreatedAt >= monthDate && b.CreatedAt < nextMonth, cancellationToken);
+            var completedCount = await _db.Bookings.CountAsync(
+                b => b.Status == "Completed" && (b.CompletedAt ?? b.CreatedAt) >= monthDate && (b.CompletedAt ?? b.CreatedAt) < nextMonth, cancellationToken);
+
+            var monthRevenue = settledPayments
+                .Where(p => (p.PaidAt ?? p.CreatedAt) >= monthDate && (p.PaidAt ?? p.CreatedAt) < nextMonth)
+                .Sum(p => SplitPayment(p).Net)
+                + settledSos
+                .Where(s => (s.Request?.PaidAt ?? s.StartedAt) >= monthDate && (s.Request?.PaidAt ?? s.StartedAt) < nextMonth)
+                .Sum(s => s.FeeAmount);
+            var monthFee = Math.Round(monthRevenue * 0.20m, 0, MidpointRounding.AwayFromZero);
 
             monthlyGrowth.Add(new AdminMetricGrowthDto
             {
@@ -810,7 +899,10 @@ public class AdminController : ControllerBase
                 Tutors = tutorCount,
                 Students = studentCount,
                 Parents = parentCount,
-                Bookings = bookingCount
+                Bookings = bookingCount,
+                CompletedBookings = completedCount,
+                Revenue = monthRevenue,
+                PlatformFee = monthFee
             });
         }
 
@@ -837,13 +929,22 @@ public class AdminController : ControllerBase
             TotalUsers = totalUsers,
             TotalTutors = totalTutors,
             TotalStudents = totalStudents,
+            TotalParents = totalParents,
+            ActiveTutors = activeTutors,
             BannedUsers = bannedUsers,
             PendingIdentity = pendingIdentity,
             LowConfidenceFaces = lowConfidenceFaces,
             PendingReports = pendingReports,
             Bookings = bookings,
+            CompletedBookings = completedBookings,
             PaidPayments = paidPayments,
             TestsPassed = testsPassed,
+            TotalGrossRevenue = totalGrossRevenue,
+            PlatformFeeRevenue = platformFeeRevenue,
+            EscrowHeldAmount = escrowHeldAmount,
+            PendingWithdrawalsCount = pendingWithdrawalsCount,
+            PendingWithdrawalsAmount = pendingWithdrawalsAmount,
+            TotalWithdrawnAmount = approvedWithdrawalsAmount + directPaidOut,
             MonthlyGrowth = monthlyGrowth,
             TopBookedTutors = topBookedTutors
         });

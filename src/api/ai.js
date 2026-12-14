@@ -31,3 +31,11 @@ export async function getKnowledgeTopics(subjectId = null) {
   const res = await axiosClient.get("/ai/topics", { params });
   return res.data;
 }
+
+export async function compareTutorsCv(tutorIds, studentGoal = "") {
+  const res = await axiosClient.post("/ai/compare-tutors", {
+    tutorIds,
+    studentGoal: studentGoal || null,
+  });
+  return res.data;
+}

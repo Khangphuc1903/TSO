@@ -30,6 +30,11 @@ export const adminApi = {
     axiosClient.post(`/admin/payouts/refunds/${refundId}/confirm`, { proofUrl }).then((r) => r.data),
   confirmSosRefund: (requestId, proofUrl) =>
     axiosClient.post(`/admin/payouts/sos-requests/${requestId}/confirm`, { proofUrl }).then((r) => r.data),
+  withdrawals: () => axiosClient.get("/admin/withdrawals").then((r) => r.data),
+  approveWithdrawal: (withdrawalId, proofUrl) =>
+    axiosClient.post(`/admin/withdrawals/${withdrawalId}/approve`, { proofUrl }).then((r) => r.data),
+  rejectWithdrawal: (withdrawalId, reason) =>
+    axiosClient.post(`/admin/withdrawals/${withdrawalId}/reject`, { reason }).then((r) => r.data),
   revenue: () => axiosClient.get("/admin/revenue").then((r) => r.data),
   settings: () => axiosClient.get("/admin/settings").then((r) => r.data),
   saveSettings: (settings) => axiosClient.put("/admin/settings", { settings }).then((r) => r.data),

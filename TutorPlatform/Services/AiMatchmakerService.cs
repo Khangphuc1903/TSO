@@ -747,6 +747,206 @@ public class AiMatchmakerService
         return newTopic;
     }
 
+    public async Task<TutorCvComparisonResultDto> CompareTutorsCvAsync(
+        CompareTutorsRequestDto request,
+        CancellationToken ct = default)
+    {
+        var ids = (request.TutorIds ?? new List<int>())
+            .Where(id => id > 0)
+            .Distinct()
+            .Take(4)
+            .ToList();
+
+        if (ids.Count < 2)
+            throw new ArgumentException("Vui lòng chọn ít nhất 2 gia sư (tối đa 4) để phân tích và so sánh CV.");
+
+        var tutors = await _db.TutorProfiles
+            .AsNoTracking()
+            .Include(t => t.Tutor)
+            .Include(t => t.TutorSubjects).ThenInclude(ts => ts.Subject)
+            .Include(t => t.TutorCertificates)
+            .Include(t => t.TutorTestAttempts).ThenInclude(a => a.Subject)
+            .Where(t => ids.Contains(t.TutorId))
+            .ToListAsync(ct);
+
+        if (tutors.Count < 2)
+            throw new ArgumentException("Không tìm thấy đủ hồ sơ gia sư hợp lệ để so sánh.");
+
+        var completedCounts = await _db.Bookings
+            .AsNoTracking()
+            .Where(b => ids.Contains(b.TutorId) && b.Status == "Completed")
+            .GroupBy(b => b.TutorId)
+            .Select(g => new { TutorId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.TutorId, x => x.Count, ct);
+
+        var orderedTutors = ids
+            .Select(id => tutors.FirstOrDefault(t => t.TutorId == id))
+            .Where(t => t != null)
+            .Cast<TutorProfile>()
+            .ToList();
+
+        var maxPriceInGroup = orderedTutors
+            .Select(t => t.HourlyRateMin ?? t.HourlyRateMax ?? 0m)
+            .DefaultIfEmpty(0m)
+            .Max();
+
+        var items = orderedTutors.Select(t =>
+        {
+            var rate = t.HourlyRateMin ?? t.HourlyRateMax ?? 0m;
+            var exp = t.YearsOfExperience ?? 0;
+            var completed = completedCounts.TryGetValue(t.TutorId, out var cCount) ? cCount : 0;
+            var certs = t.TutorCertificates
+                .Select(c => string.IsNullOrWhiteSpace(c.IssuedBy)
+                    ? c.CertificateName
+                    : $"{c.CertificateName} ({c.IssuedBy})")
+                .ToList();
+            var passedTests = t.TutorTestAttempts
+                .Where(a => a.IsPassed)
+                .Select(a =>
+                {
+                    var label = a.Subject?.SubjectName ?? (a.TestType == "Pedagogical" ? "Kỹ năng sư phạm" : a.TestType);
+                    return $"{label}: {a.CorrectCount}/{a.TotalQuestions} ({a.ScorePercent:0}%)";
+                })
+                .Distinct()
+                .ToList();
+            var subjects = t.TutorSubjects
+                .Where(ts => ts.Subject != null)
+                .Select(ts => ts.Subject.SubjectName)
+                .Distinct()
+                .ToList();
+
+            var eduScore = (!string.IsNullOrWhiteSpace(t.University) ? 72 : 55) + (!string.IsNullOrWhiteSpace(t.Major) ? 18 : 0);
+            var expScore = Math.Min(98, 55 + exp * 8 + Math.Min(20, completed * 2));
+            var certTestScore = Math.Min(98, 52 + certs.Count * 12 + passedTests.Count * 10);
+            var ratingScore = t.TotalReviews > 0
+                ? (int)Math.Min(100, Math.Round(t.AverageRating * 18m + Math.Min(10m, t.TotalReviews)))
+                : 65;
+            var priceScore = rate <= 0 || maxPriceInGroup <= 0
+                ? 75
+                : (int)Math.Clamp(Math.Round(100m - (rate / maxPriceInGroup) * 30m), 55, 95);
+
+            var overall = (int)Math.Round(
+                eduScore * 0.22 +
+                expScore * 0.23 +
+                certTestScore * 0.22 +
+                ratingScore * 0.20 +
+                priceScore * 0.13);
+
+            var strengths = new List<string>();
+            if (!string.IsNullOrWhiteSpace(t.University))
+                strengths.Add($"Nền tảng {t.University}{(!string.IsNullOrWhiteSpace(t.Major) ? $" · {t.Major}" : "")}");
+            if (exp > 0 || completed > 0)
+                strengths.Add($"{exp} năm kinh nghiệm, đã hoàn thành {completed} buổi dạy");
+            if (certs.Count > 0 || passedTests.Count > 0)
+                strengths.Add($"{certs.Count} chứng chỉ, vượt qua {passedTests.Count} bài kiểm tra năng lực");
+            if (t.AverageRating >= 4.5m && t.TotalReviews > 0)
+                strengths.Add($"Đánh giá cao {t.AverageRating:0.0}★ ({t.TotalReviews} lượt)");
+            if (strengths.Count == 0)
+                strengths.Add("Hồ sơ đã xác thực thông tin cơ bản");
+
+            var weaknesses = new List<string>();
+            if (certs.Count == 0) weaknesses.Add("Chưa bổ sung chứng chỉ học thuật đính kèm");
+            if (t.TotalReviews == 0) weaknesses.Add("Chưa có nhiều đánh giá từ học viên trước");
+            if (exp == 0) weaknesses.Add("Số năm kinh nghiệm còn mới");
+            if (weaknesses.Count == 0) weaknesses.Add("Nên trao đổi thêm về lộ trình cụ thể trước khi đăng ký gói tháng");
+
+            return new TutorCvComparisonItemDto
+            {
+                TutorId = t.TutorId,
+                FullName = t.Tutor?.FullName ?? $"Gia sư #{t.TutorId}",
+                AvatarUrl = t.Tutor?.AvatarUrl,
+                Gender = t.Tutor?.Gender,
+                University = t.University,
+                Major = t.Major,
+                YearsOfExperience = exp,
+                HourlyRate = rate,
+                AverageRating = t.AverageRating,
+                TotalReviews = t.TotalReviews,
+                CompletedLessons = completed,
+                CertificatesCount = certs.Count,
+                Certificates = certs,
+                PassedTests = passedTests,
+                Subjects = subjects,
+                City = t.Tutor?.City,
+                District = t.Tutor?.District,
+                TeachingMode = t.TeachingMode,
+                OverallScore = overall,
+                CriteriaScores = new TutorCvCriteriaScoresDto
+                {
+                    EducationScore = Math.Clamp(eduScore, 0, 100),
+                    ExperienceScore = Math.Clamp(expScore, 0, 100),
+                    CertificateAndTestScore = Math.Clamp(certTestScore, 0, 100),
+                    RatingAndTrackRecordScore = Math.Clamp(ratingScore, 0, 100),
+                    PriceValueScore = Math.Clamp(priceScore, 0, 100)
+                },
+                Strengths = strengths,
+                Weaknesses = weaknesses,
+                BestFor = rate > 0 && rate == orderedTutors.Min(x => x.HourlyRateMin ?? x.HourlyRateMax ?? decimal.MaxValue)
+                    ? "Phù hợp học viên tối ưu ngân sách theo tháng"
+                    : "Phù hợp học viên ưu tiên nền tảng chuyên môn và chứng chỉ",
+                AiSummary = !string.IsNullOrWhiteSpace(t.Bio)
+                    ? t.Bio.Length > 180 ? t.Bio[..180] + "..." : t.Bio
+                    : $"{t.Tutor?.FullName} dạy {string.Join(", ", subjects.Take(3))}."
+            };
+        }).ToList();
+
+        var bestFallback = items.OrderByDescending(i => i.OverallScore).First();
+        var usedAi = false;
+        int? recommendedId = bestFallback.TutorId;
+        var verdict = $"{bestFallback.FullName} đạt điểm tổng hợp cao nhất ({bestFallback.OverallScore}/100) dựa trên học vấn, kinh nghiệm, chứng chỉ và đánh giá thực tế.";
+        var highlights = new List<string>
+        {
+            $"Học vấn & Chuyên môn: {items.OrderByDescending(x => x.CriteriaScores.EducationScore).First().FullName} nổi bật nhất.",
+            $"Kinh nghiệm & Thực chiến: {items.OrderByDescending(x => x.CriteriaScores.ExperienceScore).First().FullName} có bề dày dạy học tốt nhất.",
+            $"Chi phí / Giá trị: {items.OrderBy(x => x.HourlyRate > 0 ? x.HourlyRate : decimal.MaxValue).First().FullName} có mức học phí cạnh tranh nhất."
+        };
+
+        try
+        {
+            var aiResult = await _gemini.CompareTutorsCvAsync(items, request.StudentGoal, ct);
+            if (aiResult?.Tutors is { Count: > 0 })
+            {
+                usedAi = true;
+                if (aiResult.RecommendedTutorId.HasValue && items.Any(x => x.TutorId == aiResult.RecommendedTutorId.Value))
+                    recommendedId = aiResult.RecommendedTutorId;
+                if (!string.IsNullOrWhiteSpace(aiResult.OverallVerdict))
+                    verdict = aiResult.OverallVerdict.Trim();
+                if (aiResult.ComparisonHighlights is { Count: > 0 })
+                    highlights = aiResult.ComparisonHighlights.Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+
+                foreach (var aiItem in aiResult.Tutors)
+                {
+                    var target = items.FirstOrDefault(x => x.TutorId == aiItem.TutorId);
+                    if (target == null) continue;
+                    if (aiItem.OverallScore > 0) target.OverallScore = Math.Clamp(aiItem.OverallScore, 1, 100);
+                    if (aiItem.EducationScore > 0) target.CriteriaScores.EducationScore = Math.Clamp(aiItem.EducationScore, 1, 100);
+                    if (aiItem.ExperienceScore > 0) target.CriteriaScores.ExperienceScore = Math.Clamp(aiItem.ExperienceScore, 1, 100);
+                    if (aiItem.CertificateAndTestScore > 0) target.CriteriaScores.CertificateAndTestScore = Math.Clamp(aiItem.CertificateAndTestScore, 1, 100);
+                    if (aiItem.RatingAndTrackRecordScore > 0) target.CriteriaScores.RatingAndTrackRecordScore = Math.Clamp(aiItem.RatingAndTrackRecordScore, 1, 100);
+                    if (aiItem.PriceValueScore > 0) target.CriteriaScores.PriceValueScore = Math.Clamp(aiItem.PriceValueScore, 1, 100);
+                    if (aiItem.Strengths is { Count: > 0 }) target.Strengths = aiItem.Strengths;
+                    if (aiItem.Weaknesses is { Count: > 0 }) target.Weaknesses = aiItem.Weaknesses;
+                    if (!string.IsNullOrWhiteSpace(aiItem.BestFor)) target.BestFor = aiItem.BestFor.Trim();
+                    if (!string.IsNullOrWhiteSpace(aiItem.AiSummary)) target.AiSummary = aiItem.AiSummary.Trim();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Gemini CV comparison unavailable, using deterministic scoring fallback.");
+        }
+
+        return new TutorCvComparisonResultDto
+        {
+            StudentGoal = request.StudentGoal?.Trim(),
+            UsedAi = usedAi,
+            RecommendedTutorId = recommendedId,
+            OverallVerdict = verdict,
+            ComparisonHighlights = highlights,
+            Tutors = items.OrderByDescending(i => i.OverallScore).ToList()
+        };
+    }
+
     private static DiagnosisResultDto MapDiagnosisDto(KnowledgeGapDiagnosis d)
     {
         GeminiDiagnosisOutput? rawParsed = null;

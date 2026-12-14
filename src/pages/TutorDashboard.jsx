@@ -13,13 +13,16 @@ import {
   Sparkles,
   Star,
   Users,
+  Wallet,
+  TrendingUp,
 } from "lucide-react";
 import { avatarUrl, getUser } from "../auth";
 import { getMyBookings, getMyProfile, getTutorInvites } from "../api/study";
 import { getTutorReviews } from "../api/reviews";
 import { getStudyGroup } from "../api/studyGroups";
+import { walletApi } from "../api/wallet";
 import { API_ORIGIN } from "../api/axiosClient";
-import { fileHref } from "../utils/format";
+import { fileHref, formatVnd } from "../utils/format";
 import EmptyState from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
 import StarfieldCanvas from "../components/StarfieldCanvas";
@@ -100,6 +103,7 @@ export default function TutorDashboard() {
   const [invites, setInvites] = useState(null);
   const [groups, setGroups] = useState([]);
   const [profile, setProfile] = useState(null);
+  const [wallet, setWallet] = useState(null);
   const [reviewSummary, setReviewSummary] = useState(null);
   const [reportTargetReview, setReportTargetReview] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -110,11 +114,12 @@ export default function TutorDashboard() {
     let active = true;
     const load = async () => {
       const failures = [];
-      const [bookingResult, inviteResult, profileResult, reviewResult] = await Promise.allSettled([
+      const [bookingResult, inviteResult, profileResult, reviewResult, walletResult] = await Promise.allSettled([
         getMyBookings(),
         getTutorInvites(),
         getMyProfile(),
         user?.userId ? getTutorReviews(user.userId) : Promise.resolve(null),
+        walletApi.getMyWallet(),
       ]);
       if (!active) return;
 
@@ -158,6 +163,12 @@ export default function TutorDashboard() {
         setReviewSummary(reviewResult.value);
       } else {
         setReviewSummary({ averageRating: null, totalReviews: 0, reviews: [] });
+      }
+
+      if (walletResult.status === "fulfilled" && walletResult.value) {
+        setWallet(walletResult.value);
+      } else {
+        setWallet(null);
       }
 
       if (active) {
@@ -227,6 +238,27 @@ export default function TutorDashboard() {
     });
     return studentIds.size;
   }, [bookings, groups, invites]);
+
+  const teachingStats = useMemo(() => {
+    const list = bookings || [];
+    const completed = list.filter((b) => b.status === "Completed").length;
+    const cancelled = list.filter((b) => b.status === "Cancelled" || b.status === "Rejected").length;
+    const rate = completed + cancelled > 0 ? Math.round((completed / (completed + cancelled)) * 100) : 100;
+
+    const months = [];
+    const cur = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(cur.getFullYear(), cur.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = `${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+      const monthCompleted = list.filter(
+        (b) => b.status === "Completed" && String(b.scheduledDate || "").startsWith(key)
+      );
+      const netEarned = monthCompleted.reduce((sum, b) => sum + Math.round(Number(b.price || 0) * 0.8), 0);
+      months.push({ label, count: monthCompleted.length, netEarned });
+    }
+    return { completed, cancelled, rate, months };
+  }, [bookings]);
 
   const fullName = profile?.fullName || user?.fullName || "";
   const email = profile?.email || user?.email || "";
@@ -302,6 +334,13 @@ export default function TutorDashboard() {
             </div>
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <Link
+                to="/wallet"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20"
+              >
+                <Wallet size={16} />
+                Ví &amp; Rút tiền
+              </Link>
+              <Link
                 to="/bookings"
                 className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20"
               >
@@ -331,34 +370,80 @@ export default function TutorDashboard() {
         )}
 
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Link
+            to="/wallet"
+            className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm transition hover:border-emerald-300 hover:shadow-md block"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-emerald-700">Ví khả dụng (80%)</p>
+                <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+                  {loading && wallet === null ? <Spinner size="sm" /> : formatVnd(wallet?.availableBalance || 0)}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Đang ký quỹ: {formatVnd(wallet?.escrowBalance || 0)} · Bấm để rút tiền
+                </p>
+              </div>
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <Wallet size={20} />
+              </span>
+            </div>
+          </Link>
           <MetricCard
-            icon={BookOpen}
-            label="Lớp học phụ trách"
-            value={loading && invites === null ? <Spinner size="sm" /> : invites === null ? "—" : groups.length}
-            detail="Nhóm đã nhận lời mời mentor"
-          />
-          <MetricCard
-            icon={Users}
-            label="Học viên"
-            value={loading && studentCount === null ? <Spinner size="sm" /> : studentCount ?? "—"}
-            detail="Học viên từ lịch dạy và nhóm đang phụ trách"
+            icon={TrendingUp}
+            label="Tổng thu nhập đã mở khóa"
+            value={loading && wallet === null ? <Spinner size="sm" /> : formatVnd(wallet?.totalEarned || 0)}
+            detail={`Đã rút về NH: ${formatVnd(wallet?.totalWithdrawn || 0)}`}
           />
           <MetricCard
             icon={CalendarClock}
             label="Lịch dạy sắp tới"
             value={loading && bookings === null ? <Spinner size="sm" /> : bookings === null ? "—" : upcoming.length}
-            detail="Buổi học chưa diễn ra"
+            detail={`Đã hoàn thành ${teachingStats.completed} buổi (${teachingStats.rate}%)`}
           />
           <MetricCard
             icon={Mail}
-            label="Yêu cầu đang chờ"
-            value={loading && requestCount === null ? <Spinner size="sm" /> : requestCount ?? "—"}
-            detail="Yêu cầu lịch học và lời mời mentor"
+            label="Học viên & Yêu cầu chờ"
+            value={loading && requestCount === null ? <Spinner size="sm" /> : `${studentCount ?? 0} HV · ${requestCount ?? 0} chờ`}
+            detail={`Nhóm mentor: ${groups.length} · Yêu cầu lịch/mời: ${requestCount ?? 0}`}
           />
         </section>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
           <div className="space-y-6 lg:col-span-8">
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+              <SectionHeading
+                icon={TrendingUp}
+                title="Thu nhập &amp; buổi dạy hoàn thành 6 tháng gần nhất"
+                action={
+                  <Link to="/wallet" className="text-sm font-semibold text-brand-600 hover:underline">
+                    Mở Ví gia sư
+                  </Link>
+                }
+              />
+              {(() => {
+                const maxEarned = Math.max(1, ...teachingStats.months.map((m) => m.netEarned));
+                return (
+                  <div className="mt-4 grid grid-cols-6 gap-3 items-end h-36 pt-4">
+                    {teachingStats.months.map((m) => (
+                      <div key={m.label} className="flex flex-col items-center gap-1 h-full justify-end">
+                        <span className="text-[10px] font-semibold text-slate-600">
+                          {m.netEarned > 0 ? `${Math.round(m.netEarned / 1000)}k` : "0"}
+                        </span>
+                        <div className="w-full max-w-[44px] flex-1 flex items-end">
+                          <div
+                            className="w-full rounded-t-lg bg-brand-600/90 transition-all"
+                            style={{ height: `${Math.max(m.netEarned > 0 ? 12 : 4, (m.netEarned / maxEarned) * 100)}%` }}
+                            title={`${m.label}: ${m.count} buổi · ${formatVnd(m.netEarned)}`}
+                          />
+                        </div>
+                        <span className="text-[10px] text-slate-500">{m.label.slice(0, 2)}/{m.label.slice(5)}</span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </section>
             <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
               <SectionHeading
                 icon={CalendarClock}

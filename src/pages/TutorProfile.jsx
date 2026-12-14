@@ -35,6 +35,49 @@ import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref, formatVnd, slotHours } from "../utils/format";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 
+const ISO_DAY_LABELS = {
+  1: "Thứ 2",
+  2: "Thứ 3",
+  3: "Thứ 4",
+  4: "Thứ 5",
+  5: "Thứ 6",
+  6: "Thứ 7",
+  7: "Chủ nhật",
+};
+
+function computeMonthlyPackageDates(startDateStr, months, pattern, slotDayOfWeek) {
+  if (!startDateStr || slotDayOfWeek == null) return [];
+  const parts = String(startDateStr).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return [];
+  const start = new Date(parts[0], parts[1] - 1, parts[2]);
+  const end = new Date(parts[0], parts[1] - 1 + Number(months || 1), parts[2]);
+
+  const slotIso = Number(slotDayOfWeek) === 0 ? 7 : Number(slotDayOfWeek);
+  const allowedDays =
+    pattern === "246"
+      ? new Set([1, 3, 5])
+      : pattern === "357"
+        ? new Set([2, 4, 6])
+        : new Set([slotIso]);
+
+  const out = [];
+  for (let d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
+    const jsDay = d.getDay();
+    const iso = jsDay === 0 ? 7 : jsDay;
+    if (allowedDays.has(iso)) {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      out.push({
+        dateStr: `${yyyy}-${mm}-${dd}`,
+        displayStr: `${dd}/${mm}/${yyyy}`,
+        dayLabel: ISO_DAY_LABELS[iso] || "",
+      });
+    }
+  }
+  return out;
+}
+
 const DAY_LABELS = {
   0: "Chủ nhật",
   1: "Thứ 2",
@@ -463,6 +506,10 @@ export default function TutorProfile() {
     setBookingPrice(String(Math.round(hours * rate)));
   }, [selectedSlot, tutor]);
 
+  useEffect(() => {
+    setRecurringPattern("weekly");
+  }, [selectedSlot?.slotId]);
+
   const handleReview = async (e) => {
     e.preventDefault();
     setFormError("");
@@ -857,6 +904,39 @@ export default function TutorProfile() {
   const sessionPrice = Math.round((isRecurringPackage ? hours : totalHours) * hourlyRate);
   const totalPackagePrice = Math.round(totalHours * hourlyRate);
   const priceText = formatVnd(hourlyRate);
+
+  const selectedIsoDay = selectedSlot?.dayOfWeek != null
+    ? (Number(selectedSlot.dayOfWeek) === 0 ? 7 : Number(selectedSlot.dayOfWeek))
+    : null;
+
+  const canPattern246 = useMemo(() => {
+    if (!selectedSlot?.isRecurring || ![1, 3, 5].includes(selectedIsoDay)) return false;
+    const daysOpen = new Set(
+      slots
+        .filter((s) => s.isRecurring && s.startTime === selectedSlot.startTime && s.endTime === selectedSlot.endTime)
+        .map((s) => (Number(s.dayOfWeek) === 0 ? 7 : Number(s.dayOfWeek)))
+    );
+    return [1, 3, 5].every((d) => daysOpen.has(d));
+  }, [slots, selectedSlot, selectedIsoDay]);
+
+  const canPattern357 = useMemo(() => {
+    if (!selectedSlot?.isRecurring || ![2, 4, 6].includes(selectedIsoDay)) return false;
+    const daysOpen = new Set(
+      slots
+        .filter((s) => s.isRecurring && s.startTime === selectedSlot.startTime && s.endTime === selectedSlot.endTime)
+        .map((s) => (Number(s.dayOfWeek) === 0 ? 7 : Number(s.dayOfWeek)))
+    );
+    return [2, 4, 6].every((d) => daysOpen.has(d));
+  }, [slots, selectedSlot, selectedIsoDay]);
+
+  const packagePreviewDates = useMemo(() => {
+    if (!selectedSlot?.isRecurring || !scheduledDate || !dateValidation.valid) return [];
+    return computeMonthlyPackageDates(scheduledDate, recurringMonths, recurringPattern, selectedSlot.dayOfWeek);
+  }, [selectedSlot, scheduledDate, dateValidation.valid, recurringMonths, recurringPattern]);
+
+  const packageTotalPrice = packagePreviewDates.length > 0
+    ? packagePreviewDates.length * sessionPrice
+    : sessionPrice;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
@@ -1655,7 +1735,9 @@ export default function TutorProfile() {
                 Đã thêm vào giỏ hàng!
               </h3>
               <p className="text-slate-500 text-xs mb-5">
-                Buổi học #{lastAddedBooking?.bookingId} đã được thêm vào danh sách chờ thanh toán của bạn.
+                {lastAddedBooking?.recurringCount > 1
+                  ? `Đã đăng ký gói ${lastAddedBooking.recurringMonths || 1} tháng (${lastAddedBooking.recurringCount} buổi học lặp hàng tuần) vào danh sách chờ thanh toán.`
+                  : `Buổi học #${lastAddedBooking?.bookingId} đã được thêm vào danh sách chờ thanh toán của bạn.`}
               </p>
 
               <div className="bg-slate-50 rounded-2xl p-4 text-xs text-left space-y-2 mb-6 border border-slate-100">
@@ -1668,13 +1750,20 @@ export default function TutorProfile() {
                   <span className="font-semibold text-slate-900">{tutor?.name}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Ngày học:</span>
-                  <span className="font-medium text-slate-700">{lastAddedBooking?.scheduledDate} ({lastAddedBooking?.startTime} - {lastAddedBooking?.endTime})</span>
+                  <span className="text-slate-500">Ngày bắt đầu:</span>
+                  <span className="font-medium text-slate-700">
+                    {lastAddedBooking?.scheduledDate}
+                    {lastAddedBooking?.endDate ? ` → ${lastAddedBooking.endDate}` : ""} ({lastAddedBooking?.startTime} - {lastAddedBooking?.endTime})
+                  </span>
                 </div>
                 <div className="flex justify-between pt-1 border-t border-slate-200">
-                  <span className="text-slate-500">Học phí:</span>
+                  <span className="text-slate-500">
+                    {lastAddedBooking?.recurringCount > 1
+                      ? `Tổng học phí (${lastAddedBooking.recurringCount} buổi):`
+                      : "Học phí:"}
+                  </span>
                   <span className="font-bold text-brand-600">
-                    {Number(lastAddedBooking?.price || bookingPrice || 0).toLocaleString("vi-VN")} ₫
+                    {Number(lastAddedBooking?.totalPrice || lastAddedBooking?.price || bookingPrice || 0).toLocaleString("vi-VN")} ₫
                   </span>
                 </div>
               </div>

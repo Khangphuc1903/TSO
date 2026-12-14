@@ -63,6 +63,7 @@ const AUTH_PATHS = ["/login", "/register", "/verify-email", "/forgot-password", 
 const READY_EXTRA_PATHS = [
   "/tutor",
   "/tutor/dashboard",
+  "/wallet",
   "/messages",
   "/bookings",
   "/learning-reports",

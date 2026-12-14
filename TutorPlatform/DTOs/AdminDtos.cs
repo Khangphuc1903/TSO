@@ -41,6 +41,9 @@ public class AdminMetricGrowthDto
     public int Parents { get; set; }
     public int Total => Tutors + Students + Parents;
     public int Bookings { get; set; }
+    public int CompletedBookings { get; set; }
+    public decimal Revenue { get; set; }
+    public decimal PlatformFee { get; set; }
 }
 
 public class AdminTopTutorDto
@@ -59,13 +62,22 @@ public class AdminMetricsDto
     public int TotalUsers { get; set; }
     public int TotalTutors { get; set; }
     public int TotalStudents { get; set; }
+    public int TotalParents { get; set; }
+    public int ActiveTutors { get; set; }
     public int BannedUsers { get; set; }
     public int PendingIdentity { get; set; }
     public int LowConfidenceFaces { get; set; }
     public int PendingReports { get; set; }
     public int Bookings { get; set; }
+    public int CompletedBookings { get; set; }
     public int PaidPayments { get; set; }
     public int TestsPassed { get; set; }
+    public decimal TotalGrossRevenue { get; set; }
+    public decimal PlatformFeeRevenue { get; set; }
+    public decimal EscrowHeldAmount { get; set; }
+    public int PendingWithdrawalsCount { get; set; }
+    public decimal PendingWithdrawalsAmount { get; set; }
+    public decimal TotalWithdrawnAmount { get; set; }
     public List<AdminMetricGrowthDto> MonthlyGrowth { get; set; } = new();
     public List<AdminTopTutorDto> TopBookedTutors { get; set; } = new();
 }

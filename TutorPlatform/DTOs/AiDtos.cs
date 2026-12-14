@@ -99,3 +99,56 @@ public class TopicItemDto
     public string? TopicCode { get; set; }
     public string? Description { get; set; }
 }
+
+public class CompareTutorsRequestDto
+{
+    public List<int> TutorIds { get; set; } = new();
+    public string? StudentGoal { get; set; }
+}
+
+public class TutorCvCriteriaScoresDto
+{
+    public int EducationScore { get; set; }
+    public int ExperienceScore { get; set; }
+    public int CertificateAndTestScore { get; set; }
+    public int RatingAndTrackRecordScore { get; set; }
+    public int PriceValueScore { get; set; }
+}
+
+public class TutorCvComparisonItemDto
+{
+    public int TutorId { get; set; }
+    public string FullName { get; set; } = string.Empty;
+    public string? AvatarUrl { get; set; }
+    public string? Gender { get; set; }
+    public string? University { get; set; }
+    public string? Major { get; set; }
+    public int YearsOfExperience { get; set; }
+    public decimal HourlyRate { get; set; }
+    public decimal AverageRating { get; set; }
+    public int TotalReviews { get; set; }
+    public int CompletedLessons { get; set; }
+    public int CertificatesCount { get; set; }
+    public List<string> Certificates { get; set; } = new();
+    public List<string> PassedTests { get; set; } = new();
+    public List<string> Subjects { get; set; } = new();
+    public string? City { get; set; }
+    public string? District { get; set; }
+    public string? TeachingMode { get; set; }
+    public int OverallScore { get; set; }
+    public TutorCvCriteriaScoresDto CriteriaScores { get; set; } = new();
+    public List<string> Strengths { get; set; } = new();
+    public List<string> Weaknesses { get; set; } = new();
+    public string BestFor { get; set; } = string.Empty;
+    public string AiSummary { get; set; } = string.Empty;
+}
+
+public class TutorCvComparisonResultDto
+{
+    public string? StudentGoal { get; set; }
+    public bool UsedAi { get; set; }
+    public int? RecommendedTutorId { get; set; }
+    public string OverallVerdict { get; set; } = string.Empty;
+    public List<string> ComparisonHighlights { get; set; } = new();
+    public List<TutorCvComparisonItemDto> Tutors { get; set; } = new();
+}

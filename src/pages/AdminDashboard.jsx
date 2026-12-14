@@ -203,9 +203,12 @@ export default function AdminDashboard() {
   const [subjects, setSubjects] = useState([]);
   const [settings, setSettings] = useState([]);
   const [payouts, setPayouts] = useState({ tutorPayouts: [], bookingRefunds: [], sosRefunds: [], legacyMode: false });
-  const [payoutSubTab, setPayoutSubTab] = useState("tutor");
+  const [withdrawals, setWithdrawals] = useState([]);
+  const [payoutSubTab, setPayoutSubTab] = useState("withdrawals");
   const [proofUrls, setProofUrls] = useState({});
   const [uploadingProofKey, setUploadingProofKey] = useState("");
+  const [rejectWithdrawalModal, setRejectWithdrawalModal] = useState(null);
+  const [rejectWithdrawalReason, setRejectWithdrawalReason] = useState("");
   const [revenue, setRevenue] = useState(null);
 
   useEffect(() => {
@@ -236,7 +239,11 @@ export default function AdminDashboard() {
     if (tab === "settings") setSettings(await adminApi.settings());
     if (tab === "revenue") setRevenue(await adminApi.revenue());
     if (tab === "payouts") {
-      const data = await adminApi.payouts();
+      const [data, withdrawalList] = await Promise.all([
+        adminApi.payouts(),
+        adminApi.withdrawals().catch(() => []),
+      ]);
+      setWithdrawals(Array.isArray(withdrawalList) ? withdrawalList : []);
       if (Array.isArray(data)) {
         const legacyTutors = data
           .filter((row) => !["Cancelled", "Rejected"].includes(row.bookingStatus) && Number(row.tutorShare) > 0)
@@ -326,12 +333,42 @@ export default function AdminDashboard() {
   const cards = useMemo(() => {
     if (!metrics) return [];
     return [
-      { label: "Tài khoản trên nền tảng", value: metrics.totalUsers, icon: Users, detail: "Tổng các vai trò" },
-      { label: "Gia sư", value: metrics.totalTutors, icon: GraduationCap, detail: "Tài khoản gia sư" },
+      { label: "Tài khoản trên nền tảng", value: metrics.totalUsers, icon: Users, detail: `Phụ huynh: ${metrics.totalParents ?? 0}` },
+      { label: "Gia sư đang hoạt động", value: `${metrics.activeTutors ?? metrics.totalTutors} / ${metrics.totalTutors}`, icon: GraduationCap, detail: "Đã xuất bản / Tổng gia sư" },
       { label: "Học viên", value: metrics.totalStudents, icon: Users, detail: "Tài khoản học viên" },
-      { label: "Lịch học đã tạo", value: metrics.bookings, icon: ClipboardList, detail: "Tất cả trạng thái" },
-      { label: "Thanh toán thành công", value: metrics.paidPayments, icon: Landmark, detail: "Giao dịch thành công" },
-      { label: "Bài test gia sư đạt", value: metrics.testsPassed, icon: Check, detail: "Lượt thi đạt" },
+      { label: "Buổi học hoàn thành", value: `${metrics.completedBookings ?? 0} / ${metrics.bookings}`, icon: ClipboardList, detail: "Hoàn thành / Tổng booking" },
+      { label: "Thanh toán thành công", value: metrics.paidPayments, icon: Landmark, detail: "Giao dịch PayOS thành công" },
+      { label: "Bài test gia sư đạt", value: metrics.testsPassed, icon: Check, detail: "Lượt thi đạt chuẩn" },
+    ];
+  }, [metrics]);
+
+  const financeCards = useMemo(() => {
+    if (!metrics) return [];
+    return [
+      {
+        label: "Tổng doanh số thu vào",
+        value: `${Number(metrics.totalGrossRevenue || 0).toLocaleString("vi-VN")} ₫`,
+        detail: "Tổng học phí & SOS đã thanh toán",
+        tone: "border-brand-200 bg-brand-50/40 text-brand-700",
+      },
+      {
+        label: "Hoa hồng nền tảng (20%)",
+        value: `${Number(metrics.platformFeeRevenue || 0).toLocaleString("vi-VN")} ₫`,
+        detail: "Doanh thu thực nhận của hệ thống",
+        tone: "border-emerald-200 bg-emerald-50/40 text-emerald-700",
+      },
+      {
+        label: "Đang ký quỹ (Escrow 80%)",
+        value: `${Number(metrics.escrowHeldAmount || 0).toLocaleString("vi-VN")} ₫`,
+        detail: "Tạm giữ chờ hoàn thành buổi học",
+        tone: "border-amber-200 bg-amber-50/40 text-amber-700",
+      },
+      {
+        label: "Yêu cầu rút tiền chờ duyệt",
+        value: `${metrics.pendingWithdrawalsCount ?? 0} lệnh (${Number(metrics.pendingWithdrawalsAmount || 0).toLocaleString("vi-VN")} ₫)`,
+        detail: `Đã chi trả: ${Number(metrics.totalWithdrawnAmount || 0).toLocaleString("vi-VN")} ₫`,
+        tone: "border-violet-200 bg-violet-50/40 text-violet-700",
+      },
     ];
   }, [metrics]);
 
@@ -440,6 +477,31 @@ export default function AdminDashboard() {
               </div>
             </section>
 
+            <section aria-labelledby="admin-finance-heading">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 id="admin-finance-heading" className="text-lg font-bold text-slate-900">Dòng tiền &amp; Doanh thu hệ thống</h2>
+                  <p className="mt-1 text-sm text-slate-500">Minh bạch nguồn tiền PayOS → Ký quỹ Escrow → Ví gia sư (80%) &amp; Phí sàn (20%).</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setTab("payouts"); setPayoutSubTab("withdrawals"); }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100"
+                >
+                  Duyệt rút tiền ví gia sư <ArrowRight size={14} />
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {financeCards.map((fc) => (
+                  <div key={fc.label} className={`rounded-2xl border p-4 shadow-card ${fc.tone}`}>
+                    <p className="text-xs font-semibold uppercase tracking-wide">{fc.label}</p>
+                    <p className="mt-2 text-xl font-extrabold text-slate-900">{fc.value}</p>
+                    <p className="mt-1 text-xs text-slate-600">{fc.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+
             <section aria-labelledby="admin-metrics-heading">
               <div className="mb-3">
                 <h2 id="admin-metrics-heading" className="text-lg font-bold text-slate-900">Quy mô và kết quả hiện tại</h2>
@@ -462,6 +524,44 @@ export default function AdminDashboard() {
                 ))}
               </div>
             </section>
+
+            <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-card">
+              <h2 className="font-semibold text-slate-900">Biểu đồ Doanh số &amp; Hoa hồng 12 tháng gần nhất</h2>
+              <p className="text-xs text-slate-500 mt-1">So sánh tổng tiền học viên thanh toán và phí nền tảng (20%) theo từng tháng.</p>
+              {(() => {
+                const rows = metrics?.monthlyGrowth || [];
+                const maxRev = Math.max(1, ...rows.map((m) => Number(m.revenue || 0)));
+                return (
+                  <>
+                    <div className="mt-4 overflow-x-auto">
+                      <div className="flex items-end gap-3 min-w-[640px] h-44">
+                        {rows.map((m) => (
+                          <div key={`rev-${m.label}`} className="flex-1 flex flex-col items-center gap-1">
+                            <div className="w-full flex items-end justify-center gap-1 h-32">
+                              <div
+                                className="w-1/2 bg-brand-600 rounded-t transition-all"
+                                style={{ height: `${Math.max(Number(m.revenue || 0) > 0 ? 4 : 0, (Number(m.revenue || 0) / maxRev) * 100)}%` }}
+                                title={`Doanh số ${m.label}: ${Number(m.revenue || 0).toLocaleString("vi-VN")} ₫`}
+                              />
+                              <div
+                                className="w-1/2 bg-emerald-500 rounded-t transition-all"
+                                style={{ height: `${Math.max(Number(m.platformFee || 0) > 0 ? 4 : 0, (Number(m.platformFee || 0) / maxRev) * 100)}%` }}
+                                title={`Phí sàn 20% ${m.label}: ${Number(m.platformFee || 0).toLocaleString("vi-VN")} ₫`}
+                              />
+                            </div>
+                            <span className="text-[10px] text-slate-500">{m.label}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-4 mt-3 text-xs text-slate-600">
+                      <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-brand-600 inline-block" /> Doanh số thu vào (100%)</span>
+                      <span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-500 inline-block" /> Hoa hồng nền tảng (20%)</span>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
 
             <section aria-labelledby="admin-functions-heading">
               <div className="mb-3">
@@ -1674,6 +1774,12 @@ export default function AdminDashboard() {
 
           const subTabs = [
             {
+              id: "withdrawals",
+              label: "0. Yêu cầu rút tiền từ Ví gia sư",
+              total: withdrawals.length,
+              pending: withdrawals.filter((w) => w.status === "Pending").length,
+            },
+            {
               id: "tutor",
               label: "1. Chi trả gia sư (Buổi dạy & SOS)",
               total: tutorList.length,
@@ -1727,10 +1833,152 @@ export default function AdminDashboard() {
                 ))}
               </div>
 
+              {payoutSubTab === "withdrawals" && (
+                <div className="space-y-3">
+                  <p className="text-sm text-slate-500">
+                    Các yêu cầu rút tiền do gia sư gửi từ số dư khả dụng trong Ví (80% học phí các buổi đã hoàn thành). Quét QR hoặc chuyển khoản rồi upload ảnh minh chứng để duyệt.
+                  </p>
+                  {withdrawals.length === 0 ? (
+                    <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">
+                      Chưa có yêu cầu rút tiền nào từ ví gia sư.
+                    </div>
+                  ) : (
+                    <>
+                      {paginateItems(withdrawals, getTabPage("payoutWithdrawals"), 6).items.map((w) => {
+                        const itemKey = `withdraw-${w.withdrawalId}`;
+                        const qrSrc = recipientQr({
+                          bankCode: w.bankCode,
+                          accountNumber: w.accountNumber,
+                          accountName: w.accountHolderName,
+                          qrCodeUrl: w.qrCodeUrl,
+                          amount: w.amount,
+                          addInfo: `TSG RUT ${w.withdrawalId}`,
+                        });
+                        return (
+                          <article key={itemKey} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+                            <div className="grid lg:grid-cols-[200px_1fr] gap-5 items-start">
+                              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                                {qrSrc ? (
+                                  <img
+                                    src={qrSrc}
+                                    alt={`QR ${w.tutorName}`}
+                                    className="w-40 h-40 object-contain mx-auto bg-white rounded-lg p-1 border"
+                                  />
+                                ) : (
+                                  <div className="h-32 flex items-center justify-center text-xs text-slate-500">
+                                    Không có QR
+                                  </div>
+                                )}
+                                <p className="text-[11px] text-slate-600 mt-2">Quét chuyển khoản</p>
+                              </div>
+                              <div>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <p className="font-bold text-slate-900 text-base">
+                                      Lệnh rút #{w.withdrawalId} · {w.tutorName || `Gia sư #${w.tutorId}`}
+                                    </p>
+                                    <p className="text-xs text-slate-500">
+                                      {w.tutorEmail} · Tạo lúc {new Date(w.createdAt).toLocaleString("vi-VN")}
+                                    </p>
+                                  </div>
+                                  <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                                    w.status === "Approved"
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : w.status === "Rejected"
+                                        ? "bg-red-50 text-red-700"
+                                        : "bg-amber-50 text-amber-700"
+                                  }`}>
+                                    {w.status === "Approved" ? "Đã duyệt chuyển" : w.status === "Rejected" ? "Đã từ chối" : "Chờ duyệt"}
+                                  </span>
+                                </div>
+                                <div className="mt-3 grid sm:grid-cols-2 gap-3 text-sm bg-slate-50 rounded-xl p-3">
+                                  <div>
+                                    <p className="text-xs text-slate-500">Số tiền yêu cầu rút</p>
+                                    <p className="text-lg font-extrabold text-emerald-700">
+                                      {Number(w.amount || 0).toLocaleString("vi-VN")} ₫
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-xs text-slate-500">Tài khoản nhận tiền</p>
+                                    <p className="font-semibold text-slate-900">
+                                      {w.bankCode} — {w.accountNumber}
+                                    </p>
+                                    <p className="text-xs text-slate-600">{w.accountHolderName}</p>
+                                  </div>
+                                </div>
+                                {w.note && <p className="mt-2 text-xs text-slate-600 italic">Ghi chú: {w.note}</p>}
+
+                                {w.status !== "Rejected" && renderProofBlock({
+                                  itemKey,
+                                  confirmedAt: w.status === "Approved" ? (w.processedAt || w.createdAt) : null,
+                                  confirmedProofUrl: w.proofUrl,
+                                  amount: w.amount,
+                                  onConfirm: (proofUrl) => run(() => adminApi.approveWithdrawal(w.withdrawalId, proofUrl)),
+                                })}
+
+                                {w.status === "Pending" && (
+                                  <div className="mt-2">
+                                    {rejectWithdrawalModal === w.withdrawalId ? (
+                                      <div className="flex flex-wrap items-center gap-2 mt-2">
+                                        <input
+                                          type="text"
+                                          value={rejectWithdrawalReason}
+                                          onChange={(e) => setRejectWithdrawalReason(e.target.value)}
+                                          placeholder="Lý do từ chối..."
+                                          className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                                        />
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={async () => {
+                                            await run(() => adminApi.rejectWithdrawal(w.withdrawalId, rejectWithdrawalReason));
+                                            setRejectWithdrawalModal(null);
+                                            setRejectWithdrawalReason("");
+                                          }}
+                                          className="h-8 px-3 rounded-lg bg-red-600 text-white text-xs font-semibold"
+                                        >
+                                          Xác nhận từ chối
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => { setRejectWithdrawalModal(null); setRejectWithdrawalReason(""); }}
+                                          className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-slate-600"
+                                        >
+                                          Hủy
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setRejectWithdrawalModal(w.withdrawalId)}
+                                        className="text-xs font-semibold text-red-600 hover:underline mt-1"
+                                      >
+                                        Từ chối yêu cầu rút tiền
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                      <Pagination
+                        page={getTabPage("payoutWithdrawals")}
+                        totalItems={withdrawals.length}
+                        pageSize={6}
+                        onPageChange={(p) => setTabPage("payoutWithdrawals", p)}
+                        itemLabel="yêu cầu rút"
+                      />
+                    </>
+                  )}
+                </div>
+              )}
+
               {payoutSubTab === "tutor" && (
                 <div className="space-y-3">
                   <p className="text-sm text-slate-500">
-                    Chi trả 80% học phí cho gia sư sau khi hoàn thành buổi dạy hoặc hoàn thành cứu viện SOS (đã trừ 20% phí nền tảng). Upload ảnh chuyển khoản trước khi xác nhận.
+                    Chi trả trực tiếp 80% học phí theo từng buổi/SOS đã thanh toán (đã trừ 20% phí nền tảng). Với các yêu cầu gia sư tự rút từ Ví, vui lòng duyệt tại tab <strong>0. Yêu cầu rút tiền từ Ví gia sư</strong> để tự động trừ số dư ví.
                   </p>
                   {tutorList.length === 0 ? (
                     <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có khoản chi trả gia sư nào.</div>
