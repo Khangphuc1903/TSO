@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Star, BadgeCheck, Scale, Check, MapPin } from "lucide-react";
+import { Star, BadgeCheck, Plus, Check, MapPin } from "lucide-react";
 import { formatVnd } from "../utils/format";
 import WishlistButton from "./WishlistButton";
 
@@ -121,23 +121,7 @@ export default function TutorResultCard({
             <span className="font-bold text-slate-900">{formatVnd(price)}</span>
             <span className="text-xs text-slate-400"> /giờ</span>
           </div>
-          <div className="flex items-center gap-2">
-            {onToggleCompare && (
-              <button
-                type="button"
-                disabled={compareDisabled && !compareSelected}
-                onClick={() => onToggleCompare(tutor)}
-                className={`inline-flex items-center gap-1 text-xs font-semibold rounded-lg px-2.5 py-2 border transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                  compareSelected
-                    ? "bg-brand-50 text-brand-700 border-brand-300"
-                    : "bg-slate-50 text-slate-600 border-slate-200 hover:border-brand-300 hover:text-brand-700"
-                }`}
-                title="Chọn để AI phân tích và so sánh CV"
-              >
-                {compareSelected ? <Check size={13} /> : <Scale size={13} />}
-                {compareSelected ? "Đã chọn" : "So sánh CV"}
-              </button>
-            )}
+          <div className="flex items-center gap-1.5">
             <WishlistButton tutorId={tutor.id} saved={saved} onChange={onWishlistChange} />
             <Link
               to={`/tutors/${tutor.id}`}
@@ -146,6 +130,22 @@ export default function TutorResultCard({
             >
               Xem hồ sơ
             </Link>
+            {onToggleCompare && (
+              <button
+                type="button"
+                disabled={compareDisabled && !compareSelected}
+                onClick={() => onToggleCompare(tutor)}
+                aria-label={compareSelected ? "Bỏ khỏi so sánh CV" : "Thêm vào so sánh CV"}
+                title={compareSelected ? "Đã thêm vào so sánh CV (bấm để bỏ)" : "Thêm vào so sánh CV"}
+                className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                  compareSelected
+                    ? "bg-brand-50 text-brand-700 border-brand-400"
+                    : "bg-slate-50 text-slate-600 border-slate-200 hover:border-brand-300 hover:text-brand-700 hover:bg-brand-50/50"
+                }`}
+              >
+                {compareSelected ? <Check size={16} /> : <Plus size={16} />}
+              </button>
+            )}
           </div>
         </div>
       </div>

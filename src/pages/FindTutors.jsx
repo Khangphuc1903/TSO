@@ -448,7 +448,7 @@ export default function FindTutors() {
                   AI Phân tích CV &amp; So sánh Gia sư theo nhiều tiêu chí
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Chọn từ 2 đến 3 gia sư ở danh sách bên dưới để AI đối chiếu học vấn, kinh nghiệm, chứng chỉ, kết quả kiểm tra và học phí.
+                  Chọn 2–3 gia sư trực tiếp trên thanh này hoặc bấm dấu + sau nút Xem hồ sơ để AI đối chiếu học vấn, kinh nghiệm, chứng chỉ và học phí.
                 </p>
               </div>
               {compareTutorsList.length > 0 && (
@@ -466,27 +466,50 @@ export default function FindTutors() {
               )}
             </div>
 
-            {compareTutorsList.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {compareTutorsList.map((t) => (
-                  <span
-                    key={t.id}
-                    className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800"
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value=""
+                disabled={compareTutorsList.length >= 3 || tutors.length === 0}
+                onChange={(e) => {
+                  const pickedId = Number(e.target.value);
+                  const found = tutors.find((t) => Number(t.id) === pickedId);
+                  if (found) toggleCompareTutor(found);
+                }}
+                aria-label="Chọn gia sư thêm vào so sánh CV"
+                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 disabled:opacity-50 cursor-pointer"
+              >
+                <option value="">
+                  {compareTutorsList.length >= 3
+                    ? "Đã chọn đủ tối đa 3 gia sư"
+                    : `+ Chọn gia sư để so sánh (${compareTutorsList.length}/3)...`}
+                </option>
+                {tutors
+                  .filter((t) => !compareTutorsList.some((x) => Number(x.id) === Number(t.id)))
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} • {formatVnd(t.price)}/giờ
+                    </option>
+                  ))}
+              </select>
+
+              {compareTutorsList.map((t) => (
+                <span
+                  key={t.id}
+                  className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800"
+                >
+                  <img src={t.photoUrl} alt="" className="h-5 w-5 rounded-full object-cover" />
+                  {t.name}
+                  <button
+                    type="button"
+                    onClick={() => toggleCompareTutor(t)}
+                    className="text-brand-600 hover:text-red-600 cursor-pointer"
+                    aria-label={`Bỏ chọn ${t.name}`}
                   >
-                    <img src={t.photoUrl} alt="" className="h-5 w-5 rounded-full object-cover" />
-                    {t.name}
-                    <button
-                      type="button"
-                      onClick={() => toggleCompareTutor(t)}
-                      className="text-brand-600 hover:text-red-600 cursor-pointer"
-                      aria-label={`Bỏ chọn ${t.name}`}
-                    >
-                      <X size={13} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
+                    <X size={13} />
+                  </button>
+                </span>
+              ))}
+            </div>
 
             <form onSubmit={handleCompareCv} className="flex flex-col sm:flex-row gap-2">
               <input

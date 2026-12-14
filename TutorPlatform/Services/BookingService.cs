@@ -1570,8 +1570,6 @@ public class BookingService
             return (false, 404, "Không tìm thấy buổi học.");
         if (booking.Status is not ("Confirmed" or "Completed"))
             return (false, 400, "Chỉ lập báo cáo cho buổi học đã xác nhận hoặc đã hoàn thành.");
-        if (booking.Student.Role?.RoleName != "Parent")
-            return (false, 400, "Báo cáo học tập & điểm danh áp dụng cho lịch học do phụ huynh đặt.");
 
         var now = DateTime.Now;
         if (booking.LessonReport == null)
@@ -1622,7 +1620,7 @@ public class BookingService
             booking.BookingId,
             cancellationToken);
 
-        return (true, 200, "Đã lưu báo cáo học tập & điểm danh cho phụ huynh.");
+        return (true, 200, "Đã lưu báo cáo học tập & điểm danh.");
     }
 
     public async Task<LearningReportSummaryDto> GetLearningReportsAsync(
@@ -1636,9 +1634,7 @@ public class BookingService
             .Include(b => b.Tutor).ThenInclude(t => t.Tutor)
             .Include(b => b.Subject)
             .Include(b => b.LessonReport)
-            .Where(b => (b.Status == "Confirmed" || b.Status == "Completed")
-                        && b.Student.Role != null
-                        && b.Student.Role.RoleName == "Parent");
+            .Where(b => b.Status == "Confirmed" || b.Status == "Completed");
 
         query = isTutor
             ? query.Where(b => b.TutorId == userId)

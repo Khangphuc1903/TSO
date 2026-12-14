@@ -211,7 +211,7 @@ export default function BookingLessonCard({
         {booking.status === "Completed" && (
           <LessonReview booking={booking} isTutor={canWriteReport} onReviewed={onReviewed} />
         )}
-        {(booking.status === "Completed" || booking.status === "Confirmed") && booking.learnerIsParent && (
+        {(booking.status === "Completed" || booking.status === "Confirmed") && (
           <LessonReportPanel booking={booking} canWrite={canWriteReport} onSave={onSaveReport} />
         )}
       </div>
@@ -353,7 +353,7 @@ function LessonReportPanel({ booking, canWrite, onSave }) {
             )}
           </>
         ) : (
-          <p className="mt-2 text-sm text-slate-500">Gia sư chưa gửi báo cáo & điểm danh. Khi có nhận xét, bạn sẽ thấy con đã học những gì ở đây.</p>
+          <p className="mt-2 text-sm text-slate-500">Gia sư chưa gửi báo cáo & điểm danh. Khi có nhận xét, nội dung buổi học và bài về nhà sẽ hiển thị tại đây.</p>
         )}
       </div>
     );
@@ -376,7 +376,7 @@ function LessonReportPanel({ booking, canWrite, onSave }) {
         }
       }}
     >
-      <p className="text-xs font-semibold text-slate-700">Báo cáo học tập & điểm danh cho phụ huynh</p>
+      <p className="text-xs font-semibold text-slate-700">Báo cáo học tập & điểm danh</p>
       <div className="grid sm:grid-cols-2 gap-2.5">
         <div>
           <label className="block text-[11px] font-semibold text-slate-500 mb-1">Điểm danh</label>
@@ -424,7 +424,7 @@ function LessonReportPanel({ booking, canWrite, onSave }) {
         disabled={saving}
         className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium disabled:opacity-60"
       >
-        {saving ? "Đang lưu..." : booking.lessonReport ? "Cập nhật báo cáo" : "Gửi cho phụ huynh"}
+        {saving ? "Đang lưu..." : booking.lessonReport ? "Cập nhật báo cáo" : "Gửi báo cáo"}
       </button>
     </form>
   );

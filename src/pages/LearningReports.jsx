@@ -30,6 +30,7 @@ export default function LearningReports() {
   const role = (user?.role || "").toLowerCase();
   const isTutor = role === "tutor";
   const isParent = role === "parent";
+  const isStudent = role === "student";
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -67,12 +68,12 @@ export default function LearningReports() {
       navigate("/login");
       return;
     }
-    if (!isTutor && !isParent) {
+    if (!isTutor && !isParent && !isStudent) {
       navigate("/");
       return;
     }
     load();
-  }, [navigate, isTutor, isParent]);
+  }, [navigate, isTutor, isParent, isStudent]);
 
   const items = data?.items || [];
 
@@ -144,8 +145,10 @@ export default function LearningReports() {
               </h1>
               <p className="text-slate-200/90 mt-2 max-w-2xl text-sm sm:text-base leading-relaxed">
                 {isTutor
-                  ? "Điểm danh và ghi nhận mức độ tiếp thu, nội dung đã dạy trong buổi học để gửi trực tiếp cho phụ huynh."
-                  : "Xem đầy đủ tình hình điểm danh, mức độ học tập (học tốt hay cần cố gắng), nội dung đã học và bài tập về nhà của con."}
+                  ? "Điểm danh và ghi nhận mức độ tiếp thu, nội dung đã dạy trong buổi học để gửi cho học viên và phụ huynh."
+                  : isParent
+                    ? "Xem đầy đủ tình hình điểm danh, mức độ học tập (học tốt hay cần cố gắng), nội dung đã học và bài tập về nhà của con."
+                    : "Xem đầy đủ tình hình điểm danh, mức độ tiếp thu, nội dung đã học và bài tập về nhà sau mỗi buổi học."}
               </p>
             </div>
 
@@ -231,7 +234,7 @@ export default function LearningReports() {
                 <input
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder={isTutor ? "Tìm theo môn, tên phụ huynh, nội dung..." : "Tìm theo môn, tên gia sư, nội dung..."}
+                  placeholder={isTutor ? "Tìm theo môn, tên học viên/phụ huynh, nội dung..." : "Tìm theo môn, tên gia sư, nội dung..."}
                   className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
                 />
               </div>
@@ -268,8 +271,8 @@ export default function LearningReports() {
                   title="Chưa có dữ liệu báo cáo học tập"
                   description={
                     isTutor
-                      ? "Khi có buổi học đã xác nhận hoặc hoàn thành với tài khoản phụ huynh, bạn có thể điểm danh và lập báo cáo tại đây."
-                      : "Khi bạn đặt lịch học với gia sư, bảng điểm danh và nhận xét từng buổi sẽ hiển thị tại đây."
+                      ? "Khi có buổi học đã xác nhận hoặc hoàn thành, bạn có thể điểm danh và lập báo cáo tại đây."
+                      : "Khi bạn có buổi học đã xác nhận hoặc hoàn thành với gia sư, bảng điểm danh và nhận xét từng buổi sẽ hiển thị tại đây."
                   }
                   action={
                     <div className="flex flex-wrap items-center justify-center gap-3 mt-1">
@@ -301,7 +304,7 @@ export default function LearningReports() {
                       <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                         <th className="py-3.5 px-4">Ngày &amp; giờ</th>
                         <th className="py-3.5 px-4">Môn học</th>
-                        <th className="py-3.5 px-4">{isTutor ? "Phụ huynh" : "Gia sư"}</th>
+                        <th className="py-3.5 px-4">{isTutor ? "Học viên / Phụ huynh" : "Gia sư"}</th>
                         <th className="py-3.5 px-4">Điểm danh</th>
                         <th className="py-3.5 px-4">Đánh giá</th>
                         <th className="py-3.5 px-4 min-w-[260px]">Hôm nay đã học / làm gì</th>
@@ -387,7 +390,7 @@ export default function LearningReports() {
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Báo cáo học tập &amp; điểm danh</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {editingRow.subjectName} • {editingRow.scheduledDate} ({editingRow.startTime}–{editingRow.endTime}) • Phụ huynh: {editingRow.studentName}
+                  {editingRow.subjectName} • {editingRow.scheduledDate} ({editingRow.startTime}–{editingRow.endTime}) • Học viên: {editingRow.studentName}
                 </p>
               </div>
               <button

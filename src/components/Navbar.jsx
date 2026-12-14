@@ -226,7 +226,7 @@ export default function Navbar() {
             { label: "SOS", to: "/sos" },
             { label: "Hỏi đáp", to: "/faq" },
             ...(loggedIn ? [{ label: "Lịch học", to: "/bookings" }] : []),
-            ...(loggedIn && isParent ? [{ label: "Báo cáo học tập", to: "/learning-reports" }] : []),
+            ...(loggedIn ? [{ label: "Báo cáo học tập", to: "/learning-reports" }] : []),
           ];
 
   const handleLogout = async () => {
