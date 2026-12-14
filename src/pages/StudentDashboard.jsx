@@ -23,6 +23,7 @@ import { getMyPayments } from "../api/payment";
 import { getMyStudyDesk } from "../api/studyGroups";
 import { getMyDiagnoses } from "../api/ai";
 import { formatVnd } from "../utils/format";
+import { getAttendanceMeta, getPerformanceMeta } from "../utils/learningReportLabels";
 import EmptyState from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
 import StarfieldCanvas from "../components/StarfieldCanvas";
@@ -156,14 +157,25 @@ export default function StudentDashboard() {
 
   const groupsList = useMemo(() => {
     if (!studyDesk) return [];
-    const joined = Array.isArray(studyDesk.joinedGroups) ? studyDesk.joinedGroups : [];
-    const owned = Array.isArray(studyDesk.createdGroups) ? studyDesk.createdGroups : [];
+    const raw = Array.isArray(studyDesk)
+      ? studyDesk
+      : Array.isArray(studyDesk.items)
+        ? studyDesk.items
+        : [
+            ...(Array.isArray(studyDesk.createdGroups) ? studyDesk.createdGroups : []),
+            ...(Array.isArray(studyDesk.joinedGroups) ? studyDesk.joinedGroups : []),
+          ];
     const map = new Map();
-    [...owned, ...joined].forEach((g) => {
+    raw.forEach((g) => {
       if (g?.groupId) map.set(g.groupId, g);
     });
     return [...map.values()];
   }, [studyDesk]);
+
+  const reportItems = useMemo(
+    () => (Array.isArray(reports?.items) ? reports.items : []),
+    [reports]
+  );
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-100/90 via-[#F1F5F9] to-slate-100/80 pb-16">
@@ -383,8 +395,66 @@ export default function StudentDashboard() {
                       </div>
                     ))}
                   </div>
-                );
-              })()}
+                  );
+                })()}
+            </section>
+
+            {/* BÁO CÁO HỌC TẬP & ĐIỂM DANH GẦN ĐÂY */}
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                  <ClipboardCheck size={19} className="text-emerald-600" />
+                  Báo cáo học tập &amp; Điểm danh gần đây
+                </h2>
+                <Link to="/learning-reports" className="text-sm font-semibold text-brand-600 hover:underline">
+                  Mở bảng đầy đủ ({reportItems.length}) →
+                </Link>
+              </div>
+              {loading ? (
+                <div className="flex justify-center py-8"><Spinner size="md" className="text-brand-600" /></div>
+              ) : reportItems.length === 0 ? (
+                <EmptyState
+                  icon={<ClipboardCheck size={24} />}
+                  title="Chưa có buổi học đã xác nhận để báo cáo"
+                  description="Sau khi thanh toán và hoàn tất hoặc xác nhận buổi học với gia sư, điểm danh và nhận xét từng buổi sẽ hiện tại đây."
+                  action={{ label: "Xem lịch học", to: "/bookings" }}
+                  className="py-6"
+                />
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {reportItems.slice(0, 4).map((row) => {
+                    const att = getAttendanceMeta(row.attendanceStatus);
+                    const perf = getPerformanceMeta(row.performanceLevel);
+                    return (
+                      <li key={row.bookingId} className="py-3.5 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-semibold text-slate-900 text-sm">
+                            {row.subjectName} · {row.tutorName}
+                            <span className="ml-2 text-xs font-normal text-slate-500">
+                              {row.scheduledDate} ({row.startTime}–{row.endTime})
+                            </span>
+                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${att.badgeClass}`}>
+                              {row.hasReport ? att.label : "Chưa điểm danh"}
+                            </span>
+                            {row.hasReport && (
+                              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${perf.badgeClass}`}>
+                                {perf.label}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {row.content ? (
+                          <p className="text-xs text-slate-600 line-clamp-2">{row.content}</p>
+                        ) : (
+                          <p className="text-xs text-slate-400 italic">Gia sư chưa cập nhật nhận xét buổi học này.</p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </section>
           </div>
 
@@ -435,11 +505,18 @@ export default function StudentDashboard() {
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <BookOpen size={17} className="text-brand-600" />
-                  Nhóm học của tôi
+                  Nhóm học của tôi ({groupsList.length})
                 </h2>
-                <Link to="/study-groups" className="text-xs font-semibold text-brand-600 hover:underline">
-                  Khám phá
-                </Link>
+                <div className="flex items-center gap-2.5 text-xs font-semibold">
+                  {groupsList.length > 0 && (
+                    <Link to="/study-groups/mine" className="text-brand-600 hover:underline">
+                      Vào bảng tin
+                    </Link>
+                  )}
+                  <Link to="/study-groups" className="text-slate-500 hover:text-brand-600 hover:underline">
+                    Khám phá
+                  </Link>
+                </div>
               </div>
               {groupsList.length === 0 ? (
                 <p className="text-xs text-slate-500 py-3">
@@ -451,11 +528,17 @@ export default function StudentDashboard() {
                     <li key={g.groupId}>
                       <Link
                         to={`/study-groups/${g.groupId}`}
-                        className="block rounded-xl border border-slate-100 bg-slate-50/70 p-3 hover:border-brand-200"
+                        className="block rounded-xl border border-slate-100 bg-slate-50/70 p-3 hover:border-brand-200 transition"
                       >
-                        <p className="text-sm font-semibold text-slate-900 truncate">{g.title}</p>
-                        <p className="text-xs text-slate-500 mt-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-slate-900 truncate">{g.title}</p>
+                          <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700">
+                            {g.isOwner ? "Nhóm trưởng" : "Đã tham gia"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5 truncate">
                           {g.subjectName} · {g.memberCount}/{g.maxMembers} thành viên
+                          {g.mentorName ? ` · GS: ${g.mentorName}` : ""}
                         </p>
                       </Link>
                     </li>

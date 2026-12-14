@@ -1068,9 +1068,8 @@ export default function MyBookings() {
                     </div>
                   )}
 
-                  {/* Báo cáo học tập & điểm danh cho phụ huynh */}
-                  {(popupBooking.status === "Completed" || popupBooking.status === "Confirmed") &&
-                    popupBooking.learnerIsParent && (
+                  {/* Báo cáo học tập & điểm danh */}
+                  {(popupBooking.status === "Completed" || popupBooking.status === "Confirmed") && (
                     <div className="pt-2 border-t border-slate-100">
                       <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
                         Báo cáo học tập &amp; điểm danh
@@ -1089,7 +1088,7 @@ export default function MyBookings() {
                                 content: reportContent,
                                 homework: reportHomework,
                               });
-                              setInfo("Đã lưu báo cáo học tập & điểm danh cho phụ huynh.");
+                              setInfo("Đã lưu báo cáo học tập & điểm danh.");
                               await load();
                               setPopupOpen(false);
                             } catch (err) {
@@ -1146,7 +1145,7 @@ export default function MyBookings() {
                             disabled={reportSaving}
                             className="h-9 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium disabled:opacity-60"
                           >
-                            {reportSaving ? "Đang lưu..." : popupBooking.lessonReport ? "Cập nhật báo cáo" : "Gửi cho phụ huynh"}
+                            {reportSaving ? "Đang lưu..." : popupBooking.lessonReport ? "Cập nhật báo cáo" : "Gửi báo cáo"}
                           </button>
                         </form>
                       ) : popupBooking.lessonReport ? (
