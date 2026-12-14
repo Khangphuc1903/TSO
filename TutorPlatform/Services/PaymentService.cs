@@ -97,10 +97,10 @@ public class PaymentService
             if (b.Status == "Pending" && b.Price > 0)
             {
                 var deadline = b.PaymentDeadlineAt ?? b.CreatedAt.AddHours(12);
-                if (DateTime.Now > deadline)
+                if (DateTime.UtcNow > deadline)
                 {
                     b.Status = "Cancelled";
-                    b.CancelledAt = DateTime.Now;
+                    b.CancelledAt = DateTime.UtcNow;
                     b.CancellationReason = "Tự động hủy do học viên không thanh toán trong vòng 12 giờ.";
                     if (b.SlotId is int slotId)
                     {

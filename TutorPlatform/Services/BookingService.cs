@@ -221,8 +221,8 @@ public class BookingService
             ? "AwaitingTutor"
             : (price <= 0 ? "Confirmed" : "Pending");
 
-        var nowLocal = DateTime.Now;
-        var paymentDeadline = initialStatus == "Pending" ? nowLocal.AddHours(12) : (DateTime?)null;
+        var nowUtc = DateTime.UtcNow;
+        var paymentDeadline = initialStatus == "Pending" ? nowUtc.AddHours(12) : (DateTime?)null;
 
         if (dto.IsRecurringPackage)
         {
@@ -337,7 +337,7 @@ public class BookingService
                         PaymentType = "Online",
                         Status = "AwaitingTutor",
                         PaymentDeadlineAt = null,
-                        CreatedAt = nowLocal
+                        CreatedAt = nowUtc
                     };
                     _db.Bookings.Add(recurringBooking);
                     customBookings.Add(recurringBooking);
@@ -535,9 +535,9 @@ public class BookingService
                     Price = price,
                     PaymentType = "Online",
                     Status = initialStatus,
-                    ConfirmedAt = initialStatus == "Confirmed" ? nowLocal : null,
+                    ConfirmedAt = initialStatus == "Confirmed" ? nowUtc : null,
                     PaymentDeadlineAt = paymentDeadline,
-                    CreatedAt = nowLocal
+                    CreatedAt = nowUtc
                 };
                 _db.Bookings.Add(recurringBooking);
                 bookings.Add(recurringBooking);
@@ -598,9 +598,9 @@ public class BookingService
             Price = price,
             PaymentType = "Online",
             Status = initialStatus,
-            ConfirmedAt = initialStatus == "Confirmed" ? nowLocal : null,
+            ConfirmedAt = initialStatus == "Confirmed" ? nowUtc : null,
             PaymentDeadlineAt = paymentDeadline,
-            CreatedAt = nowLocal
+            CreatedAt = nowUtc
         };
 
         _db.Bookings.Add(booking);
@@ -764,7 +764,9 @@ public class BookingService
                 ReviewId = b.Review?.ReviewId,
                 ReviewRating = b.Review?.Rating,
                 ReviewComment = b.Review?.Comment,
-                PaymentDeadlineAt = b.PaymentDeadlineAt ?? (b.Status == "Pending" && b.Price > 0 ? b.CreatedAt.AddHours(12) : null),
+                PaymentDeadlineAt = (b.PaymentDeadlineAt ?? (b.Status == "Pending" && b.Price > 0 ? b.CreatedAt.AddHours(12) : (DateTime?)null)) is DateTime deadlineVal
+                    ? DateTime.SpecifyKind(deadlineVal, DateTimeKind.Utc)
+                    : null,
                 PaymentUrl = lastPayment?.PaymentUrl,
                 TutorCompleted = b.TutorCompleted,
                 StudentCompleted = b.StudentCompleted,
@@ -1337,9 +1339,9 @@ public class BookingService
 
             booking.Status = booking.Price <= 0 ? "Confirmed" : "Pending";
             if (booking.Status == "Confirmed")
-                booking.ConfirmedAt = DateTime.Now;
+                booking.ConfirmedAt = DateTime.UtcNow;
             else
-                booking.PaymentDeadlineAt = DateTime.Now.AddHours(12);
+                booking.PaymentDeadlineAt = DateTime.UtcNow.AddHours(12);
 
             await _db.SaveChangesAsync(cancellationToken);
 
@@ -1361,7 +1363,7 @@ public class BookingService
                 booking.StudentId,
                 "BookingApprovedForPayment",
                 "Gia sư đã xác nhận lịch học — Vui lòng thanh toán trong 12 giờ",
-                $"Gia sư đã đồng ý lịch học theo yêu cầu ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}). Vui lòng thanh toán trong vòng 12 giờ (trước {booking.PaymentDeadlineAt:HH:mm dd/MM/yyyy}), nếu không lịch sẽ tự động bị hủy.",
+                $"Gia sư đã đồng ý lịch học theo yêu cầu ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}). Vui lòng thanh toán trong vòng 12 giờ (trước {booking.PaymentDeadlineAt?.AddHours(7):HH:mm dd/MM/yyyy}), nếu không lịch sẽ tự động bị hủy.",
                 "Booking",
                 booking.BookingId,
                 cancellationToken);
@@ -1684,7 +1686,7 @@ public class BookingService
 
     public async Task<int> CancelExpiredUnpaidBookingsAsync(CancellationToken cancellationToken = default)
     {
-        var now = DateTime.Now;
+        var now = DateTime.UtcNow;
         var expired = await _db.Bookings
             .Include(b => b.Slot)
             .Include(b => b.Payments)
