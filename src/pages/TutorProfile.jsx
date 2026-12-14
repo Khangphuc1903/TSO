@@ -163,23 +163,23 @@ function BookingAvailabilityCalendar({
         let statusLabel = "";
 
         if (bookingType === "PRIVATE") {
+          // Kèm 1-1 chỉ hiển thị những khung giờ gia sư hoàn toàn rảnh (chưa có lớp nhóm hay lịch 1-1)
           if (session || (!slot.isRecurring && slot.isBooked)) {
-            isAvailable = false;
-            statusLabel = "Đã đặt";
+            continue;
           }
         } else {
+          // Học theo lớp không hiển thị ca đã bị đặt riêng 1-1
           if (session?.learningType === "Private") {
-            isAvailable = false;
-            statusLabel = "1-1";
-          } else if (
+            continue;
+          }
+          if (
             session?.sessionStatus === "Full" ||
             (session?.learningType === "Group" && (session.currentStudents ?? 0) >= (session.maxCapacity ?? 5))
           ) {
             isAvailable = false;
             statusLabel = "Đã đầy";
           } else if (!slot.isRecurring && slot.isBooked && !session) {
-            isAvailable = false;
-            statusLabel = "Đã đặt";
+            continue;
           } else {
             const current = session?.learningType === "Group" ? (session.currentStudents ?? 0) : 0;
             const max = session?.learningType === "Group" ? (session.maxCapacity ?? 5) : (slot.maxCapacity ?? 5);
@@ -875,8 +875,28 @@ export default function TutorProfile() {
                               return normDay === isoDay;
                             }
                             return false;
+                          }).filter((slot) => {
+                            const session = (tutor?.busySlots || []).find((b) =>
+                              b.scheduledDate === scheduledDate &&
+                              b.startTime < slot.endTime &&
+                              b.endTime > slot.startTime
+                            );
+                            if (bookingType === "PRIVATE") {
+                              return !session && (slot.isRecurring || !slot.isBooked);
+                            }
+                            if (session?.learningType === "Private") return false;
+                            if (!slot.isRecurring && slot.isBooked && !session) return false;
+                            return true;
                           });
-                          if (dateSlots.length === 0) return <p className="text-xs text-slate-400">Không có khung giờ dạy trong ngày này.</p>;
+                          if (dateSlots.length === 0) {
+                            return (
+                              <p className="text-xs text-slate-400">
+                                {bookingType === "PRIVATE"
+                                  ? "Không còn khung giờ rảnh 1-1 trong ngày này."
+                                  : "Không có khung giờ lớp học trong ngày này."}
+                              </p>
+                            );
+                          }
                           return dateSlots.map((slot) => {
                             const session = (tutor?.busySlots || []).find((b) =>
                               b.scheduledDate === scheduledDate &&
@@ -1071,6 +1091,7 @@ export default function TutorProfile() {
                           type="button"
                           onClick={() => {
                             setBookingType("GROUP");
+                            setSelectedSlot(null);
                             setBookingError("");
                             setBookingOk("");
                           }}
@@ -1087,6 +1108,7 @@ export default function TutorProfile() {
                           type="button"
                           onClick={() => {
                             setBookingType("PRIVATE");
+                            setSelectedSlot(null);
                             setBookingError("");
                             setBookingOk("");
                           }}
