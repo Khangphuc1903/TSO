@@ -722,22 +722,20 @@ export default function TutorProfile() {
       return;
     }
 
-    setSelectedSessions((prev) => {
-      const exists = prev.some((item) => item.key === key);
-      const next = exists ? prev.filter((item) => item.key !== key) : [...prev, { key, slot, scheduledDate: effectiveDate }];
-      const last = next[next.length - 1] || null;
-      setSelectedSlot(last ? last.slot : null);
-      return next;
-    });
+    const exists = selectedSessions.some((item) => item.key === key);
+    const next = exists
+      ? selectedSessions.filter((item) => item.key !== key)
+      : [...selectedSessions, { key, slot, scheduledDate: effectiveDate }];
+    const last = next[next.length - 1] || null;
+    setSelectedSessions(next);
+    setSelectedSlot(last ? last.slot : null);
   };
 
   const removeSelectedSession = (key) => {
-    setSelectedSessions((prev) => {
-      const next = prev.filter((item) => item.key !== key);
-      const last = next[next.length - 1] || null;
-      setSelectedSlot(last ? last.slot : null);
-      return next;
-    });
+    const next = selectedSessions.filter((item) => item.key !== key);
+    const last = next[next.length - 1] || null;
+    setSelectedSessions(next);
+    setSelectedSlot(last ? last.slot : null);
   };
 
   const handleBook = async (e, isDirectCheckout = true) => {
