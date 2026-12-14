@@ -369,12 +369,15 @@ public class BookingService
                 return (false, StatusCodes.Status400BadRequest, "Thời hạn gói học phải từ 1 đến 12 tháng.", null);
 
             var pattern = (dto.RecurringWeekPattern ?? "").Trim();
-            if (pattern is not ("246" or "357"))
-                return (false, StatusCodes.Status400BadRequest, "Chỉ hỗ trợ lịch thứ 2-4-6 hoặc thứ 3-5-7.", null);
+            if (pattern is not ("246" or "357" or "67"))
+                return (false, StatusCodes.Status400BadRequest, "Chỉ hỗ trợ lịch thứ 2-4-6, thứ 3-5-7 hoặc thứ 7-Chủ nhật.", null);
 
-            var patternDays = pattern == "246"
-                ? new HashSet<byte> { 1, 3, 5 }
-                : new HashSet<byte> { 2, 4, 6 };
+            var patternDays = pattern switch
+            {
+                "246" => new HashSet<byte> { 1, 3, 5 },
+                "357" => new HashSet<byte> { 2, 4, 6 },
+                _ => new HashSet<byte> { 6, 7 }
+            };
             if (!slot!.DayOfWeek.HasValue)
                 return (false, StatusCodes.Status400BadRequest, "Gói học định kỳ yêu cầu khung giờ lặp lại theo thứ.", null);
 
