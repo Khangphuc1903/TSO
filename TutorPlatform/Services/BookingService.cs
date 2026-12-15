@@ -518,10 +518,17 @@ public class BookingService
             }
 
             var bookings = new List<Booking>();
+            var vnNow = DateTime.UtcNow.AddHours(7);
             foreach (var date in recurringDates)
             {
                 var dateIso = date.DayOfWeek == DayOfWeek.Sunday ? (byte)7 : (byte)date.DayOfWeek;
                 var mappedSlotId = slotIdByIsoDay.TryGetValue(dateIso, out var sid) ? sid : slot.SlotId;
+                var isFutureMonth = date.Year > vnNow.Year || (date.Year == vnNow.Year && date.Month > vnNow.Month);
+                var sessionDeadline = initialStatus == "Pending"
+                    ? (isFutureMonth
+                        ? new DateTime(date.Year, date.Month, 5, 16, 59, 59, DateTimeKind.Utc)
+                        : paymentDeadline)
+                    : null;
                 var recurringBooking = new Booking
                 {
                     StudentId = studentId,
@@ -537,7 +544,7 @@ public class BookingService
                     PaymentType = "Online",
                     Status = initialStatus,
                     ConfirmedAt = initialStatus == "Confirmed" ? nowUtc : null,
-                    PaymentDeadlineAt = paymentDeadline,
+                    PaymentDeadlineAt = sessionDeadline,
                     CreatedAt = nowUtc
                 };
                 _db.Bookings.Add(recurringBooking);
