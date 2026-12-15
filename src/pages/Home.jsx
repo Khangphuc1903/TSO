@@ -889,7 +889,7 @@ function FeaturedTutorCard({ tutor }) {
         <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100">
           <div>
             <span className="font-black text-brand-600 text-base">{formatVnd(price)}</span>
-            <span className="text-[11px] text-slate-400 font-medium"> /giờ</span>
+            <span className="text-[11px] text-slate-400 font-medium"> /buổi</span>
           </div>
           <span className="w-9 h-9 flex items-center justify-center rounded-xl bg-brand-50 text-brand-600 group-hover:bg-brand-600 group-hover:text-white transition shadow-2xs">
             <ChevronRight size={16} />

@@ -40,7 +40,7 @@ export default function TutorCard({ tutor }) {
         <div className="flex items-center justify-between">
           <div>
             <span className="font-bold text-slate-900">{formatVnd(price)}</span>
-            <span className="text-xs text-slate-400"> /giờ</span>
+            <span className="text-xs text-slate-400"> /buổi</span>
           </div>
           <button className="h-8 w-8 flex items-center justify-center rounded-full bg-slate-50 hover:bg-brand-50 hover:text-brand-600 transition-colors">
             <ChevronRight size={16} />

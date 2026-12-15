@@ -119,7 +119,7 @@ export default function TutorResultCard({
         <div className="flex items-center justify-between">
           <div>
             <span className="font-bold text-slate-900">{formatVnd(price)}</span>
-            <span className="text-xs text-slate-400"> /giờ</span>
+            <span className="text-xs text-slate-400"> /buổi</span>
           </div>
           <div className="flex items-center gap-1.5">
             <WishlistButton tutorId={tutor.id} saved={saved} onChange={onWishlistChange} />
