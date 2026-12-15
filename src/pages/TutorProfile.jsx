@@ -1219,7 +1219,7 @@ export default function TutorProfile() {
 
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-6">
                 <InfoChip icon={<Award size={16} />} label="Kinh nghiệm" value={`${tutor.yearsOfExperience || 0} năm`} />
-                <InfoChip icon={<Wallet size={16} />} label="Học phí" value={`${priceText} / giờ`} />
+                <InfoChip icon={<Wallet size={16} />} label="Học phí" value={`${priceText} / buổi`} />
                 <InfoChip icon={<GraduationCap size={16} />} label="Hình thức" value={tutor.teachingMode === "Both" ? "Online & Offline" : tutor.teachingMode || "—"} />
                 <InfoChip icon={<MapPin size={16} />} label="Khu vực" value={locationText || "—"} />
               </div>
@@ -1815,7 +1815,7 @@ export default function TutorProfile() {
                             {formatVnd(isRecurringPackage ? totalPackagePrice : sessionPrice)}
                           </p>
                           <span className="text-xs text-slate-400 mt-1 block">
-                            {formatVnd(hourlyRate)}/giờ × {totalHours} giờ
+                            {formatVnd(hourlyRate)}/buổi
                           </span>
                         </div>
                       )}

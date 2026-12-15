@@ -192,7 +192,6 @@ export default function Navbar() {
     : isAdmin
       ? [
           { label: "Bảng điều khiển", to: "/admin" },
-          { label: "Trang chủ", to: "/" },
         ]
       : isTutor
         ? [
@@ -218,13 +217,11 @@ export default function Navbar() {
           ]
         : [
             ...(loggedIn ? [{ label: "Dashboard", to: "/student/dashboard" }] : []),
-            { label: "Trang chủ", to: "/" },
             { label: "Tìm gia sư", to: "/tutors" },
             { label: "Chẩn đoán", to: "/ai-diagnosis" },
             { label: "Nhóm", to: "/study-groups" },
             ...(loggedIn ? [{ label: "Nhóm của tôi", to: "/study-groups/mine" }] : []),
             { label: "SOS", to: "/sos" },
-            { label: "Hỏi đáp", to: "/faq" },
             ...(loggedIn ? [{ label: "Lịch học", to: "/bookings" }] : []),
             ...(loggedIn ? [{ label: "Báo cáo học tập", to: "/learning-reports" }] : []),
           ];

@@ -487,7 +487,7 @@ export default function FindTutors() {
                   .filter((t) => !compareTutorsList.some((x) => Number(x.id) === Number(t.id)))
                   .map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.name} • {formatVnd(t.price)}/giờ
+                      {t.name} • {formatVnd(t.price)}/buổi
                     </option>
                   ))}
               </select>
@@ -733,7 +733,7 @@ export default function FindTutors() {
                       <td className="p-3.5 font-semibold text-slate-600">Đánh giá &amp; Học phí</td>
                       {(compareResult.tutors || []).map((t) => (
                         <td key={t.tutorId} className="p-3.5 align-top">
-                          <p className="font-semibold text-slate-900">{formatVnd(t.hourlyRate)}/giờ</p>
+                          <p className="font-semibold text-slate-900">{formatVnd(t.hourlyRate)}/buổi</p>
                           <p className="text-xs text-slate-500">
                             {Number(t.averageRating || 0).toFixed(1)}★ ({t.totalReviews} đánh giá)
                           </p>
