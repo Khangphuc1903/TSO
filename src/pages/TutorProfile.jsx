@@ -19,14 +19,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  AlertTriangle,
 } from "lucide-react";
 import ReportModal from "../components/ReportModal";
+import { Modal } from "../components/ui/Modal";
 import StarRating from "../components/StarRating";
 import { avatarUrl, getUser, isLoggedIn, loginPath } from "../auth";
 import { getSubjects, getTutorDetail } from "../api/tutorSearch";
 import { createTutorReview, getEligibleReviewBookings, getTutorReviews, replyToReview } from "../api/reviews";
 import { createBooking } from "../api/bookings";
-import { openConversation } from "../api/study";
+import { getMyBookings, openConversation } from "../api/study";
 import { createReport } from "../api/admin";
 import { wishlistApi } from "../api/wishlist";
 import WishlistButton from "../components/WishlistButton";
@@ -416,6 +418,7 @@ export default function TutorProfile() {
   const [eligibleBookings, setEligibleBookings] = useState([]);
   const [replyDrafts, setReplyDrafts] = useState({});
   const [replyBusy, setReplyBusy] = useState(null);
+  const [replyErrors, setReplyErrors] = useState({});
 
   const { refreshCart } = useCart();
   const [bookingError, setBookingError] = useState("");
@@ -435,6 +438,8 @@ export default function TutorProfile() {
   const [lastAddedBooking, setLastAddedBooking] = useState(null);
   const [paymentType, setPaymentType] = useState("Online");
   const [reportModal, setReportModal] = useState({ open: false, type: "Review", id: null, name: "", subInfo: "" });
+  const [myBookings, setMyBookings] = useState([]);
+  const [conflictModal, setConflictModal] = useState(null);
 
   const loadAll = async () => {
     const [detail, reviews, sysSubjects] = await Promise.all([
@@ -490,8 +495,19 @@ export default function TutorProfile() {
           if (!cancelled) setSavedWishlist((ids || []).map(Number).includes(Number(tutorId)));
         })
         .catch(() => {});
+      getMyBookings()
+        .then((res) => {
+          if (cancelled) return;
+          const list = Array.isArray(res) ? res : res?.items || [];
+          const active = list.filter(
+            (b) => !["Cancelled", "Rejected", "Expired"].includes(b.status)
+          );
+          setMyBookings(active);
+        })
+        .catch(() => {});
     } else {
       setSavedWishlist(false);
+      setMyBookings([]);
     }
     return () => {
       cancelled = true;
@@ -692,6 +708,32 @@ export default function TutorProfile() {
     [recurringOccurrences]
   );
 
+  const findStudentScheduleConflict = (slot, dateStr) => {
+    if (!slot || !dateStr) return null;
+    const hit = myBookings.find(
+      (b) =>
+        b.scheduledDate === dateStr &&
+        b.startTime < slot.endTime &&
+        b.endTime > slot.startTime
+    );
+    if (!hit) return null;
+    const selectedSubj =
+      ((tutor?.subjectDetails?.length > 0 ? tutor.subjectDetails : allSubjects) || []).find(
+        (s) => String(s.subjectId) === String(bookingSubjectId)
+      )?.subjectName || "Môn đang chọn";
+    return {
+      selectedSubject: selectedSubj,
+      conflictSubject: hit.subjectName || "Môn học khác",
+      conflictTutor: hit.tutorName || "",
+      date: dateStr,
+      startTime: hit.startTime,
+      endTime: hit.endTime,
+      slotStart: slot.startTime,
+      slotEnd: slot.endTime,
+      status: hit.status,
+    };
+  };
+
   const handleSelectSlot = (slot, explicitDate = "") => {
     setBookingError("");
     setBookingOk("");
@@ -721,14 +763,21 @@ export default function TutorProfile() {
     }
 
     const key = `${slot.slotId}_${effectiveDate}`;
+    const exists = selectedSessions.some((item) => item.key === key);
+
+    if (!exists) {
+      const conflict = findStudentScheduleConflict(slot, effectiveDate);
+      if (conflict) {
+        setConflictModal(conflict);
+        return;
+      }
+    }
 
     if (isFixedPattern) {
       setSelectedSlot(slot);
       setSelectedSessions([{ key, slot, scheduledDate: effectiveDate }]);
       return;
     }
-
-    const exists = selectedSessions.some((item) => item.key === key);
     if (!exists && sessionsPerWeek > 0 && selectedSessions.length >= sessionsPerWeek) {
       setBookingError(`Bạn đã chọn đủ ${sessionsPerWeek} buổi/tuần. Hãy bỏ chọn 1 buổi nếu muốn đổi.`);
       return;
@@ -1393,39 +1442,48 @@ export default function TutorProfile() {
                             </p>
                           )}
                           {isOwnProfile && (
-                            <form
-                              className="mt-2 flex gap-2"
-                              onSubmit={async (e) => {
-                                e.preventDefault();
-                                const reply = (replyDrafts[item.reviewId] || "").trim();
-                                if (!reply) return;
-                                setReplyBusy(item.reviewId);
-                                try {
-                                  const data = await replyToReview(item.reviewId, reply);
-                                  setSummary(data);
-                                  setReplyDrafts((prev) => ({ ...prev, [item.reviewId]: "" }));
-                                } catch (err) {
-                                  setFormError(err.response?.data?.message || "Không gửi được phản hồi.");
-                                } finally {
-                                  setReplyBusy(null);
-                                }
-                              }}
-                            >
-                              <input
-                                className="flex-1 h-9 border rounded-lg px-2 text-sm"
-                                placeholder="Trả lời đánh giá..."
-                                value={replyDrafts[item.reviewId] || ""}
-                                onChange={(e) =>
-                                  setReplyDrafts((prev) => ({ ...prev, [item.reviewId]: e.target.value }))
-                                }
-                              />
-                              <button
-                                disabled={replyBusy === item.reviewId}
-                                className="h-9 px-3 rounded-lg bg-slate-900 text-white text-xs disabled:opacity-50"
+                            <div className="mt-2">
+                              <form
+                                className="flex gap-2"
+                                onSubmit={async (e) => {
+                                  e.preventDefault();
+                                  const reply = (replyDrafts[item.reviewId] || "").trim();
+                                  if (!reply) return;
+                                  setReplyBusy(item.reviewId);
+                                  setReplyErrors((prev) => ({ ...prev, [item.reviewId]: "" }));
+                                  try {
+                                    const data = await replyToReview(item.reviewId, reply);
+                                    setSummary(data);
+                                    setReplyDrafts((prev) => ({ ...prev, [item.reviewId]: "" }));
+                                  } catch (err) {
+                                    setReplyErrors((prev) => ({
+                                      ...prev,
+                                      [item.reviewId]: err.response?.data?.message || "Không gửi được phản hồi.",
+                                    }));
+                                  } finally {
+                                    setReplyBusy(null);
+                                  }
+                                }}
                               >
-                                Gửi
-                              </button>
-                            </form>
+                                <input
+                                  className="flex-1 h-9 border rounded-lg px-2 text-sm"
+                                  placeholder="Trả lời đánh giá..."
+                                  value={replyDrafts[item.reviewId] || ""}
+                                  onChange={(e) =>
+                                    setReplyDrafts((prev) => ({ ...prev, [item.reviewId]: e.target.value }))
+                                  }
+                                />
+                                <button
+                                  disabled={replyBusy === item.reviewId}
+                                  className="h-9 px-3 rounded-lg bg-slate-900 text-white text-xs disabled:opacity-50 cursor-pointer"
+                                >
+                                  {replyBusy === item.reviewId ? "Đang gửi..." : "Gửi"}
+                                </button>
+                              </form>
+                              {replyErrors[item.reviewId] && (
+                                <p className="text-xs text-red-600 mt-1">{replyErrors[item.reviewId]}</p>
+                              )}
+                            </div>
                           )}
                         </li>
                       ))}
@@ -1986,6 +2044,75 @@ export default function TutorProfile() {
             </div>
           </div>
         )}
+
+        {/* Modal cảnh báo trùng lịch với môn học khác */}
+        <Modal
+          open={Boolean(conflictModal)}
+          onClose={() => setConflictModal(null)}
+          size="sm"
+          title="Trùng lịch học"
+          description="Khung giờ bạn vừa chọn bị trùng với một môn học khác trong lịch của bạn."
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => navigate("/bookings")}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              >
+                Xem lịch học của tôi
+              </button>
+              <button
+                type="button"
+                onClick={() => setConflictModal(null)}
+                className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition cursor-pointer"
+              >
+                Chọn giờ khác
+              </button>
+            </>
+          }
+        >
+          {conflictModal && (
+            <div className="space-y-4">
+              <div className="flex items-start gap-3 rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-amber-900">
+                <AlertTriangle size={20} className="text-amber-600 shrink-0 mt-0.5" />
+                <p className="text-sm leading-relaxed">
+                  Bạn không thể đăng ký{" "}
+                  <strong className="font-semibold">{conflictModal.selectedSubject}</strong> vào{" "}
+                  <strong>
+                    {conflictModal.slotStart} - {conflictModal.slotEnd}
+                  </strong>{" "}
+                  ngày{" "}
+                  <strong>{conflictModal.date.split("-").reverse().join("/")}</strong> vì đã có lịch{" "}
+                  <strong className="font-semibold">{conflictModal.conflictSubject}</strong>.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 text-xs space-y-2">
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500">Môn học đã có lịch:</span>
+                  <span className="font-semibold text-slate-900 text-right">
+                    {conflictModal.conflictSubject}
+                  </span>
+                </div>
+                {conflictModal.conflictTutor && (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-500">Gia sư:</span>
+                    <span className="font-medium text-slate-800 text-right">
+                      {conflictModal.conflictTutor}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500">Thời gian trùng:</span>
+                  <span className="font-semibold text-rose-600 text-right">
+                    {conflictModal.startTime} - {conflictModal.endTime} ·{" "}
+                    {conflictModal.date.split("-").reverse().join("/")}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </Modal>
 
         {/* Modal báo cáo vi phạm có bằng chứng & lý do */}
         <ReportModal

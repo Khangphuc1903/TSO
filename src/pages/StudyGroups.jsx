@@ -20,6 +20,7 @@ import Pagination, { paginateItems } from "../components/ui/Pagination";
 import LocationFields from "../components/LocationFields";
 import { avatarUrl, getUser } from "../auth";
 import { STUDY_LEVELS, levelLabel, splitStudyCopy } from "../data/studyLevels";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 
 export default function StudyGroups() {
   const [params, setParams] = useSearchParams();
@@ -103,6 +104,7 @@ export default function StudyGroups() {
       {/* HERO BANNER */}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-75" starCount={75} shootingStars />
         <div className="absolute -right-32 -top-32 w-96 h-96 rounded-full bg-blue-400/10 blur-3xl pointer-events-none" />
         <div className="absolute -left-32 -bottom-32 w-96 h-96 rounded-full bg-indigo-400/10 blur-3xl pointer-events-none" />
 

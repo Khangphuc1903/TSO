@@ -35,7 +35,7 @@ const TABS = [
   { id: "profile", label: "Hồ sơ dạy học" },
   { id: "certs", label: "Chứng chỉ" },
   { id: "slots", label: "Lịch trống" },
-  { id: "invites", label: "Lời mời nhóm" },
+  { id: "invites", label: "Yêu cầu vào nhóm" },
 ];
 
 const DAYS = [
@@ -148,7 +148,7 @@ export default function TutorDesk() {
     major: "",
     yearsOfExperience: "",
     hourlyRate: "",
-    teachingMode: "Both",
+    teachingMode: "Online",
     isPublished: false,
     subjectIds: [],
   });
@@ -176,7 +176,7 @@ export default function TutorDesk() {
       major: workspace.major || "",
       yearsOfExperience: workspace.yearsOfExperience ?? "",
       hourlyRate: workspace.hourlyRate ?? workspace.hourlyRateMin ?? workspace.hourlyRateMax ?? "",
-      teachingMode: workspace.teachingMode || "Both",
+      teachingMode: "Online",
       isPublished: Boolean(workspace.isPublished),
       subjectIds: (workspace.subjects || []).map((s) => s.subjectId),
     });
@@ -252,7 +252,7 @@ export default function TutorDesk() {
         hourlyRate: form.hourlyRate === "" ? null : Number(form.hourlyRate),
         hourlyRateMin: form.hourlyRate === "" ? null : Number(form.hourlyRate),
         hourlyRateMax: form.hourlyRate === "" ? null : Number(form.hourlyRate),
-        teachingMode: form.teachingMode,
+        teachingMode: "Online",
         isPublished: form.isPublished,
         subjectIds: form.subjectIds,
       });
@@ -470,18 +470,16 @@ export default function TutorDesk() {
               </label>
               <label className="block">
                 <span className="text-sm font-medium text-slate-700">Hình thức dạy</span>
-                <select
-                  className={`${inputClass} mt-1`}
-                  value={form.teachingMode}
-                  onChange={(e) => setForm({ ...form, teachingMode: e.target.value })}
-                >
-                  <option value="Both">Online & Offline</option>
-                  <option value="Online">Online</option>
-                  <option value="Offline">Offline</option>
-                </select>
+                <input
+                  type="text"
+                  readOnly
+                  disabled
+                  className={`${inputClass} mt-1 bg-slate-50 text-slate-600 cursor-not-allowed`}
+                  value="Online (Cố định)"
+                />
               </label>
               <label className="block sm:col-span-2">
-                <span className="text-sm font-medium text-slate-700">Giá theo giờ (VNĐ)</span>
+                <span className="text-sm font-medium text-slate-700">Giá 1 buổi (VNĐ)</span>
                 <input
                   type="number"
                   min="0"
@@ -491,7 +489,7 @@ export default function TutorDesk() {
                   onChange={(e) => setForm({ ...form, hourlyRate: e.target.value })}
                   placeholder="Ví dụ: 150000"
                 />
-                <span className="text-xs text-slate-400 mt-1 block">Một mức giá duy nhất cho 1 giờ dạy. Học phí buổi = giá/giờ × số giờ khung.</span>
+                <span className="text-xs text-slate-400 mt-1 block">Một mức giá duy nhất cho 1 buổi dạy.</span>
               </label>
             </div>
             <div>
@@ -719,9 +717,9 @@ export default function TutorDesk() {
                 <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 mb-3">
                   <Users size={26} />
                 </span>
-                <p className="font-medium text-slate-900">Chưa có lời mời nhóm</p>
+                <p className="font-medium text-slate-900">Chưa có yêu cầu vào nhóm</p>
                 <p className="text-sm text-slate-500 mt-1">
-                  Khi học viên mời bạn làm mentor, lời mời sẽ hiện ở đây.
+                  Khi học viên gửi yêu cầu mời bạn làm mentor, yêu cầu sẽ hiện ở đây.
                 </p>
               </li>
             )}

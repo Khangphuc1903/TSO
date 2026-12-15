@@ -1,0 +1,572 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T10:24:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="tutorplatform-context" name="Context Diagram">
+    <mxGraphModel dx="1880" dy="1240" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1880" pageHeight="1240" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="system" value="TutorPlatform&lt;br&gt;System" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#ffffff;strokeColor=#111111;strokeWidth=2;fontSize=26;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="755" y="435" width="370" height="370" as="geometry" />
+        </mxCell>
+        <mxCell id="student" value="Student" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="35" y="420" width="145" height="410" as="geometry" />
+        </mxCell>
+        <mxCell id="guest" value="Guest" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="185" y="40" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="tutor" value="Tutor" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="750" y="40" width="380" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="gauth" value="Google Auth&lt;br&gt;Service" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="1440" y="48" width="215" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="admin" value="Admin" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="1700" y="420" width="145" height="410" as="geometry" />
+        </mxCell>
+        <mxCell id="gemini" value="Google Gemini&lt;br&gt;AI Service" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="1440" y="940" width="215" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="ekyc" value="VNPT eKYC&lt;br&gt;Service" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="1110" width="215" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="payos" value="PayOS Payment&lt;br&gt;Gateway" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="832" y="1110" width="216" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="cloudinary" value="Cloudinary&lt;br&gt;Storage" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="515" y="1110" width="215" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="smtp" value="Gmail SMTP&lt;br&gt;Service" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="195" y="1110" width="215" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="gmeet" value="Google Calendar&lt;br&gt;&amp;amp; Meet API" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#111111;strokeWidth=1.5;fontSize=13;fontStyle=1;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="35" y="920" width="215" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="student" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="180.0" y="460.0" as="sourcePoint" />
+            <mxPoint x="847.1" y="460.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_1_lbl" value="Credentials / Profile / Wishlist / Bank account" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="student" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="180.0" y="496.0" as="sourcePoint" />
+            <mxPoint x="802.7" y="496.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_2_lbl" value="Natural AI search / Compare tutors / Knowledge diagnosis" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="student" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="180.0" y="532.0" as="sourcePoint" />
+            <mxPoint x="777.3" y="532.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_3_lbl" value="Booking request / Absence &amp; Reschedule request" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="student" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="180.0" y="568.0" as="sourcePoint" />
+            <mxPoint x="762.5" y="568.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_4_lbl" value="Payment checkout / Booking cancel &amp; Refund request" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_4">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="student" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="180.0" y="604.0" as="sourcePoint" />
+            <mxPoint x="755.7" y="604.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_5_lbl" value="SOS rescue request / Session review / End session" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_5">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="student" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="180.0" y="640.0" as="sourcePoint" />
+            <mxPoint x="756.1" y="640.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_6_lbl" value="Study group create / Join / Feed posts / Bid vote &amp; select" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_6">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="student" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="180.0" y="676.0" as="sourcePoint" />
+            <mxPoint x="763.7" y="676.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_7_lbl" value="1-on-1 &amp; Group chat messages / Attachments / Reports" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_7">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="student">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="779.5" y="712.0" as="sourcePoint" />
+            <mxPoint x="180.0" y="712.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_8_lbl" value="AI gap diagnosis / Tutor match &amp; comparison results" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_8">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="student">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="806.4" y="748.0" as="sourcePoint" />
+            <mxPoint x="180.0" y="748.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_9_lbl" value="Booking status / Meet link / Reschedule &amp; Refund updates" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_9">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="student">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="854.4" y="784.0" as="sourcePoint" />
+            <mxPoint x="180.0" y="784.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_10_lbl" value="SOS session / Chat / Group feed / Learning reports / Notifications" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_10">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="guest" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="215.0" y="100.0" as="sourcePoint" />
+            <mxPoint x="778.0" y="530.7" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="215.0" y="395.0" />
+              <mxPoint x="778.0" y="395.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_11_lbl" value="Registration / Email verification / Login" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_11">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="guest" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="265.0" y="100.0" as="sourcePoint" />
+            <mxPoint x="798.0" y="501.4" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="265.0" y="355.0" />
+              <mxPoint x="798.0" y="355.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_12_lbl" value="Password recovery / Reset password" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_12">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_13" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="guest" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="315.0" y="100.0" as="sourcePoint" />
+            <mxPoint x="818.0" y="480.9" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="315.0" y="315.0" />
+              <mxPoint x="818.0" y="315.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_13_lbl" value="Public tutor &amp; subject search / Tutor detail" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_13">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_14" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="guest">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="838.0" y="465.7" as="sourcePoint" />
+            <mxPoint x="365.0" y="100.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="838.0" y="275.0" />
+              <mxPoint x="365.0" y="275.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_14_lbl" value="JWT auth token / Tutor catalog / Recovery response" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_14">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_15" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="tutor" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="865.0" y="100.0" as="sourcePoint" />
+            <mxPoint x="865.0" y="450.9" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_15_lbl" value="Profile / Subjects / Availability slots / Bank account" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_15">
+          <mxGeometry x="-0.68" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_16" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="tutor" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="895.0" y="100.0" as="sourcePoint" />
+            <mxPoint x="895.0" y="440.6" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_16_lbl" value="eKYC docs &amp; Face selfie / Pedagogical &amp; Subject tests" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_16">
+          <mxGeometry x="-0.5" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_17" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="tutor" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="925.0" y="100.0" as="sourcePoint" />
+            <mxPoint x="925.0" y="435.6" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_17_lbl" value="Booking confirm or reject / Reschedule &amp; Absence response" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_17">
+          <mxGeometry x="-0.32" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_18" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="tutor" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="955.0" y="100.0" as="sourcePoint" />
+            <mxPoint x="955.0" y="435.6" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_18_lbl" value="Lesson reports / SOS ready &amp; Claim / Group bids &amp; Invites" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_18">
+          <mxGeometry x="-0.14" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_19" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="tutor" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="985.0" y="100.0" as="sourcePoint" />
+            <mxPoint x="985.0" y="440.6" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_19_lbl" value="Withdrawal request / Chat &amp; Group feed posts" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_19">
+          <mxGeometry x="0.04" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_20" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="tutor">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1015.0" y="450.9" as="sourcePoint" />
+            <mxPoint x="1015.0" y="100.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_20_lbl" value="Test &amp; eKYC status / Bookings / SOS alerts / Wallet &amp; Payouts" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_20">
+          <mxGeometry x="-0.22" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_21" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="gauth">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1065.0" y="483.6" as="sourcePoint" />
+            <mxPoint x="1510.0" y="108.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1065.0" y="290.0" />
+              <mxPoint x="1510.0" y="290.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_21_lbl" value="OAuth ID token verification" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_21">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_22" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="gauth" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1585.0" y="108.0" as="sourcePoint" />
+            <mxPoint x="1090.0" y="511.7" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1585.0" y="335.0" />
+              <mxPoint x="1090.0" y="335.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_22_lbl" value="Verified Google user profile" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_22">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="admin" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1700.0" y="480.0" as="sourcePoint" />
+            <mxPoint x="1060.9" y="480.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_23_lbl" value="Identity &amp; eKYC review / User ban or unban" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_23">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_24" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="admin" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1700.0" y="520.0" as="sourcePoint" />
+            <mxPoint x="1095.6" y="520.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_24_lbl" value="Question bank CRUD / Toggle active tests" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_24">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_25" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="admin" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1700.0" y="560.0" as="sourcePoint" />
+            <mxPoint x="1115.0" y="560.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_25_lbl" value="Payouts &amp; Refunds confirmation / Upload transfer proof" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_25">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_26" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="admin" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1700.0" y="600.0" as="sourcePoint" />
+            <mxPoint x="1123.9" y="600.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_26_lbl" value="Withdrawal approval or rejection" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_26">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_27" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="admin" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1700.0" y="640.0" as="sourcePoint" />
+            <mxPoint x="1123.9" y="640.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_27_lbl" value="Report resolution / Review moderation (Delete or Restore)" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_27">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_28" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="admin" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1700.0" y="680.0" as="sourcePoint" />
+            <mxPoint x="1115.0" y="680.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_28_lbl" value="Platform settings / Cancellation &amp; Refund rules" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_28">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_29" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="admin">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1095.6" y="720.0" as="sourcePoint" />
+            <mxPoint x="1700.0" y="720.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_29_lbl" value="Pending eKYC, Payout, Withdrawal &amp; Report queues" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_29">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_30" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="admin">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1060.9" y="760.0" as="sourcePoint" />
+            <mxPoint x="1700.0" y="760.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_30_lbl" value="Platform metrics / Revenue reports / Audit logs" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_30">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_31" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="gemini">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1080.0" y="740.9" as="sourcePoint" />
+            <mxPoint x="1510.0" y="940.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1080.0" y="845.0" />
+              <mxPoint x="1510.0" y="845.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_31_lbl" value="Natural search query / Diagnosis answers / Tutor profiles" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_31">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_32" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="gemini" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1585.0" y="940.0" as="sourcePoint" />
+            <mxPoint x="1055.0" y="764.9" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1585.0" y="890.0" />
+              <mxPoint x="1055.0" y="890.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_32_lbl" value="Knowledge gap diagnosis / Natural search &amp; Compare results" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_32">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_33" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="ekyc">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1020.0" y="786.8" as="sourcePoint" />
+            <mxPoint x="1220.0" y="1110.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1020.0" y="1005.0" />
+              <mxPoint x="1220.0" y="1005.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_33_lbl" value="ID card front &amp; back / Face selfie" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_33">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_34" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="ekyc" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1295.0" y="1110.0" as="sourcePoint" />
+            <mxPoint x="995.0" y="796.6" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1295.0" y="1055.0" />
+              <mxPoint x="995.0" y="1055.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_34_lbl" value="OCR extraction / Face match score" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_34">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_35" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="payos">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="920.0" y="803.9" as="sourcePoint" />
+            <mxPoint x="920.0" y="1110.0" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_35_lbl" value="Create payment link &amp; QR intent" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_35">
+          <mxGeometry x="-0.25" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_36" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="payos" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="960.0" y="1110.0" as="sourcePoint" />
+            <mxPoint x="960.0" y="803.9" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_36_lbl" value="Payment webhook &amp; Transaction confirmation" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_36">
+          <mxGeometry x="0.25" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_37" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="cloudinary">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="885.0" y="796.6" as="sourcePoint" />
+            <mxPoint x="660.0" y="1110.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="885.0" y="1005.0" />
+              <mxPoint x="660.0" y="1005.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_37_lbl" value="Avatars / Certs / Chat media / Group files / Payout proofs" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_37">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_38" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="cloudinary" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="585.0" y="1110.0" as="sourcePoint" />
+            <mxPoint x="860.0" y="786.8" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="585.0" y="1055.0" />
+              <mxPoint x="860.0" y="1055.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_38_lbl" value="CDN media &amp; Document URLs" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_38">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_39" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="smtp">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="830.0" y="768.7" as="sourcePoint" />
+            <mxPoint x="340.0" y="1110.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="830.0" y="935.0" />
+              <mxPoint x="340.0" y="935.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_39_lbl" value="Email verification / OTP / Password reset / Lesson reminders" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_39">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_40" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="smtp" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="265.0" y="1110.0" as="sourcePoint" />
+            <mxPoint x="805.0" y="746.5" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="265.0" y="980.0" />
+              <mxPoint x="805.0" y="980.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_40_lbl" value="Email delivery status" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_40">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_41" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="system" target="gmeet">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="775.0" y="703.7" as="sourcePoint" />
+            <mxPoint x="105.0" y="920.0" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="775.0" y="840.0" />
+              <mxPoint x="105.0" y="840.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_41_lbl" value="Create booking calendar event" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_41">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_42" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#111111;strokeWidth=1.2;endArrow=classic;endFill=1;" edge="1" parent="1" source="gmeet" target="system">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="180.0" y="920.0" as="sourcePoint" />
+            <mxPoint x="790.0" y="728.3" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="180.0" y="885.0" />
+              <mxPoint x="790.0" y="885.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_42_lbl" value="Generated Google Meet link" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontFamily=Arial;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="edge_42">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

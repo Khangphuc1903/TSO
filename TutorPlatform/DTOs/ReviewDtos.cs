@@ -44,3 +44,10 @@ public class TutorReviewsDto
     public int TotalReviews { get; set; }
     public List<ReviewListItemDto> Reviews { get; set; } = new();
 }
+
+public class ReplyReviewDto
+{
+    [Required]
+    [MaxLength(1000)]
+    public string Reply { get; set; } = string.Empty;
+}

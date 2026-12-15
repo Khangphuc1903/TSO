@@ -7,6 +7,7 @@ import { avatarUrl, getUser, isLoggedIn, loginPath } from "../auth";
 import { createAppHub } from "../api/hub";
 import { getConversations, getMessages, sendMessage, sendMessageAttachment } from "../api/study";
 import { getMyStudyGroupChats } from "../api/studyGroups";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 
 export default function Messages() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -151,23 +152,19 @@ export default function Messages() {
 
   return (
     <div className="min-h-screen bg-surface">
-      <section className="relative overflow-hidden pt-8 pb-4 px-6">
-        <div
-          className="absolute inset-0 -z-10"
-          style={{
-            background: "radial-gradient(60% 50% at 50% 0%, rgba(59,91,219,0.12), transparent)",
-          }}
-        />
-        <div className="max-w-6xl mx-auto">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-700 bg-brand-50 px-3 py-1.5 rounded-full mb-3">
-            <Sparkles size={14} />
+      <section className="relative overflow-hidden pt-7 pb-10 px-6 text-white">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-75" starCount={70} shootingStars={false} />
+        <div className="relative z-10 max-w-6xl mx-auto">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-100 bg-white/10 border border-white/15 px-3 py-1 rounded-full mb-2.5">
+            <Sparkles size={13} className="text-brand-300" />
             Chat 1-1 và chat nhóm realtime
           </span>
-          <h1 className="text-2xl font-bold text-slate-900">Tin nhắn</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-white">Tin nhắn</h1>
         </div>
       </section>
 
-      <main className="max-w-6xl mx-auto px-6 pb-8">
+      <main className="relative z-10 max-w-6xl mx-auto px-6 -mt-5 pb-8">
         {!isLoggedIn() ? (
           <div className="bg-white rounded-2xl shadow-lg border border-slate-100 p-12 text-center">
             <MessageCircle className="mx-auto text-brand-600 mb-3" />

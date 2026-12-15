@@ -67,4 +67,30 @@ public class ReviewsController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Không thể gửi đánh giá hiện tại. Vui lòng thử lại sau." });
         }
     }
+
+    [Authorize(Roles = "Tutor")]
+    [HttpPost("{reviewId:int}/reply")]
+    public async Task<IActionResult> ReplyToReview(
+        int reviewId,
+        [FromBody] ReplyReviewDto dto,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdValue, out var userId))
+            {
+                return Unauthorized(new { message = "Không xác định được người dùng đăng nhập." });
+            }
+
+            var result = await _reviewService.ReplyToReviewAsync(reviewId, userId, dto?.Reply, cancellationToken);
+            return result.Success
+                ? StatusCode(result.StatusCode, result.Data)
+                : StatusCode(result.StatusCode, new { message = result.Message });
+        }
+        catch (Exception)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Không thể gửi phản hồi hiện tại. Vui lòng thử lại sau." });
+        }
+    }
 }
