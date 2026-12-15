@@ -416,6 +416,7 @@ export default function TutorProfile() {
   const [eligibleBookings, setEligibleBookings] = useState([]);
   const [replyDrafts, setReplyDrafts] = useState({});
   const [replyBusy, setReplyBusy] = useState(null);
+  const [replyErrors, setReplyErrors] = useState({});
 
   const { refreshCart } = useCart();
   const [bookingError, setBookingError] = useState("");
@@ -1393,39 +1394,48 @@ export default function TutorProfile() {
                             </p>
                           )}
                           {isOwnProfile && (
-                            <form
-                              className="mt-2 flex gap-2"
-                              onSubmit={async (e) => {
-                                e.preventDefault();
-                                const reply = (replyDrafts[item.reviewId] || "").trim();
-                                if (!reply) return;
-                                setReplyBusy(item.reviewId);
-                                try {
-                                  const data = await replyToReview(item.reviewId, reply);
-                                  setSummary(data);
-                                  setReplyDrafts((prev) => ({ ...prev, [item.reviewId]: "" }));
-                                } catch (err) {
-                                  setFormError(err.response?.data?.message || "Không gửi được phản hồi.");
-                                } finally {
-                                  setReplyBusy(null);
-                                }
-                              }}
-                            >
-                              <input
-                                className="flex-1 h-9 border rounded-lg px-2 text-sm"
-                                placeholder="Trả lời đánh giá..."
-                                value={replyDrafts[item.reviewId] || ""}
-                                onChange={(e) =>
-                                  setReplyDrafts((prev) => ({ ...prev, [item.reviewId]: e.target.value }))
-                                }
-                              />
-                              <button
-                                disabled={replyBusy === item.reviewId}
-                                className="h-9 px-3 rounded-lg bg-slate-900 text-white text-xs disabled:opacity-50"
+                            <div className="mt-2">
+                              <form
+                                className="flex gap-2"
+                                onSubmit={async (e) => {
+                                  e.preventDefault();
+                                  const reply = (replyDrafts[item.reviewId] || "").trim();
+                                  if (!reply) return;
+                                  setReplyBusy(item.reviewId);
+                                  setReplyErrors((prev) => ({ ...prev, [item.reviewId]: "" }));
+                                  try {
+                                    const data = await replyToReview(item.reviewId, reply);
+                                    setSummary(data);
+                                    setReplyDrafts((prev) => ({ ...prev, [item.reviewId]: "" }));
+                                  } catch (err) {
+                                    setReplyErrors((prev) => ({
+                                      ...prev,
+                                      [item.reviewId]: err.response?.data?.message || "Không gửi được phản hồi.",
+                                    }));
+                                  } finally {
+                                    setReplyBusy(null);
+                                  }
+                                }}
                               >
-                                Gửi
-                              </button>
-                            </form>
+                                <input
+                                  className="flex-1 h-9 border rounded-lg px-2 text-sm"
+                                  placeholder="Trả lời đánh giá..."
+                                  value={replyDrafts[item.reviewId] || ""}
+                                  onChange={(e) =>
+                                    setReplyDrafts((prev) => ({ ...prev, [item.reviewId]: e.target.value }))
+                                  }
+                                />
+                                <button
+                                  disabled={replyBusy === item.reviewId}
+                                  className="h-9 px-3 rounded-lg bg-slate-900 text-white text-xs disabled:opacity-50 cursor-pointer"
+                                >
+                                  {replyBusy === item.reviewId ? "Đang gửi..." : "Gửi"}
+                                </button>
+                              </form>
+                              {replyErrors[item.reviewId] && (
+                                <p className="text-xs text-red-600 mt-1">{replyErrors[item.reviewId]}</p>
+                              )}
+                            </div>
                           )}
                         </li>
                       ))}

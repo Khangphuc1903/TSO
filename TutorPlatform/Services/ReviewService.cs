@@ -173,6 +173,66 @@ public class ReviewService
         return (true, StatusCodes.Status201Created, "Gửi đánh giá thành công.", result.Data);
     }
 
+    public async Task<(bool Success, int StatusCode, string Message, TutorReviewsDto? Data)> ReplyToReviewAsync(
+        int reviewId,
+        int tutorUserId,
+        string? reply,
+        CancellationToken cancellationToken = default)
+    {
+        var trimmed = (reply ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return (false, StatusCodes.Status400BadRequest, "Nội dung phản hồi không được để trống.", null);
+        }
+
+        if (trimmed.Length > 1000)
+        {
+            return (false, StatusCodes.Status400BadRequest, "Phản hồi tối đa 1000 ký tự.", null);
+        }
+
+        var review = await _db.Reviews
+            .FirstOrDefaultAsync(r => r.ReviewId == reviewId && !r.IsHidden, cancellationToken);
+
+        if (review == null)
+        {
+            return (false, StatusCodes.Status404NotFound, "Không tìm thấy đánh giá.", null);
+        }
+
+        if (review.TutorId != tutorUserId)
+        {
+            return (false, StatusCodes.Status403Forbidden, "Bạn không có quyền trả lời đánh giá này.", null);
+        }
+
+        review.TutorReply = trimmed;
+        review.RepliedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var tutorName = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.UserId == tutorUserId)
+            .Select(u => u.FullName)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        try
+        {
+            await _notifications.NotifyAsync(
+                review.StudentId,
+                "ReviewReply",
+                "Gia sư đã trả lời đánh giá của bạn",
+                $"{tutorName ?? "Gia sư"}: \"{trimmed}\"",
+                "Review",
+                review.ReviewId,
+                cancellationToken);
+        }
+        catch
+        {
+            /* Lỗi gửi thông báo không làm hỏng kết quả phản hồi */
+        }
+
+        var result = await GetTutorReviewsAsync(review.TutorId, cancellationToken);
+        return (true, StatusCodes.Status200OK, "Đã gửi phản hồi.", result.Data);
+    }
+
     private async Task RefreshTutorRatingAsync(int tutorId, CancellationToken cancellationToken)
     {
         var summary = await _db.Reviews
