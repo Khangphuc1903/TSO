@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Loader2, Wallet, CreditCard } from "lucide-react";
 import { isLoggedIn, getUser } from "../auth";
 import { getMyPayments } from "../api/payment";
+import StarfieldCanvas from "../components/StarfieldCanvas";
 
 const STATUS_LABEL = {
   Pending: "Đang chờ",
@@ -34,22 +35,34 @@ export default function PaymentHistory() {
 
   return (
     <div className="min-h-screen bg-surface">
-      <main className="max-w-4xl mx-auto px-6 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-          <div className="flex items-center gap-2">
-            <Wallet size={20} className="text-brand-600" />
-            <h1 className="text-2xl font-bold text-slate-900">Lịch sử thanh toán</h1>
+      <section className="relative overflow-hidden text-white">
+        <div className="absolute inset-0 bg-hero" />
+        <StarfieldCanvas className="absolute inset-0 w-full h-full opacity-75" starCount={70} shootingStars />
+        <div className="relative z-10 max-w-4xl mx-auto px-6 py-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-100 bg-white/10 border border-white/15 px-3 py-1 rounded-full mb-3">
+                <Wallet size={13} className="text-brand-300" />
+                Giao dịch & đối soát
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-bold text-white">Lịch sử thanh toán</h1>
+              <p className="text-sm text-slate-200/85 mt-1">
+                Các khoản đã thanh toán, hoàn tiền và đang chờ qua PayOS.
+              </p>
+            </div>
+            {isTutor && (
+              <Link
+                to="/profile"
+                className="text-xs font-semibold text-white bg-white/10 hover:bg-white/20 px-3.5 py-2 rounded-xl border border-white/20 transition flex items-center gap-1.5"
+              >
+                <CreditCard size={14} /> Cài đặt tài khoản ngân hàng nhận tiền &rarr;
+              </Link>
+            )}
           </div>
-          {isTutor && (
-            <Link
-              to="/profile"
-              className="text-xs font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 px-3.5 py-1.5 rounded-xl border border-brand-200 transition flex items-center gap-1.5"
-            >
-              <CreditCard size={14} /> Cài đặt tài khoản ngân hàng nhận tiền &rarr;
-            </Link>
-          )}
         </div>
-        <p className="text-sm text-slate-500 mb-6">Các khoản đã thanh toán, hoàn tiền và đang chờ qua PayOS.</p>
+      </section>
+
+      <main className="max-w-4xl mx-auto px-6 py-8">
         {error && <div className="mb-4 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</div>}
         {loading ? (
           <p className="text-slate-500 inline-flex items-center gap-2">
