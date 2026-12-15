@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  Bell,
   GraduationCap,
   Heart,
   MessageCircle,
@@ -13,6 +12,7 @@ import {
   Siren,
   X,
 } from "lucide-react";
+import NotificationDropdown from "./NotificationDropdown";
 import {
   avatarUrl,
   getRefreshToken,
@@ -281,21 +281,10 @@ export default function Navbar() {
         <div className="flex items-center gap-2">
         {loggedIn ? (
           <div className="flex items-center gap-2">
-            <Link
-              to="/notifications"
-              aria-label="Thông báo"
-              className="relative flex h-9 w-9 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <Bell size={20} />
-              {notifUnread > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-80" />
-                  <span className="relative flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-[#0F294A]">
-                    {notifUnread > 9 ? "9+" : notifUnread}
-                  </span>
-                </span>
-              )}
-            </Link>
+            <NotificationDropdown
+              unreadCount={notifUnread}
+              onBeforeOpen={() => setMenuOpen(false)}
+            />
 
             <Link
               to="/messages"
