@@ -523,7 +523,11 @@ export default function TutorProfile() {
       return;
     }
     const hours = slotHours(selectedSlot);
-    setBookingPrice(String(Math.round(hours * rate)));
+    if (!hours) {
+      setBookingPrice("");
+      return;
+    }
+    setBookingPrice(String(Math.round(rate)));
   }, [selectedSlot, tutor]);
 
   const handleReview = async (e) => {
@@ -911,7 +915,6 @@ export default function TutorProfile() {
       let lastResMsg = "";
       try {
         for (const item of packageTargets) {
-          const slotHrs = slotHours(item.slot);
           const payload = {
             tutorId: Number(tutorId),
             slotId: item.slot.slotId,
@@ -919,7 +922,7 @@ export default function TutorProfile() {
             scheduledDate: item.scheduledDate,
             startTime: item.slot.startTime,
             endTime: item.slot.endTime,
-            price: Math.round(slotHrs * rate),
+            price: Math.round(rate),
             paymentType,
             isRecurringPackage: true,
             recurringWeekPattern: recurringPattern,
@@ -1014,7 +1017,6 @@ export default function TutorProfile() {
     try {
       let totalAmount = 0;
       for (const item of targets) {
-        const slotHrs = slotHours(item.slot);
         const payload = {
           tutorId: Number(tutorId),
           slotId: item.slot.slotId,
@@ -1022,7 +1024,7 @@ export default function TutorProfile() {
           scheduledDate: item.scheduledDate,
           startTime: item.slot.startTime,
           endTime: item.slot.endTime,
-          price: Math.round(slotHrs * rate),
+          price: Math.round(rate),
           paymentType,
           isRecurringPackage: false,
           learningType: bookingType === "GROUP" ? "Group" : "Private",
@@ -1101,10 +1103,10 @@ export default function TutorProfile() {
     ? recurringOccurrences.reduce((sum, occ) => sum + occ.hours, 0)
     : selectedSessions.reduce((sum, item) => sum + slotHours(item.slot), 0);
   const hours = selectedSlot ? slotHours(selectedSlot) : 0;
-  const sessionPrice = Math.round((isRecurringPackage ? hours : totalHours) * hourlyRate);
+  const sessionPrice = Math.round((isRecurringPackage ? (selectedSlot ? 1 : 0) : selectedSessions.length) * hourlyRate);
   const totalPackagePrice = isRecurringPackage
-    ? recurringOccurrences.reduce((sum, occ) => sum + Math.round(occ.hours * hourlyRate), 0)
-    : Math.round(totalHours * hourlyRate);
+    ? Math.round(recurringOccurrences.length * hourlyRate)
+    : Math.round(selectedSessions.length * hourlyRate);
   const priceText = formatVnd(hourlyRate);
 
   return (
@@ -1382,7 +1384,7 @@ export default function TutorProfile() {
                                   )}
                                 </span>
                                 <span className="block text-[11px] text-slate-500 mt-1">
-                                  {slotHours(slot)} giờ • {formatVnd(Math.round(slotHours(slot) * hourlyRate))}
+                                  {slotHours(slot)} giờ • {formatVnd(Math.round(hourlyRate))}/buổi
                                 </span>
                                 <span className={`inline-block mt-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full ${badgeClass}`}>
                                   {statusText}
@@ -1820,15 +1822,27 @@ export default function TutorProfile() {
                         </div>
                       )}
 
-                      <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/60 p-3 text-xs text-emerald-950 flex items-start gap-2.5">
-                        <ShieldCheck size={18} className="text-emerald-600 shrink-0 mt-0.5" />
-                        <div>
-                          <p className="font-bold text-slate-900">Tự động xác nhận ngay khi thanh toán</p>
-                          <p className="text-slate-600 mt-0.5 text-[11px] leading-relaxed">
-                            Lịch gia sư mở sẵn không cần chờ duyệt thêm — vui lòng thanh toán qua PayOS trong vòng 12 giờ sau khi đặt, nếu không lịch sẽ tự động hủy.
-                          </p>
+                      {bookingType === "PRIVATE" ? (
+                        <div className="rounded-2xl border border-amber-200/90 bg-amber-50/70 p-3 text-xs text-amber-950 flex items-start gap-2.5">
+                          <Clock size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="font-bold text-slate-900">Cần gia sư xác nhận trước khi thanh toán</p>
+                            <p className="text-slate-600 mt-0.5 text-[11px] leading-relaxed">
+                              Với hình thức <strong>Kèm 1-1</strong>, bạn chọn lịch và gửi yêu cầu trước. Sau khi gia sư xác nhận đồng ý, bạn có 12 giờ để thanh toán qua PayOS.
+                            </p>
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/60 p-3 text-xs text-emerald-950 flex items-start gap-2.5">
+                          <ShieldCheck size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="font-bold text-slate-900">Tự động xác nhận ngay khi thanh toán</p>
+                            <p className="text-slate-600 mt-0.5 text-[11px] leading-relaxed">
+                              Lịch gia sư mở sẵn không cần chờ duyệt thêm — vui lòng thanh toán qua PayOS trong vòng 12 giờ sau khi đặt, nếu không lịch sẽ tự động hủy.
+                            </p>
+                          </div>
+                        </div>
+                      )}
 
                       {presetTooClose && (
                         <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 font-medium">
@@ -1836,44 +1850,64 @@ export default function TutorProfile() {
                         </p>
                       )}
 
-                      <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-                        <button
-                          type="button"
-                          onClick={(e) => handleBook(e, true)}
-                          disabled={
-                            bookingLoading ||
-                            slots.length === 0 ||
-                            (isFixedPattern
-                              ? !selectedSlot || !scheduledDate || !recurringPatternValid || fixedPatternMissingDays.length > 0 || selectedSlotStatus?.blocked || presetTooClose
-                              : selectedSessions.length === 0 || presetTooClose)
-                          }
-                          className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
-                        >
-                          {bookingLoading ? (
-                            "Đang xử lý..."
-                          ) : (
-                            <>
-                              <Wallet size={16} />
-                              Thanh toán ngay
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => handleBook(e, false)}
-                          disabled={
-                            bookingLoading ||
-                            slots.length === 0 ||
-                            (isFixedPattern
-                              ? !selectedSlot || !scheduledDate || !recurringPatternValid || fixedPatternMissingDays.length > 0 || selectedSlotStatus?.blocked || presetTooClose
-                              : selectedSessions.length === 0 || presetTooClose)
-                          }
-                          className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
-                        >
-                          <ShoppingCart size={16} />
-                          Thêm vào giỏ
-                        </button>
-                      </div>
+                      {bookingType === "PRIVATE" ? (
+                        <div className="pt-2">
+                          <button
+                            type="button"
+                            onClick={(e) => handleBook(e, false)}
+                            disabled={
+                              bookingLoading ||
+                              slots.length === 0 ||
+                              (isFixedPattern
+                                ? !selectedSlot || !scheduledDate || !recurringPatternValid || fixedPatternMissingDays.length > 0 || selectedSlotStatus?.blocked || presetTooClose
+                                : selectedSessions.length === 0 || presetTooClose)
+                            }
+                            className="w-full bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-4 transition shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <CalendarClock size={16} />
+                            {bookingLoading ? "Đang gửi yêu cầu..." : "Gửi yêu cầu học kèm 1-1"}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                          <button
+                            type="button"
+                            onClick={(e) => handleBook(e, true)}
+                            disabled={
+                              bookingLoading ||
+                              slots.length === 0 ||
+                              (isFixedPattern
+                                ? !selectedSlot || !scheduledDate || !recurringPatternValid || fixedPatternMissingDays.length > 0 || selectedSlotStatus?.blocked || presetTooClose
+                                : selectedSessions.length === 0 || presetTooClose)
+                            }
+                            className="flex-1 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl py-3 px-3 transition shadow-sm flex items-center justify-center gap-1.5"
+                          >
+                            {bookingLoading ? (
+                              "Đang xử lý..."
+                            ) : (
+                              <>
+                                <Wallet size={16} />
+                                Thanh toán ngay
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleBook(e, false)}
+                            disabled={
+                              bookingLoading ||
+                              slots.length === 0 ||
+                              (isFixedPattern
+                                ? !selectedSlot || !scheduledDate || !recurringPatternValid || fixedPatternMissingDays.length > 0 || selectedSlotStatus?.blocked || presetTooClose
+                                : selectedSessions.length === 0 || presetTooClose)
+                            }
+                            className="flex-1 border border-brand-200 text-brand-700 bg-brand-50/60 hover:bg-brand-100 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold rounded-xl py-3 px-3 transition flex items-center justify-center gap-1.5"
+                          >
+                            <ShoppingCart size={16} />
+                            Thêm vào giỏ
+                          </button>
+                        </div>
+                      )}
                     </form>
                   )}
                 </div>
@@ -1988,12 +2022,18 @@ export default function TutorProfile() {
                 <CheckCircle2 size={36} />
               </div>
               <h3 className="text-xl font-extrabold text-slate-900 mb-1">
-                Đã thêm vào giỏ hàng!
+                {lastAddedBooking?.status === "AwaitingTutor"
+                  ? "Đã gửi yêu cầu học kèm 1-1!"
+                  : "Đã thêm vào giỏ hàng!"}
               </h3>
               <p className="text-slate-500 text-xs mb-5">
-                {lastAddedBooking?.recurringCount > 1
-                  ? `Đã đăng ký gói ${lastAddedBooking.recurringMonths || 1} tháng (${lastAddedBooking.recurringCount} buổi học lặp hàng tuần) vào danh sách chờ thanh toán.`
-                  : `Buổi học #${lastAddedBooking?.bookingId} đã được thêm vào danh sách chờ thanh toán của bạn.`}
+                {lastAddedBooking?.status === "AwaitingTutor"
+                  ? lastAddedBooking?.recurringCount > 1
+                    ? `Đã gửi yêu cầu gói ${lastAddedBooking.recurringMonths || 1} tháng (${lastAddedBooking.recurringCount} buổi). Vui lòng đợi gia sư xác nhận trước khi thanh toán.`
+                    : `Yêu cầu buổi học #${lastAddedBooking?.bookingId} đã được gửi tới gia sư. Sau khi gia sư xác nhận, bạn có 12 giờ để thanh toán.`
+                  : lastAddedBooking?.recurringCount > 1
+                    ? `Đã đăng ký gói ${lastAddedBooking.recurringMonths || 1} tháng (${lastAddedBooking.recurringCount} buổi học lặp hàng tuần) vào danh sách chờ thanh toán.`
+                    : `Buổi học #${lastAddedBooking?.bookingId} đã được thêm vào danh sách chờ thanh toán của bạn.`}
               </p>
 
               <div className="bg-slate-50 rounded-2xl p-4 text-xs text-left space-y-2 mb-6 border border-slate-100">
@@ -2027,11 +2067,22 @@ export default function TutorProfile() {
               <div className="space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => navigate("/cart")}
-                  className="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-3 px-4 rounded-xl text-sm transition shadow-sm flex items-center justify-center gap-2"
+                  onClick={() =>
+                    navigate(lastAddedBooking?.status === "AwaitingTutor" ? "/bookings" : "/cart")
+                  }
+                  className="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-3 px-4 rounded-xl text-sm transition shadow-sm flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <ShoppingCart size={16} />
-                  Vào giỏ hàng thanh toán
+                  {lastAddedBooking?.status === "AwaitingTutor" ? (
+                    <>
+                      <Calendar size={16} />
+                      Xem lịch học của tôi
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingCart size={16} />
+                      Vào giỏ hàng thanh toán
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
