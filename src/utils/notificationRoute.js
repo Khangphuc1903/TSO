@@ -25,6 +25,7 @@ export function getNotificationMeta(n) {
     };
   }
   if (
+    type === "MonthlyPaymentReminder" ||
     type === "TutorPayout" ||
     type === "RefundConfirmed" ||
     type === "SosRefundConfirmed" ||
@@ -36,7 +37,7 @@ export function getNotificationMeta(n) {
   ) {
     return {
       category: "payment",
-      label: "Thanh toán",
+      label: type === "MonthlyPaymentReminder" ? "Nhắc học phí" : "Thanh toán",
       Icon: Wallet,
       iconBg: "bg-emerald-50 text-emerald-600 ring-emerald-100",
       pill: "bg-emerald-50 text-emerald-700",
@@ -156,6 +157,9 @@ export function getNotificationTarget(n, userRole = "") {
   }
 
   // 3. Thanh toán / Hoàn tiền / Giải ngân
+  if (type === "MonthlyPaymentReminder") {
+    return "/student/dashboard";
+  }
   if (type === "BookingApprovedForPayment") {
     return isAdmin ? "/admin?tab=payouts" : (id ? `/checkout/${id}` : "/cart");
   }

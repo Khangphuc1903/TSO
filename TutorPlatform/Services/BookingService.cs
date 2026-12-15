@@ -197,13 +197,11 @@ public class BookingService
             ? (mode.Equals("Offline", StringComparison.OrdinalIgnoreCase) ? "Offline-GROUP" : "Online-GROUP")
             : (mode.Equals("Offline", StringComparison.OrdinalIgnoreCase) ? "Offline-PRIVATE" : "Online-PRIVATE");
 
-        var hours = (endTime.ToTimeSpan() - startTime.ToTimeSpan()).TotalHours;
-        if (hours <= 0) hours = 1;
         var hourlyMin = tutorProfile.HourlyRateMin ?? tutorProfile.HourlyRateMax ?? 0;
         var hourlyMax = tutorProfile.HourlyRateMax ?? tutorProfile.HourlyRateMin ?? hourlyMin;
         if (hourlyMax < hourlyMin) hourlyMax = hourlyMin;
-        var sessionMin = Math.Round((decimal)hours * hourlyMin, 0);
-        var sessionMax = Math.Round((decimal)hours * hourlyMax, 0);
+        var sessionMin = Math.Round(hourlyMin, 0);
+        var sessionMax = Math.Round(hourlyMax, 0);
         decimal price;
         if (dto.Price.HasValue)
         {
@@ -217,7 +215,10 @@ public class BookingService
             price = sessionMin;
         }
 
-        var initialStatus = isCustomRequest
+        bool isPrivateBooking = learningType.Equals("Private", StringComparison.OrdinalIgnoreCase);
+        bool needsTutorApproval = isCustomRequest || isPrivateBooking;
+
+        var initialStatus = needsTutorApproval
             ? "AwaitingTutor"
             : (price <= 0 ? "Confirmed" : "Pending");
 
@@ -517,10 +518,17 @@ public class BookingService
             }
 
             var bookings = new List<Booking>();
+            var vnNow = DateTime.UtcNow.AddHours(7);
             foreach (var date in recurringDates)
             {
                 var dateIso = date.DayOfWeek == DayOfWeek.Sunday ? (byte)7 : (byte)date.DayOfWeek;
                 var mappedSlotId = slotIdByIsoDay.TryGetValue(dateIso, out var sid) ? sid : slot.SlotId;
+                var isFutureMonth = date.Year > vnNow.Year || (date.Year == vnNow.Year && date.Month > vnNow.Month);
+                var sessionDeadline = initialStatus == "Pending"
+                    ? (isFutureMonth
+                        ? new DateTime(date.Year, date.Month, 5, 16, 59, 59, DateTimeKind.Utc)
+                        : paymentDeadline)
+                    : null;
                 var recurringBooking = new Booking
                 {
                     StudentId = studentId,
@@ -536,7 +544,7 @@ public class BookingService
                     PaymentType = "Online",
                     Status = initialStatus,
                     ConfirmedAt = initialStatus == "Confirmed" ? nowUtc : null,
-                    PaymentDeadlineAt = paymentDeadline,
+                    PaymentDeadlineAt = sessionDeadline,
                     CreatedAt = nowUtc
                 };
                 _db.Bookings.Add(recurringBooking);
@@ -558,7 +566,9 @@ public class BookingService
                 cancellationToken);
 
             return (true, StatusCodes.Status201Created,
-                $"Đăng ký gói {dto.RecurringMonths} tháng thành công — đã tạo {bookings.Count} buổi học lặp lại hàng tuần.",
+                needsTutorApproval
+                    ? $"Đã gửi yêu cầu gói {dto.RecurringMonths} tháng ({bookings.Count} buổi) — cần đợi gia sư xác nhận trước khi thanh toán."
+                    : $"Đăng ký gói {dto.RecurringMonths} tháng thành công — đã tạo {bookings.Count} buổi học lặp lại hàng tuần.",
                 new
                 {
                     bookingIds = bookings.Select(b => b.BookingId).ToArray(),
@@ -580,7 +590,8 @@ public class BookingService
                     recurringWeekPattern = normalizedPattern,
                     recurringMonths = dto.RecurringMonths,
                     totalPrice = totalPackagePrice,
-                    endDate = bookings[^1].ScheduledDate.ToString("yyyy-MM-dd")
+                    endDate = bookings[^1].ScheduledDate.ToString("yyyy-MM-dd"),
+                    needsTutorApproval
                 });
         }
 
@@ -640,6 +651,17 @@ public class BookingService
                 booking.BookingId,
                 cancellationToken);
         }
+        else if (isPrivateBooking)
+        {
+            await _notifications.NotifyAsync(
+                dto.TutorId,
+                "PrivateBookingRequest",
+                "Yêu cầu đặt lịch kèm 1-1 mới",
+                $"Học viên muốn đặt lịch kèm 1-1 vào ngày {scheduledDate:dd/MM/yyyy} ({startTime:HH\\:mm}–{endTime:HH\\:mm}). Vui lòng xác nhận hoặc từ chối.",
+                "Booking",
+                booking.BookingId,
+                cancellationToken);
+        }
         else
         {
             await _notifications.NotifyAsync(
@@ -654,8 +676,8 @@ public class BookingService
                 cancellationToken);
         }
 
-        var responseMsg = isCustomRequest
-            ? "Đã đặt lịch theo yêu cầu — cần đợi gia sư xác nhận. Sau khi gia sư đồng ý, bạn cần thanh toán trong vòng 12 giờ."
+        var responseMsg = needsTutorApproval
+            ? "Đã gửi yêu cầu đặt lịch — cần đợi gia sư xác nhận. Sau khi gia sư đồng ý, bạn cần thanh toán trong vòng 12 giờ."
             : (initialStatus == "Pending"
                 ? "Đặt lịch thành công. Vui lòng thanh toán trong vòng 12 giờ, nếu không lịch sẽ tự động hủy."
                 : "Đặt lịch thành công.");
@@ -674,7 +696,7 @@ public class BookingService
             booking.Status,
             booking.PaymentDeadlineAt,
             isCustomRequest,
-            needsTutorApproval = isCustomRequest
+            needsTutorApproval
         });
     }
 

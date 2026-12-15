@@ -320,49 +320,161 @@ export default function StudentDashboard() {
                   className="py-8"
                 />
               ) : (
-                <ul className="divide-y divide-slate-100">
-                  {stats.upcoming.slice(0, 6).map((b) => {
-                    const badge = bookingStatusBadge(b.status);
-                    return (
-                      <li key={b.bookingId} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-semibold text-slate-900">
-                              {b.subjectName || "Môn học"} · {b.tutorName || "Gia sư"}
-                            </p>
-                            <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${badge.cls}`}>
-                              {badge.label}
+                (() => {
+                  const now = new Date();
+                  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+                  const pendingBookings = stats.upcoming.filter((b) => b.status === "Pending");
+                  const nonPendingBookings = stats.upcoming.filter((b) => b.status !== "Pending");
+
+                  const monthlyGroupsMap = new Map();
+                  for (const b of pendingBookings) {
+                    const monthKey = String(b.scheduledDate || "").slice(0, 7) || currentMonthKey;
+                    const groupKey = `${monthKey}_${b.tutorId || b.tutorName}_${b.subjectName || ""}`;
+                    if (!monthlyGroupsMap.has(groupKey)) {
+                      const [y, m] = monthKey.split("-");
+                      monthlyGroupsMap.set(groupKey, {
+                        groupKey,
+                        monthKey,
+                        monthLabel: m && y ? `Tháng ${m}/${y}` : "Tháng này",
+                        isCurrentMonth: monthKey === currentMonthKey,
+                        subjectName: b.subjectName || "Môn học",
+                        tutorName: b.tutorName || "Gia sư",
+                        bookings: [],
+                        totalPrice: 0,
+                      });
+                    }
+                    const grp = monthlyGroupsMap.get(groupKey);
+                    grp.bookings.push(b);
+                    grp.totalPrice += Number(b.price || 0);
+                  }
+                  const monthlyGroups = Array.from(monthlyGroupsMap.values()).sort((a, b) =>
+                    a.monthKey.localeCompare(b.monthKey)
+                  );
+                  const currentMonthPending = pendingBookings.filter(
+                    (b) => String(b.scheduledDate || "").slice(0, 7) === currentMonthKey
+                  );
+                  const currentMonthTotal = currentMonthPending.reduce(
+                    (s, b) => s + Number(b.price || 0),
+                    0
+                  );
+                  const currentMonthIds = currentMonthPending.map((b) => b.bookingId);
+
+                  return (
+                    <div className="space-y-4">
+                      {currentMonthPending.length > 0 && (
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-start gap-3">
+                            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                              <Wallet size={18} />
                             </span>
+                            <div>
+                              <p className="text-sm font-bold text-amber-950">
+                                Nhắc thanh toán học phí đầu tháng ({`${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`})
+                              </p>
+                              <p className="text-xs text-amber-800 mt-0.5">
+                                Bạn có <strong>{currentMonthPending.length} buổi</strong> chờ thanh toán trong tháng này · Tổng{" "}
+                                <strong>{formatVnd(currentMonthTotal)}</strong>.
+                              </p>
+                            </div>
                           </div>
-                          <p className="mt-1 text-sm text-slate-500">
-                            {dateLabel(b.scheduledDate, b.startTime)}
-                            {b.endTime ? `–${b.endTime}` : ""} · {b.teachingMode}
+                          <Link
+                            to={
+                              currentMonthIds.length > 1
+                                ? `/checkout/${currentMonthIds[0]}?ids=${currentMonthIds.join(",")}`
+                                : `/checkout/${currentMonthIds[0]}`
+                            }
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2 text-xs font-bold text-white shrink-0 transition"
+                          >
+                            Thanh toán tháng {String(now.getMonth() + 1).padStart(2, "0")}/{now.getFullYear()}
+                          </Link>
+                        </div>
+                      )}
+
+                      {monthlyGroups.length > 0 && (
+                        <div className="space-y-2.5">
+                          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                            Học phí chờ thanh toán theo tháng
                           </p>
+                          <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-slate-50/40 px-4">
+                            {monthlyGroups.map((g) => {
+                              const ids = g.bookings.map((x) => x.bookingId);
+                              const checkoutTo =
+                                ids.length > 1 ? `/checkout/${ids[0]}?ids=${ids.join(",")}` : `/checkout/${ids[0]}`;
+                              return (
+                                <li
+                                  key={g.groupKey}
+                                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                >
+                                  <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="px-2.5 py-0.5 rounded-full bg-brand-900 text-white text-[11px] font-bold">
+                                        {g.monthLabel}
+                                      </span>
+                                      <p className="font-semibold text-slate-900 text-sm">
+                                        {g.subjectName} · {g.tutorName}
+                                      </p>
+                                      <span className="px-2.5 py-0.5 rounded-full border text-[11px] font-semibold bg-amber-50 text-amber-700 border-amber-200">
+                                        {g.bookings.length} buổi chờ thanh toán
+                                      </span>
+                                    </div>
+                                    <p className="mt-1 text-xs text-slate-500">
+                                      Tổng học phí {g.monthLabel.toLowerCase()}:{" "}
+                                      <strong className="text-slate-900">{formatVnd(g.totalPrice)}</strong>
+                                    </p>
+                                  </div>
+                                  <Link
+                                    to={checkoutTo}
+                                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 px-3.5 py-2 text-xs font-semibold text-white shrink-0 transition"
+                                  >
+                                    Thanh toán {g.monthLabel}
+                                  </Link>
+                                </li>
+                              );
+                            })}
+                          </ul>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {b.meetingUrl && b.status === "Confirmed" && (
-                            <a
-                              href={b.meetingUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"
-                            >
-                              <Video size={14} /> Vào Meet
-                            </a>
-                          )}
-                          {b.status === "Pending" && (
-                            <Link
-                              to={`/checkout/${b.bookingId}`}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 px-3 py-2 text-xs font-semibold text-white"
-                            >
-                              Thanh toán
-                            </Link>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                      )}
+
+                      {nonPendingBookings.length > 0 && (
+                        <ul className="divide-y divide-slate-100">
+                          {nonPendingBookings.slice(0, 6).map((b) => {
+                            const badge = bookingStatusBadge(b.status);
+                            return (
+                              <li key={b.bookingId} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="font-semibold text-slate-900">
+                                      {b.subjectName || "Môn học"} · {b.tutorName || "Gia sư"}
+                                    </p>
+                                    <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${badge.cls}`}>
+                                      {badge.label}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-sm text-slate-500">
+                                    {dateLabel(b.scheduledDate, b.startTime)}
+                                    {b.endTime ? `–${b.endTime}` : ""} · {b.teachingMode}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {b.meetingUrl && b.status === "Confirmed" && (
+                                    <a
+                                      href={b.meetingUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"
+                                    >
+                                      <Video size={14} /> Vào Meet
+                                    </a>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })()
               )}
             </section>
 
