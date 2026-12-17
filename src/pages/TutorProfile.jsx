@@ -154,6 +154,9 @@ function BookingAvailabilityCalendar({
     const map = {};
     for (const cell of cells) {
       const dateKey = cell.dateKey;
+      if (dateKey < minKey || (maxKey && dateKey > maxKey)) {
+        continue;
+      }
       const isoDay = cell.date.getDay() === 0 ? 7 : cell.date.getDay();
       const dayItems = [];
 
@@ -215,6 +218,19 @@ function BookingAvailabilityCalendar({
     return map;
   }, [cells, slots, busySlots, minKey, maxKey, bookingType]);
 
+  const canPrevWeek = useMemo(() => {
+    const prevEnd = new Date(weekStart);
+    prevEnd.setDate(prevEnd.getDate() - 1);
+    return formatDateKey(prevEnd) >= minKey;
+  }, [weekStart, minKey]);
+
+  const canNextWeek = useMemo(() => {
+    if (!maxKey) return true;
+    const nextStart = new Date(weekStart);
+    nextStart.setDate(nextStart.getDate() + 7);
+    return formatDateKey(nextStart) <= maxKey;
+  }, [weekStart, maxKey]);
+
   const changeWeek = (delta) => {
     setWeekStart((current) => {
       const next = new Date(current);
@@ -231,13 +247,25 @@ function BookingAvailabilityCalendar({
   return (
     <div className="rounded-xl border border-slate-200 overflow-hidden">
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 bg-slate-50/70">
-        <button type="button" onClick={() => changeWeek(-1)} className="p-1.5 rounded-lg hover:bg-white text-slate-600" aria-label="Tuần trước">
+        <button
+          type="button"
+          onClick={() => changeWeek(-1)}
+          disabled={!canPrevWeek}
+          className="p-1.5 rounded-lg hover:bg-white text-slate-600 disabled:opacity-35 disabled:cursor-not-allowed"
+          aria-label="Tuần trước"
+        >
           <ChevronLeft size={17} />
         </button>
         <span className="text-xs sm:text-sm font-bold text-slate-800">
           {cells[0]?.date.toLocaleDateString("vi-VN")} - {cells[6]?.date.toLocaleDateString("vi-VN")}
         </span>
-        <button type="button" onClick={() => changeWeek(1)} className="p-1.5 rounded-lg hover:bg-white text-slate-600" aria-label="Tuần sau">
+        <button
+          type="button"
+          onClick={() => changeWeek(1)}
+          disabled={!canNextWeek}
+          className="p-1.5 rounded-lg hover:bg-white text-slate-600 disabled:opacity-35 disabled:cursor-not-allowed"
+          aria-label="Tuần sau"
+        >
           <ChevronRight size={17} />
         </button>
       </div>
@@ -257,7 +285,9 @@ function BookingAvailabilityCalendar({
               className={`min-h-[120px] border-r border-b border-slate-100 p-1.5 flex flex-col gap-1.5 transition ${
                 isToday ? "ring-1 ring-inset ring-brand-300" : ""
               } ${
-                isSelected
+                !inRange
+                  ? "bg-slate-100/60 opacity-45"
+                  : isSelected
                   ? "bg-brand-50/70 ring-2 ring-inset ring-brand-500"
                   : hasPickedSession
                     ? "bg-brand-50/40"
@@ -1254,6 +1284,13 @@ export default function TutorProfile() {
                       <BookingAvailabilityCalendar
                         slots={slots}
                         busySlots={tutor?.busySlots || []}
+                        rangeStart={formatDateKey(new Date())}
+                        rangeEnd={(() => {
+                          const end = new Date();
+                          end.setMonth(end.getMonth() + 1);
+                          end.setDate(end.getDate() - 1);
+                          return formatDateKey(end);
+                        })()}
                         selectedDate={scheduledDate}
                         selectedSessionKeys={selectedSessions.map((s) => s.key)}
                         onSelectDate={(dateKey) => {

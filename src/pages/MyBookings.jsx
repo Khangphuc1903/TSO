@@ -105,6 +105,10 @@ export default function MyBookings() {
   const [scheduleChangeBusy, setScheduleChangeBusy] = useState(false);
   const [scheduleAction, setScheduleAction] = useState(null);
   const [scheduleActionBusy, setScheduleActionBusy] = useState(false);
+  const [absenceBooking, setAbsenceBooking] = useState(null);
+  const [absenceReason, setAbsenceReason] = useState("");
+  const [absenceError, setAbsenceError] = useState("");
+  const [absenceBusy, setAbsenceBusy] = useState(false);
   // Confirm modal từ chối ca dạy (thay thế window.confirm trong popup)
   const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
   const [rejectBookingId, setRejectBookingId] = useState(null);
@@ -260,6 +264,35 @@ export default function MyBookings() {
       setScheduleChangeError(err.response?.data?.message || "Không gửi được yêu cầu đổi lịch.");
     } finally {
       setScheduleChangeBusy(false);
+    }
+  };
+
+  const openAbsenceModal = (booking) => {
+    setAbsenceBooking(booking);
+    setAbsenceReason("");
+    setAbsenceError("");
+  };
+
+  const submitAbsenceRequest = async (e) => {
+    e.preventDefault();
+    if (!absenceBooking || absenceBusy) return;
+    const trimmed = absenceReason.trim();
+    if (!trimmed) {
+      setAbsenceError("Vui lòng nhập lý do xin nghỉ.");
+      return;
+    }
+    setAbsenceBusy(true);
+    setAbsenceError("");
+    try {
+      const res = await requestBookingAbsence(absenceBooking.bookingId, { reason: trimmed });
+      setInfo(res.message);
+      setAbsenceBooking(null);
+      setAbsenceReason("");
+      await load();
+    } catch (err) {
+      setAbsenceError(err.response?.data?.message || "Không gửi được yêu cầu xin nghỉ.");
+    } finally {
+      setAbsenceBusy(false);
     }
   };
 
@@ -548,7 +581,7 @@ export default function MyBookings() {
             >
               Hủy yêu cầu nghỉ
             </button>
-          ) : (
+          ) : Number(b.tutorId) !== Number(user?.userId) ? (
             <>
               <button
                 type="button"
@@ -581,22 +614,19 @@ export default function MyBookings() {
                 Từ chối nghỉ
               </button>
             </>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-200 px-2.5 py-1 text-[11px] font-semibold text-violet-700">
+              Học viên đã gửi yêu cầu nghỉ
+            </span>
           )
         )}
 
         {!b.absenceRequestStatus && b.scheduleChangeStatus !== "Pending" && b.status !== "Completed" && b.status !== "Cancelled" && b.status !== "Rejected" && b.status !== "Excused" && (
           <button
             type="button"
-            onClick={async () => {
-              const reason = window.prompt("Nhập lý do xin nghỉ:");
-              if (!reason?.trim()) return;
-              try {
-                const res = await requestBookingAbsence(b.bookingId, { reason: reason.trim() });
-                setInfo(res.message);
-                await load();
-              } catch (err) {
-                setError(err.response?.data?.message || "Không gửi được yêu cầu xin nghỉ.");
-              }
+            onClick={() => {
+              openAbsenceModal(b);
+              if (closePopupOnAct) setPopupOpen(false);
             }}
             className={`inline-flex items-center justify-center px-3.5 rounded-xl border border-violet-200 text-violet-700 hover:bg-violet-50 text-xs font-semibold transition-colors ${fullWidth ? "w-full h-10" : "h-9"}`}
           >
@@ -1351,12 +1381,11 @@ export default function MyBookings() {
                 </Field>
               </div>
               <p className="text-xs text-slate-500">Thời lượng buổi học phải giữ nguyên so với lịch hiện tại.</p>
-              <Field label="Lý do đổi lịch" hint="Không bắt buộc · Tối đa 300 ký tự">
+              <Field label="Lý do đổi lịch" hint="Không bắt buộc">
                 {({ id }) => (
                   <textarea
                     id={id}
                     rows={3}
-                    maxLength={300}
                     value={scheduleChangeForm.reason}
                     onChange={(e) => setScheduleChangeForm((current) => ({ ...current, reason: e.target.value }))}
                     className="input resize-y"
@@ -1422,6 +1451,110 @@ export default function MyBookings() {
           onConfirm={handleScheduleAction}
           confirmVariant={scheduleAction?.type === "accept" ? "default" : "destructive"}
         />
+
+        <Modal
+          open={Boolean(absenceBooking)}
+          onClose={() => {
+            if (!absenceBusy) setAbsenceBooking(null);
+          }}
+          title="Gửi yêu cầu xin nghỉ"
+          description="Yêu cầu xin nghỉ sẽ được gửi đến bên còn lại để xem xét và xác nhận."
+        >
+          {absenceBooking && (
+            <form id="absence-request-form" className="space-y-4" onSubmit={submitAbsenceRequest}>
+              <div className="rounded-xl border border-violet-100 bg-violet-50/50 p-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-violet-600">
+                  Thông tin buổi học
+                </p>
+                <p className="mt-1 text-sm font-bold text-slate-900">
+                  {formatScheduleDate(absenceBooking.scheduledDate)} · {absenceBooking.startTime}–{absenceBooking.endTime}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  {absenceBooking.subjectName} · {isTutor ? absenceBooking.studentName : absenceBooking.tutorName}
+                </p>
+              </div>
+
+              <div>
+                <p className="mb-2 text-xs font-semibold text-slate-600">Chọn nhanh lý do phổ biến</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Bận việc gia đình đột xuất",
+                    "Vấn đề sức khỏe / bị ốm",
+                    "Trùng lịch thi / lịch học ở trường",
+                    "Có công việc cá nhân quan trọng",
+                  ].map((preset) => {
+                    const active = absenceReason.trim() === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setAbsenceReason(preset);
+                          setAbsenceError("");
+                        }}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                          active
+                            ? "border-violet-600 bg-violet-600 text-white"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-violet-300 hover:bg-violet-50/60 hover:text-violet-700"
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <Field
+                label="Lý do xin nghỉ"
+                required
+                hint={`${absenceReason.length}/300 ký tự`}
+              >
+                {({ id }) => (
+                  <textarea
+                    id={id}
+                    rows={4}
+                    maxLength={300}
+                    value={absenceReason}
+                    onChange={(e) => {
+                      setAbsenceReason(e.target.value);
+                      if (absenceError) setAbsenceError("");
+                    }}
+                    className="input resize-y"
+                    placeholder="Nhập rõ lý do bạn không thể tham gia buổi học này..."
+                    required
+                  />
+                )}
+              </Field>
+
+              {absenceError && (
+                <p role="alert" className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600">
+                  {absenceError}
+                </p>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setAbsenceBooking(null)}
+                  disabled={absenceBusy}
+                  className="h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  form="absence-request-form"
+                  disabled={absenceBusy}
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+                >
+                  {absenceBusy && <Spinner size="sm" />}
+                  Gửi yêu cầu xin nghỉ
+                </button>
+              </div>
+            </form>
+          )}
+        </Modal>
       </>
     )}
       </main>

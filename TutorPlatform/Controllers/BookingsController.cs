@@ -89,7 +89,7 @@ public class BookingsController : ControllerBase
             : StatusCode(result.StatusCode, new { message = result.Message });
     }
 
-    [Authorize(Roles = "Student,Parent,Tutor")]
+    [Authorize(Roles = "Student,Parent")]
     [HttpPost("{id:int}/absence/{requestId:int}/approve")]
     public async Task<IActionResult> ApproveAbsence(int id, int requestId, CancellationToken cancellationToken)
     {
@@ -102,7 +102,7 @@ public class BookingsController : ControllerBase
             : StatusCode(result.StatusCode, new { message = result.Message });
     }
 
-    [Authorize(Roles = "Student,Parent,Tutor")]
+    [Authorize(Roles = "Student,Parent")]
     [HttpPost("{id:int}/absence/{requestId:int}/reject")]
     public async Task<IActionResult> RejectAbsence(int id, int requestId, CancellationToken cancellationToken)
     {

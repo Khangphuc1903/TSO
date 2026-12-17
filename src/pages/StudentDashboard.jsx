@@ -438,9 +438,23 @@ export default function StudentDashboard() {
                       {nonPendingBookings.length > 0 && (
                         <ul className="divide-y divide-slate-100">
                           {nonPendingBookings.slice(0, 6).map((b) => {
-                            const badge = bookingStatusBadge(b.status);
+                            const isAbsence =
+                              b.absenceRequestStatus === "Pending" ||
+                              b.absenceRequestStatus === "Approved" ||
+                              b.status === "Excused";
+                            const badge = isAbsence
+                              ? {
+                                  label: b.status === "Excused" || b.absenceRequestStatus === "Approved" ? "Đã nghỉ" : "Đã xin nghỉ",
+                                  cls: "bg-slate-100 text-slate-600 border-slate-200",
+                                }
+                              : bookingStatusBadge(b.status);
                             return (
-                              <li key={b.bookingId} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <li
+                                key={b.bookingId}
+                                className={`py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-opacity ${
+                                  isAbsence ? "opacity-55 saturate-50" : ""
+                                }`}
+                              >
                                 <div>
                                   <div className="flex flex-wrap items-center gap-2">
                                     <p className="font-semibold text-slate-900">

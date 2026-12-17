@@ -203,7 +203,6 @@ public partial class TutorPlatformDbContext : DbContext
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("(getdate())")
                 .HasColumnType("datetime");
-            entity.Property(e => e.Reason).HasMaxLength(300);
             entity.Property(e => e.ReviewedAt).HasColumnType("datetime");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)

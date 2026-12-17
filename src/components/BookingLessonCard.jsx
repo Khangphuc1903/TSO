@@ -85,6 +85,11 @@ export default function BookingLessonCard({
     }
   }
 
+  const isAbsence =
+    booking.absenceRequestStatus === "Pending" ||
+    booking.absenceRequestStatus === "Approved" ||
+    booking.status === "Excused";
+
   const paid = booking.paymentStatus === "Success";
   const unpaid = (booking.paymentStatus === "Unpaid" || booking.paymentStatus === "Pending") &&
     booking.status !== "Cancelled" &&
@@ -92,8 +97,14 @@ export default function BookingLessonCard({
   const refunded = booking.paymentStatus === "Refunded" || booking.paymentStatus === "PartiallyRefunded";
 
   return (
-    <article className="relative bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-lg hover:border-brand-200/80 transition-all overflow-hidden">
-      <div className={`absolute inset-y-0 left-0 w-1.5 ${status.bar}`} />
+    <article
+      className={`relative rounded-2xl border shadow-xs transition-all overflow-hidden ${
+        isAbsence
+          ? "bg-slate-50/70 border-slate-200/70 opacity-60 saturate-50 hover:opacity-85"
+          : "bg-white border-slate-200/80 hover:shadow-lg hover:border-brand-200/80"
+      }`}
+    >
+      <div className={`absolute inset-y-0 left-0 w-1.5 ${isAbsence ? "bg-slate-300" : status.bar}`} />
       <div className="p-5 pl-6">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div className="min-w-0">

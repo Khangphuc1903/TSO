@@ -472,23 +472,40 @@ export default function TutorDashboard() {
                 />
               ) : (
                 <ul className="mt-4 divide-y divide-slate-100">
-                  {upcoming.slice(0, 6).map((booking) => (
-                    <li key={booking.bookingId} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <p className="font-semibold text-slate-900">
-                          {booking.subjectName || "Môn học chưa cập nhật"}
-                          <span className="font-normal text-slate-500"> · {booking.studentName || "Học viên"}</span>
-                        </p>
-                        <p className="mt-1 text-sm text-slate-500">
-                          {dateLabel(booking.scheduledDate, booking.startTime)}
-                          {booking.endTime ? `–${booking.endTime}` : ""}
-                        </p>
-                      </div>
-                      <span className="w-fit rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-                        {bookingStatus(booking.status)}
-                      </span>
-                    </li>
-                  ))}
+                  {upcoming.slice(0, 6).map((booking) => {
+                    const isAbsence =
+                      booking.absenceRequestStatus === "Pending" ||
+                      booking.absenceRequestStatus === "Approved" ||
+                      booking.status === "Excused";
+                    return (
+                      <li
+                        key={booking.bookingId}
+                        className={`flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between transition-opacity ${
+                          isAbsence ? "opacity-55 saturate-50" : ""
+                        }`}
+                      >
+                        <div>
+                          <p className={`font-semibold ${isAbsence ? "text-slate-500 line-through" : "text-slate-900"}`}>
+                            {booking.subjectName || "Môn học chưa cập nhật"}
+                            <span className="font-normal text-slate-500"> · {booking.studentName || "Học viên"}</span>
+                          </p>
+                          <p className="mt-1 text-sm text-slate-500">
+                            {dateLabel(booking.scheduledDate, booking.startTime)}
+                            {booking.endTime ? `–${booking.endTime}` : ""}
+                          </p>
+                        </div>
+                        <span
+                          className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${
+                            isAbsence
+                              ? "bg-slate-100 text-slate-600"
+                              : "bg-brand-50 text-brand-700"
+                          }`}
+                        >
+                          {isAbsence ? "Học viên xin nghỉ" : bookingStatus(booking.status)}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </section>

@@ -24,6 +24,12 @@ const WEEKDAYS = [
   { v: 7, label: "Chủ nhật", short: "CN" },
 ];
 
+const DAY_PRESETS = [
+  { id: "246", label: "Thứ 2 - 4 - 6", days: [1, 3, 5] },
+  { id: "357", label: "Thứ 3 - 5 - 7", days: [2, 4, 6] },
+  { id: "7cn", label: "Thứ 7 - CN", days: [6, 7] },
+];
+
 function calculateDuration(start, end) {
   if (!start || !end) return "";
   const [sH, sM] = start.split(":").map(Number);
@@ -50,6 +56,7 @@ export default function WeeklyScheduleManager({
   const [modalMode, setModalMode] = useState("add"); // "add" | "edit"
   const [formState, setFormState] = useState({
     dayOfWeek: 1,
+    selectedDays: [1],
     startTime: "18:00",
     endTime: "20:00",
   });
@@ -105,12 +112,14 @@ export default function WeeklyScheduleManager({
     return { totalSlots, activeDays };
   }, [slotsByDay]);
 
-  // Mở modal thêm ca cho một thứ cụ thể
+  // Mở modal thêm ca cho một hoặc nhiều thứ
   const handleOpenAdd = (dayOfWeek = 1) => {
+    const initialDay = Number(dayOfWeek) || 1;
     setModalMode("add");
     setEditingSlot({});
     setFormState({
-      dayOfWeek: Number(dayOfWeek),
+      dayOfWeek: initialDay,
+      selectedDays: [initialDay],
       startTime: "18:00",
       endTime: "20:00",
     });
@@ -119,17 +128,36 @@ export default function WeeklyScheduleManager({
 
   // Mở modal chỉnh sửa ca đã có
   const handleOpenEdit = (slot) => {
+    const resolvedDay = slot.resolvedDayOfWeek || slot.dayOfWeek || 1;
     setModalMode("edit");
     setEditingSlot(slot);
     setFormState({
-      dayOfWeek: slot.resolvedDayOfWeek || slot.dayOfWeek || 1,
+      dayOfWeek: resolvedDay,
+      selectedDays: [resolvedDay],
       startTime: slot.startTime || "18:00",
       endTime: slot.endTime || "20:00",
     });
     setModalError("");
   };
 
-  // Lưu ca dạy (Thêm mới hoặc Cập nhật)
+  const toggleSelectedDay = (dayVal) => {
+    setFormState((prev) => {
+      const exists = prev.selectedDays.includes(dayVal);
+      const next = exists
+        ? prev.selectedDays.filter((d) => d !== dayVal)
+        : [...prev.selectedDays, dayVal].sort((a, b) => a - b);
+      return { ...prev, selectedDays: next };
+    });
+  };
+
+  const applyDayPreset = (days) => {
+    setFormState((prev) => ({
+      ...prev,
+      selectedDays: [...days].sort((a, b) => a - b),
+    }));
+  };
+
+  // Lưu ca dạy (Thêm mới cho 1 hoặc nhiều thứ, hoặc Cập nhật 1 ca)
   const handleSubmit = async (e) => {
     e.preventDefault();
     setModalError("");
@@ -143,9 +171,65 @@ export default function WeeklyScheduleManager({
       return;
     }
 
+    if (modalMode === "add") {
+      const targetDays = [...(formState.selectedDays || [])].sort((a, b) => a - b);
+      if (targetDays.length === 0) {
+        setModalError("Vui lòng chọn ít nhất một thứ trong tuần.");
+        return;
+      }
+
+      const conflictingDays = targetDays.filter((d) => {
+        const dayList = slotsByDay[d] || [];
+        return dayList.some(
+          (s) => (s.startTime || "") < formState.endTime && (s.endTime || "") > formState.startTime
+        );
+      });
+      if (conflictingDays.length > 0) {
+        const labels = conflictingDays
+          .map((d) => WEEKDAYS.find((w) => w.v === d)?.label || `Thứ ${d}`)
+          .join(", ");
+        setModalError(`Khung giờ này bị trùng hoặc chồng chéo với ca dạy đã có vào: ${labels}.`);
+        return;
+      }
+
+      setIsSubmitting(true);
+      let createdCount = 0;
+      try {
+        for (const dow of targetDays) {
+          await createTutorSlot({
+            isRecurring: true,
+            dayOfWeek: Number(dow),
+            specificDate: null,
+            startTime: formState.startTime,
+            endTime: formState.endTime,
+          });
+          createdCount++;
+        }
+        const dayLabels = targetDays
+          .map((d) => WEEKDAYS.find((w) => w.v === d)?.label || `Thứ ${d}`)
+          .join(", ");
+        setToastMessage(
+          targetDays.length === 1
+            ? `Đã thêm ca dạy mới cho ${dayLabels}!`
+            : `Đã thêm ca dạy mới cho ${targetDays.length} ngày (${dayLabels})!`
+        );
+        setEditingSlot(null);
+        await onChanged();
+        setTimeout(() => setToastMessage(""), 4000);
+      } catch (err) {
+        if (createdCount > 0) {
+          await onChanged();
+        }
+        setModalError(err.response?.data?.message || "Lỗi khi lưu khung giờ.");
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     const dayList = slotsByDay[Number(formState.dayOfWeek)] || [];
     const overlapsExisting = dayList.some((s) => {
-      if (modalMode === "edit" && s.slotId === editingSlot?.slotId) return false;
+      if (s.slotId === editingSlot?.slotId) return false;
       return (s.startTime || "") < formState.endTime && (s.endTime || "") > formState.startTime;
     });
     if (overlapsExisting) {
@@ -155,25 +239,14 @@ export default function WeeklyScheduleManager({
 
     setIsSubmitting(true);
     try {
-      if (modalMode === "add") {
-        await createTutorSlot({
-          isRecurring: true,
-          dayOfWeek: Number(formState.dayOfWeek),
-          specificDate: null,
-          startTime: formState.startTime,
-          endTime: formState.endTime,
-        });
-        setToastMessage(`Đã thêm ca dạy mới cho ${WEEKDAYS.find((w) => w.v === Number(formState.dayOfWeek))?.label}!`);
-      } else {
-        await updateTutorSlot(editingSlot.slotId, {
-          isRecurring: true,
-          dayOfWeek: Number(formState.dayOfWeek),
-          specificDate: null,
-          startTime: formState.startTime,
-          endTime: formState.endTime,
-        });
-        setToastMessage("Đã cập nhật khung giờ dạy thành công!");
-      }
+      await updateTutorSlot(editingSlot.slotId, {
+        isRecurring: true,
+        dayOfWeek: Number(formState.dayOfWeek),
+        specificDate: null,
+        startTime: formState.startTime,
+        endTime: formState.endTime,
+      });
+      setToastMessage("Đã cập nhật khung giờ dạy thành công!");
       setEditingSlot(null);
       await onChanged();
       setTimeout(() => setToastMessage(""), 4000);
@@ -398,7 +471,7 @@ export default function WeeklyScheduleManager({
             </h3>
             <p className="text-xs text-slate-500 mt-1">
               {modalMode === "add"
-                ? "Chọn Thứ và đặt khoảng thời gian từ mấy giờ đến mấy giờ."
+                ? "Chọn một hoặc nhiều Thứ (ví dụ 2-4-6, 3-5-7, 7-CN) và đặt khung giờ dạy."
                 : "Cập nhật lại Thứ hoặc khung thời gian cho ca học này."}
             </p>
 
@@ -411,24 +484,84 @@ export default function WeeklyScheduleManager({
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
               {/* Chọn thứ trong tuần */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Thứ trong tuần
-                </label>
-                <select
-                  value={formState.dayOfWeek}
-                  onChange={(e) =>
-                    setFormState({ ...formState, dayOfWeek: Number(e.target.value) })
-                  }
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm font-semibold text-slate-800 bg-white focus:outline-hidden focus:ring-2 focus:ring-brand-500"
-                >
-                  {WEEKDAYS.map((w) => (
-                    <option key={w.v} value={w.v}>
-                      {w.label} hàng tuần
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {modalMode === "add" ? (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Thứ trong tuần (có thể chọn nhiều ngày)
+                    </label>
+                    <span className="text-[11px] font-semibold text-brand-600">
+                      {formState.selectedDays.length > 0
+                        ? `Đã chọn ${formState.selectedDays.length} ngày`
+                        : "Chưa chọn ngày"}
+                    </span>
+                  </div>
+
+                  {/* Chọn nhanh nhóm ngày */}
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {DAY_PRESETS.map((preset) => {
+                      const isActive =
+                        formState.selectedDays.length === preset.days.length &&
+                        preset.days.every((d) => formState.selectedDays.includes(d));
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyDayPreset(preset.days)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                            isActive
+                              ? "bg-brand-600 text-white border-brand-600 shadow-xs"
+                              : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-brand-50 hover:text-brand-700 hover:border-brand-200"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Chọn từng thứ */}
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {WEEKDAYS.map((w) => {
+                      const selected = formState.selectedDays.includes(w.v);
+                      return (
+                        <button
+                          key={w.v}
+                          type="button"
+                          onClick={() => toggleSelectedDay(w.v)}
+                          title={w.label}
+                          className={`h-9 rounded-xl text-xs font-bold border transition-all ${
+                            selected
+                              ? "bg-brand-600 text-white border-brand-600 shadow-xs"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-brand-300 hover:text-brand-700"
+                          }`}
+                        >
+                          {w.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Thứ trong tuần
+                  </label>
+                  <select
+                    value={formState.dayOfWeek}
+                    onChange={(e) =>
+                      setFormState({ ...formState, dayOfWeek: Number(e.target.value) })
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm font-semibold text-slate-800 bg-white focus:outline-hidden focus:ring-2 focus:ring-brand-500"
+                  >
+                    {WEEKDAYS.map((w) => (
+                      <option key={w.v} value={w.v}>
+                        {w.label} hàng tuần
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Chọn giờ bắt đầu và giờ kết thúc */}
               <div className="grid grid-cols-2 gap-3">
