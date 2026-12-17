@@ -26,7 +26,7 @@ import { fileHref } from "../utils/format";
 import { useCart } from "../context/CartContext";
 import { getInboxBadges, getMyProfile } from "../api/study";
 import { getOpenSosRequests } from "../api/sos";
-import { createAppHub } from "../api/hub";
+import { createAppHub, startHubWithRetry } from "../api/hub";
 import { invalidateTutorGate, loadTutorGate } from "../tutorGate";
 import { useToast } from "./ui/ToastContext";
 
@@ -180,10 +180,18 @@ export default function Navbar() {
       loadBadges();
       window.dispatchEvent(new Event("inbox-updated"));
     });
-    hub.start().catch(() => {});
+    const stopRetry = startHubWithRetry(
+      hub,
+      () => cancelled,
+      () => {
+        loadBadges();
+        window.dispatchEvent(new Event("inbox-updated"));
+      }
+    );
 
     return () => {
       cancelled = true;
+      stopRetry();
       window.removeEventListener("inbox-updated", onInbox);
       clearInterval(timer);
       hub.off("ReceiveNotification", onNotification);
