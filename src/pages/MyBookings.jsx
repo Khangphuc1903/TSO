@@ -30,6 +30,7 @@ import { getUser, isLoggedIn } from "../auth";
 import {
   completeBooking,
   confirmBooking,
+  confirmBookingsBatch,
   getMyBookings,
   getTutorWorkspace,
   openConversation,
@@ -91,9 +92,23 @@ export default function MyBookings() {
   const [filter, setFilter] = useState("all");
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+
+  useEffect(() => {
+    if (!error) return undefined;
+    const t = setTimeout(() => setError(""), 5000);
+    return () => clearTimeout(t);
+  }, [error]);
+
+  useEffect(() => {
+    if (!info) return undefined;
+    const t = setTimeout(() => setInfo(""), 5000);
+    return () => clearTimeout(t);
+  }, [info]);
   const [cancelBookingId, setCancelBookingId] = useState(null);
   const [cancelMonthGroup, setCancelMonthGroup] = useState(null);
   const [cancellingMonth, setCancellingMonth] = useState(false);
+  const [inlineBusyId, setInlineBusyId] = useState(null);
+  const [approvingBatchKey, setApprovingBatchKey] = useState("");
   const [loading, setLoading] = useState(true);
   // Popup chi tiết ca dạy / buổi học
   const [popupBooking, setPopupBooking] = useState(null);
@@ -221,6 +236,48 @@ export default function MyBookings() {
     () => items.filter((b) => b.status === "Pending" && Number(b.price || 0) > 0),
     [items]
   );
+
+  const allTutorAwaiting = useMemo(
+    () => (isTutor ? items.filter((b) => b.status === "AwaitingTutor") : []),
+    [items, isTutor]
+  );
+
+  const tutorAwaitingGroups = useMemo(() => {
+    if (!isTutor || allTutorAwaiting.length === 0) return [];
+    const byStudent = new Map();
+    for (const b of allTutorAwaiting) {
+      const sid = b.studentId ?? b.studentName ?? "s";
+      if (!byStudent.has(sid)) byStudent.set(sid, []);
+      byStudent.get(sid).push(b);
+    }
+    const groups = [];
+    for (const [sid, list] of byStudent.entries()) {
+      const cycles = groupBookingsByBillingCycle(list);
+      for (const c of cycles) {
+        groups.push({
+          ...c,
+          key: `${sid}_${c.ym}`,
+          studentName: list[0]?.studentName || "Học viên",
+        });
+      }
+    }
+    return groups.sort((a, b) => String(a.cycleStart).localeCompare(String(b.cycleStart)));
+  }, [isTutor, allTutorAwaiting]);
+
+  const handleConfirmBatch = async (key, bookingIds) => {
+    if (!bookingIds?.length || approvingBatchKey) return;
+    setApprovingBatchKey(key);
+    setError("");
+    try {
+      const res = await confirmBookingsBatch(bookingIds);
+      setInfo(res.message || `Đã duyệt ${res.confirmedCount || bookingIds.length} buổi học.`);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || "Không thể duyệt hàng loạt các buổi học.");
+    } finally {
+      setApprovingBatchKey("");
+    }
+  };
 
   const goCheckoutList = (list) => {
     if (!list || list.length === 0) return;
@@ -527,7 +584,10 @@ export default function MyBookings() {
           <>
             <button
               type="button"
+              disabled={inlineBusyId === b.bookingId}
               onClick={async () => {
+                if (inlineBusyId === b.bookingId) return;
+                setInlineBusyId(b.bookingId);
                 try {
                   const res = await confirmBooking(b.bookingId);
                   setInfo(res.message);
@@ -535,12 +595,14 @@ export default function MyBookings() {
                   if (closePopupOnAct) setPopupOpen(false);
                 } catch (err) {
                   setError(err.response?.data?.message || "Lỗi khi xác nhận buổi học.");
+                } finally {
+                  setInlineBusyId(null);
                 }
               }}
-              className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-55 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
             >
               <CheckCircle2 size={14} />
-              Xác nhận ca dạy
+              {inlineBusyId === b.bookingId ? "Đang xác nhận..." : "Xác nhận ca dạy"}
             </button>
             <button
               type="button"
@@ -576,14 +638,15 @@ export default function MyBookings() {
         {canComplete && (
           <button
             type="button"
-            disabled={beforeScheduledDate}
+            disabled={beforeScheduledDate || inlineBusyId === b.bookingId}
             title={
               beforeScheduledDate
                 ? `Chưa đến ngày dạy (${b.scheduledDate}), gia sư chưa thể xác nhận hoàn thành`
                 : ""
             }
             onClick={async () => {
-              if (beforeScheduledDate) return;
+              if (beforeScheduledDate || inlineBusyId === b.bookingId) return;
+              setInlineBusyId(b.bookingId);
               try {
                 const res = await completeBooking(b.bookingId);
                 setInfo(res.message);
@@ -591,6 +654,8 @@ export default function MyBookings() {
                 if (closePopupOnAct) setPopupOpen(false);
               } catch (err) {
                 setError(err.response?.data?.message || "Không xác nhận hoàn thành được.");
+              } finally {
+                setInlineBusyId(null);
               }
             }}
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
@@ -598,6 +663,8 @@ export default function MyBookings() {
             <CheckCircle2 size={14} />
             {beforeScheduledDate
               ? "Chưa đến ngày dạy"
+              : inlineBusyId === b.bookingId
+              ? "Đang xác nhận..."
               : teaching
               ? "Xác nhận đã dạy xong"
               : "Xác nhận đã học xong"}
@@ -614,18 +681,23 @@ export default function MyBookings() {
           Number(b.absenceRequesterId) === Number(user?.userId) ? (
             <button
               type="button"
+              disabled={inlineBusyId === b.bookingId}
               onClick={async () => {
+                if (inlineBusyId === b.bookingId) return;
+                setInlineBusyId(b.bookingId);
                 try {
                   const res = await cancelBookingAbsence(b.bookingId, b.absenceRequestId);
                   setInfo(res.message);
                   await load();
                 } catch (err) {
                   setError(err.response?.data?.message || "Không hủy được yêu cầu xin nghỉ.");
+                } finally {
+                  setInlineBusyId(null);
                 }
               }}
-              className={`inline-flex items-center justify-center px-3.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold transition-colors ${fullWidth ? "w-full h-10" : "h-9"}`}
+              className={`inline-flex items-center justify-center px-3.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold transition-colors ${fullWidth ? "w-full h-10" : "h-9"}`}
             >
-              Hủy yêu cầu nghỉ
+              {inlineBusyId === b.bookingId ? "Đang hủy..." : "Hủy yêu cầu nghỉ"}
             </button>
           ) : Number(b.tutorId) !== Number(user?.userId) ? (
             <>
@@ -842,6 +914,50 @@ export default function MyBookings() {
           />
         )}
 
+        {/* Duyệt nhanh yêu cầu Kèm 1-1 theo tháng / gói (dành cho Gia sư) */}
+        {isTutor && tutorAwaitingGroups.length > 0 && (
+          <div className="bg-white rounded-2xl shadow-sm border border-amber-200/90 p-4 mb-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Duyệt yêu cầu Kèm 1-1 theo tháng / gói</h2>
+                <p className="text-xs text-slate-500">
+                  Có {allTutorAwaiting.length} buổi học viên đặt theo yêu cầu đang chờ bạn xác nhận. Bạn có thể duyệt nhanh cả tháng hoặc duyệt tất cả.
+                </p>
+              </div>
+              {allTutorAwaiting.length > 1 && (
+                <button
+                  type="button"
+                  disabled={Boolean(approvingBatchKey)}
+                  onClick={() => handleConfirmBatch("ALL", allTutorAwaiting.map((b) => b.bookingId))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-55 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  <CheckCircle2 size={14} />
+                  {approvingBatchKey === "ALL" ? "Đang duyệt..." : `Duyệt tất cả (${allTutorAwaiting.length} buổi)`}
+                </button>
+              )}
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {tutorAwaitingGroups.map((g) => (
+                <div key={g.key} className="rounded-xl border border-amber-100 bg-amber-50/40 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900 truncate">{g.studentName}</span>
+                    <span className="text-[11px] font-semibold text-amber-700 shrink-0">{g.items.length} buổi</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">{g.label}</p>
+                  <button
+                    type="button"
+                    disabled={Boolean(approvingBatchKey)}
+                    onClick={() => handleConfirmBatch(g.key, g.items.map((b) => b.bookingId))}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-55 text-white text-[11px] font-bold transition cursor-pointer"
+                  >
+                    {approvingBatchKey === g.key ? "Đang duyệt..." : `Duyệt cả tháng (${g.items.length} buổi)`}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Quản lý học phí & hủy theo tháng */}
         {!isTutor && monthGroups.length > 0 && (
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 mb-5 space-y-3">
@@ -956,13 +1072,19 @@ export default function MyBookings() {
         </div>
 
         {error && (
-          <div className="mb-4 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
-            {error}
+          <div className="mb-4 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError("")} className="text-red-400 hover:text-red-600 shrink-0" aria-label="Đóng thông báo">
+              <X size={15} />
+            </button>
           </div>
         )}
         {info && (
-          <div className="mb-4 text-sm text-verified-600 bg-verified-50 border border-emerald-100 rounded-lg px-3 py-2">
-            {info}
+          <div className="mb-4 text-sm text-verified-600 bg-verified-50 border border-emerald-100 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <span>{info}</span>
+            <button type="button" onClick={() => setInfo("")} className="text-emerald-500 hover:text-emerald-700 shrink-0" aria-label="Đóng thông báo">
+              <X size={15} />
+            </button>
           </div>
         )}
 

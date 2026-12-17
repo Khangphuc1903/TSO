@@ -1260,6 +1260,32 @@ public class BookingService
         }
     }
 
+    public async Task<(bool Success, int StatusCode, string Message, int ConfirmedCount)> ConfirmBatchAsync(
+        int tutorId,
+        IReadOnlyList<int> bookingIds,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctIds = bookingIds?.Where(id => id > 0).Distinct().ToList() ?? new List<int>();
+        if (distinctIds.Count == 0)
+            return (false, StatusCodes.Status400BadRequest, "Không có buổi học nào để duyệt.", 0);
+
+        int confirmed = 0;
+        string? lastError = null;
+        foreach (var id in distinctIds)
+        {
+            var res = await ConfirmAsync(tutorId, id, cancellationToken);
+            if (res.Success)
+                confirmed++;
+            else
+                lastError = res.Message;
+        }
+
+        if (confirmed == 0)
+            return (false, StatusCodes.Status400BadRequest, lastError ?? "Không thể duyệt các buổi học đã chọn.", 0);
+
+        return (true, StatusCodes.Status200OK, $"Đã duyệt {confirmed} buổi học 1-1.", confirmed);
+    }
+
     public async Task<(bool Success, int StatusCode, string Message)> ConfirmAsync(int tutorId, int bookingId, CancellationToken cancellationToken)
     {
         var booking = await _db.Bookings

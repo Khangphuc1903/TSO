@@ -69,6 +69,11 @@ export async function confirmBooking(id) {
   return res.data;
 }
 
+export async function confirmBookingsBatch(bookingIds) {
+  const res = await axiosClient.post("/bookings/confirm-batch", { bookingIds });
+  return res.data;
+}
+
 export async function rejectBooking(id) {
   const res = await axiosClient.post(`/bookings/${id}/reject`);
   return res.data;
