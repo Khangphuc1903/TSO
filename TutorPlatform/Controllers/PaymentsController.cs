@@ -78,6 +78,18 @@ public class PaymentsController : ControllerBase
             : StatusCode(result.StatusCode, new { message = result.Message });
     }
 
+    [Authorize(Roles = "Student,Parent,Tutor")]
+    [HttpPost("bookings/cancel-month")]
+    public async Task<IActionResult> CancelMonthBookings([FromBody] CancelMonthBookingsRequest request, CancellationToken ct)
+    {
+        var userIdVal = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdVal, out var userId))
+            return Unauthorized();
+
+        var result = await _paymentService.CancelMonthBookingsAsync(userId, request?.BookingIds ?? new List<int>(), request?.Reason, ct);
+        return StatusCode(result.StatusCode, new { message = result.Message, cancelledCount = result.CancelledCount });
+    }
+
     [AllowAnonymous]
     [ApiExplorerSettings(IgnoreApi = true)]
     [HttpPost("payos-webhook")]
@@ -176,4 +188,10 @@ public class PaymentsController : ControllerBase
 public class ConfirmWebhookRequest
 {
     public string WebhookUrl { get; set; } = string.Empty;
+}
+
+public class CancelMonthBookingsRequest
+{
+    public List<int> BookingIds { get; set; } = new();
+    public string? Reason { get; set; }
 }

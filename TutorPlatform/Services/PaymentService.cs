@@ -654,6 +654,33 @@ public class PaymentService
         };
     }
 
+    public async Task<(bool Success, int StatusCode, string Message, int CancelledCount)> CancelMonthBookingsAsync(
+        int userId,
+        IReadOnlyList<int> bookingIds,
+        string? reason,
+        CancellationToken ct = default)
+    {
+        var distinctIds = bookingIds?.Where(id => id > 0).Distinct().ToList() ?? new List<int>();
+        if (distinctIds.Count == 0)
+            return (false, StatusCodes.Status400BadRequest, "Không có buổi học nào trong tháng để hủy.", 0);
+
+        int cancelled = 0;
+        string? lastError = null;
+        foreach (var id in distinctIds)
+        {
+            var res = await CancelAndRefundBookingAsync(id, userId, reason, ct);
+            if (res.Success)
+                cancelled++;
+            else
+                lastError = res.Message;
+        }
+
+        if (cancelled == 0)
+            return (false, StatusCodes.Status400BadRequest, lastError ?? "Không thể hủy các buổi học trong tháng này.", 0);
+
+        return (true, StatusCodes.Status200OK, $"Đã hủy cả tháng ({cancelled} buổi học).", cancelled);
+    }
+
     public async Task<(bool Success, int StatusCode, string Message)> CancelAndRefundBookingAsync(
         int bookingId,
         int userId,

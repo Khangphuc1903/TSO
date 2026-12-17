@@ -64,48 +64,78 @@ public class LessonReminderService : BackgroundService
         CancellationToken cancellationToken)
     {
         var vnNow = DateTime.UtcNow.AddHours(7);
-        // Chỉ gửi nhắc thanh toán học phí vào đầu tháng (từ mùng 1 đến mùng 5)
-        if (vnNow.Day > 5) return;
+        var vnToday = DateOnly.FromDateTime(vnNow);
 
-        var monthStart = new DateOnly(vnNow.Year, vnNow.Month, 1);
-        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
-        var monthKeyId = vnNow.Year * 100 + vnNow.Month;
-
-        var pendingByStudent = await db.Bookings
+        // Nhắc theo chu kỳ 1 tháng tính từ ngày học sinh bắt đầu học (không cố định mùng 1-5)
+        var pendingBookings = await db.Bookings
             .AsNoTracking()
             .Where(b =>
                 b.Status == "Pending" &&
                 b.Price > 0 &&
-                b.ScheduledDate >= monthStart &&
-                b.ScheduledDate <= monthEnd)
-            .GroupBy(b => b.StudentId)
-            .Select(g => new
+                b.ScheduledDate >= vnToday)
+            .OrderBy(b => b.ScheduledDate)
+            .Select(b => new
             {
-                StudentId = g.Key,
-                Count = g.Count(),
-                Total = g.Sum(x => x.Price)
+                b.BookingId,
+                b.StudentId,
+                b.TutorId,
+                b.SubjectId,
+                b.ScheduledDate,
+                b.Price
             })
             .ToListAsync(cancellationToken);
 
-        foreach (var item in pendingByStudent)
+        foreach (var group in pendingBookings.GroupBy(b => new { b.StudentId, b.TutorId, b.SubjectId }))
         {
+            var firstPending = group.First();
+            var cycleStart = firstPending.ScheduledDate;
+            var cycleEnd = cycleStart.AddMonths(1);
+
+            // Kiểm tra xem học viên đã hoàn thành hết các buổi trước chu kỳ này chưa, hoặc đã cận ngày bắt đầu chu kỳ (trước <= 3 ngày)
+            var hasUnfinishedBefore = await db.Bookings.AnyAsync(b =>
+                b.StudentId == group.Key.StudentId &&
+                b.TutorId == group.Key.TutorId &&
+                b.SubjectId == group.Key.SubjectId &&
+                b.ScheduledDate < cycleStart &&
+                (b.Status == "Pending" || b.Status == "AwaitingTutor" || b.Status == "Confirmed"), cancellationToken);
+
+            var hasCompletedBefore = await db.Bookings.AnyAsync(b =>
+                b.StudentId == group.Key.StudentId &&
+                b.TutorId == group.Key.TutorId &&
+                b.SubjectId == group.Key.SubjectId &&
+                b.ScheduledDate < cycleStart &&
+                b.Status == "Completed", cancellationToken);
+
+            var isDueSoon = vnToday >= cycleStart.AddDays(-3) && vnToday <= cycleStart;
+            var finishedPreviousMonth = hasCompletedBefore && !hasUnfinishedBefore;
+
+            if (!isDueSoon && !finishedPreviousMonth)
+                continue;
+
+            var cycleBookings = group.Where(b => b.ScheduledDate < cycleEnd).ToList();
+            var cycleTotal = cycleBookings.Sum(b => b.Price);
+            var cycleEntityId = firstPending.BookingId;
+
             var alreadySent = await db.Notifications.AnyAsync(n =>
-                n.UserId == item.StudentId &&
+                n.UserId == group.Key.StudentId &&
                 n.Type == "MonthlyPaymentReminder" &&
                 n.RelatedEntityType == "MonthlyBilling" &&
-                n.RelatedEntityId == monthKeyId, cancellationToken);
-
+                n.RelatedEntityId == cycleEntityId, cancellationToken);
             if (alreadySent) continue;
 
-            var title = $"Nhắc thanh toán học phí tháng {vnNow.Month:00}/{vnNow.Year}";
-            var body = $"Đầu tháng {vnNow.Month:00}/{vnNow.Year}: bạn có {item.Count} buổi học chờ thanh toán (tổng {item.Total:N0} ₫). Vui lòng thanh toán theo tháng để giữ lịch học.";
+            var endDisplay = cycleEnd.AddDays(-1);
+            var title = $"Nhắc nộp học phí chu kỳ {cycleStart:dd/MM} – {endDisplay:dd/MM/yyyy}";
+            var body = finishedPreviousMonth
+                ? $"Bạn đã học xong chu kỳ tháng trước! Chu kỳ tiếp theo ({cycleStart:dd/MM} – {endDisplay:dd/MM/yyyy}) có {cycleBookings.Count} buổi chờ thanh toán ({cycleTotal:N0} ₫). Bạn có thể nộp 1 tháng tiếp theo hoặc nộp hết gói."
+                : $"Sắp đến kỳ học mới ({cycleStart:dd/MM} – {endDisplay:dd/MM/yyyy}): bạn có {cycleBookings.Count} buổi chờ thanh toán ({cycleTotal:N0} ₫). Bạn có thể nộp 1 tháng tiếp theo hoặc nộp hết gói.";
+
             await notifications.NotifyAsync(
-                item.StudentId,
+                group.Key.StudentId,
                 "MonthlyPaymentReminder",
                 title,
                 body,
                 "MonthlyBilling",
-                monthKeyId,
+                cycleEntityId,
                 cancellationToken);
         }
     }

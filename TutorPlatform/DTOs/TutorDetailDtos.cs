@@ -93,6 +93,7 @@ public class CreateBookingDto
     public bool IsRecurringPackage { get; set; }
     public string? RecurringWeekPattern { get; set; }
     public int RecurringMonths { get; set; } = 1;
+    public string? RecurringPaymentPlan { get; set; }
     public DateOnly? RecurringEndDate { get; set; }
     public string? LearningType { get; set; }
 }

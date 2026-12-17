@@ -316,7 +316,24 @@ public class BookingService
                         }
                     }
 
-                    var studentConflict = await _db.Bookings.AnyAsync(b =>
+                    if (isCustomRequest)
+                {
+                    var reqDay = (byte)date.DayOfWeek;
+                    var overlapsTutorSlot = await _db.AvailabilitySlots
+                        .AsNoTracking()
+                        .AnyAsync(s =>
+                            s.TutorId == dto.TutorId &&
+                            s.StartTime < endTime &&
+                            s.EndTime > startTime &&
+                            ((s.IsRecurring && s.DayOfWeek == reqDay) ||
+                             (!s.IsRecurring && s.SpecificDate == date)),
+                            cancellationToken);
+                    if (overlapsTutorSlot)
+                        return (false, StatusCodes.Status409Conflict,
+                            $"Ca học ngày {date:dd/MM/yyyy} trùng với lịch dạy đã mở của gia sư. Vui lòng chọn ca rảnh khác.", null);
+                }
+
+                var studentConflict = await _db.Bookings.AnyAsync(b =>
                         b.StudentId == studentId &&
                         b.ScheduledDate == date &&
                         b.Status != "Cancelled" &&
@@ -392,12 +409,12 @@ public class BookingService
 
             if (dto.RecurringMonths < 1 || dto.RecurringMonths > 12)
                 return (false, StatusCodes.Status400BadRequest, "Thời hạn gói học phải từ 1 đến 12 tháng.", null);
-            if (!slot!.DayOfWeek.HasValue)
+            if (!isCustomRequest && !slot!.DayOfWeek.HasValue)
                 return (false, StatusCodes.Status400BadRequest, "Gói học định kỳ yêu cầu khung giờ lặp lại theo thứ.", null);
 
-            var selectedIsoDay = slot.DayOfWeek == 0
-                ? (byte)7
-                : slot.DayOfWeek.Value;
+            var selectedIsoDay = isCustomRequest
+                ? (scheduledDate.DayOfWeek == DayOfWeek.Sunday ? (byte)7 : (byte)scheduledDate.DayOfWeek)
+                : (slot!.DayOfWeek == 0 ? (byte)7 : slot.DayOfWeek!.Value);
 
             var rawPattern = (dto.RecurringWeekPattern ?? "weekly").Trim();
             var patternDays = new HashSet<byte>();
@@ -449,26 +466,29 @@ public class BookingService
             if (!patternDays.Contains(selectedIsoDay))
                 return (false, StatusCodes.Status400BadRequest, "Khung giờ đã chọn không thuộc lịch lặp lại đã chọn.", null);
 
-            var tutorRecurringSlots = await _db.AvailabilitySlots
-                .AsNoTracking()
-                .Where(s => s.TutorId == dto.TutorId && s.IsRecurring && s.StartTime == startTime && s.EndTime == endTime)
-                .ToListAsync(cancellationToken);
-
             var slotIdByIsoDay = new Dictionary<byte, int>();
-            foreach (var rs in tutorRecurringSlots)
+            if (!isCustomRequest)
             {
-                if (!rs.DayOfWeek.HasValue) continue;
-                var iso = rs.DayOfWeek.Value == 0 ? (byte)7 : rs.DayOfWeek.Value;
-                slotIdByIsoDay.TryAdd(iso, rs.SlotId);
-            }
-            slotIdByIsoDay.TryAdd(selectedIsoDay, slot.SlotId);
+                var tutorRecurringSlots = await _db.AvailabilitySlots
+                    .AsNoTracking()
+                    .Where(s => s.TutorId == dto.TutorId && s.IsRecurring && s.StartTime == startTime && s.EndTime == endTime)
+                    .ToListAsync(cancellationToken);
 
-            foreach (var reqDay in patternDays)
-            {
-                if (!slotIdByIsoDay.ContainsKey(reqDay))
+                foreach (var rs in tutorRecurringSlots)
                 {
-                    return (false, StatusCodes.Status400BadRequest,
-                        $"Gia sư chưa mở lịch lặp lại cùng khung giờ {startTime:HH\\:mm}–{endTime:HH\\:mm} cho đủ các thứ đã chọn.", null);
+                    if (!rs.DayOfWeek.HasValue) continue;
+                    var iso = rs.DayOfWeek.Value == 0 ? (byte)7 : rs.DayOfWeek.Value;
+                    slotIdByIsoDay.TryAdd(iso, rs.SlotId);
+                }
+                slotIdByIsoDay.TryAdd(selectedIsoDay, slot!.SlotId);
+
+                foreach (var reqDay in patternDays)
+                {
+                    if (!slotIdByIsoDay.ContainsKey(reqDay))
+                    {
+                        return (false, StatusCodes.Status400BadRequest,
+                            $"Gia sư chưa mở lịch lặp lại cùng khung giờ {startTime:HH\\:mm}–{endTime:HH\\:mm} cho đủ các thứ đã chọn.", null);
+                    }
                 }
             }
 
@@ -521,6 +541,23 @@ public class BookingService
                         return (false, StatusCodes.Status409Conflict, $"Bạn đã đăng ký buổi ngày {date:dd/MM/yyyy}.", null);
                 }
 
+                if (isCustomRequest)
+                {
+                    var reqDay = (byte)date.DayOfWeek;
+                    var overlapsTutorSlot = await _db.AvailabilitySlots
+                        .AsNoTracking()
+                        .AnyAsync(s =>
+                            s.TutorId == dto.TutorId &&
+                            s.StartTime < endTime &&
+                            s.EndTime > startTime &&
+                            ((s.IsRecurring && s.DayOfWeek == reqDay) ||
+                             (!s.IsRecurring && s.SpecificDate == date)),
+                            cancellationToken);
+                    if (overlapsTutorSlot)
+                        return (false, StatusCodes.Status409Conflict,
+                            $"Ca học ngày {date:dd/MM/yyyy} trùng với lịch dạy đã mở của gia sư. Vui lòng chọn ca rảnh khác.", null);
+                }
+
                 var studentConflict = await _db.Bookings.AnyAsync(b =>
                     b.StudentId == studentId &&
                     b.ScheduledDate == date &&
@@ -535,15 +572,26 @@ public class BookingService
 
             var bookings = new List<Booking>();
             var vnNow = DateTime.UtcNow.AddHours(7);
+            var cycleAnchorDate = recurringDates[0];
             foreach (var date in recurringDates)
             {
                 var dateIso = date.DayOfWeek == DayOfWeek.Sunday ? (byte)7 : (byte)date.DayOfWeek;
-                var mappedSlotId = slotIdByIsoDay.TryGetValue(dateIso, out var sid) ? sid : slot.SlotId;
-                var isFutureMonth = date.Year > vnNow.Year || (date.Year == vnNow.Year && date.Month > vnNow.Month);
+                int? mappedSlotId = isCustomRequest
+                    ? null
+                    : (slotIdByIsoDay.TryGetValue(dateIso, out var sid) ? sid : slot!.SlotId);
+
+                // Tính chu kỳ 1 tháng theo đúng ngày bắt đầu học của học sinh (ví dụ 25/12 -> 24/01 là tháng 1)
+                int cycleIndex = 0;
+                while (date >= cycleAnchorDate.AddMonths(cycleIndex + 1))
+                    cycleIndex++;
+
+                var cycleStartDate = cycleAnchorDate.AddMonths(cycleIndex);
+                var cycleDeadlineUtc = DateTime.SpecifyKind(
+                    cycleStartDate.ToDateTime(new TimeOnly(23, 59, 59)).AddHours(-7),
+                    DateTimeKind.Utc);
+
                 var sessionDeadline = initialStatus == "Pending"
-                    ? (isFutureMonth
-                        ? new DateTime(date.Year, date.Month, 5, 16, 59, 59, DateTimeKind.Utc)
-                        : paymentDeadline)
+                    ? (cycleIndex > 0 ? cycleDeadlineUtc : paymentDeadline)
                     : null;
                 var recurringBooking = new Booking
                 {
@@ -571,6 +619,21 @@ public class BookingService
             await recurringTx.CommitAsync(cancellationToken);
 
             var first = bookings[0];
+            var firstMonthEndDate = first.ScheduledDate.AddMonths(1);
+            var firstMonthBookingIds = bookings
+                .Where(b => b.ScheduledDate < firstMonthEndDate)
+                .Select(b => b.BookingId)
+                .ToArray();
+            var remainingBookingIds = bookings
+                .Where(b => b.ScheduledDate >= firstMonthEndDate)
+                .Select(b => b.BookingId)
+                .ToArray();
+            var paymentPlan = string.Equals(dto.RecurringPaymentPlan, "FirstMonth", StringComparison.OrdinalIgnoreCase) && dto.RecurringMonths > 1
+                ? "FirstMonth"
+                : "FullPackage";
+            var firstMonthPrice = bookings
+                .Where(b => b.ScheduledDate < firstMonthEndDate)
+                .Sum(b => b.Price);
             var totalPackagePrice = bookings.Sum(b => b.Price);
             await _notifications.NotifyAsync(
                 dto.TutorId,
@@ -588,6 +651,10 @@ public class BookingService
                 new
                 {
                     bookingIds = bookings.Select(b => b.BookingId).ToArray(),
+                    firstMonthBookingIds,
+                    remainingBookingIds,
+                    paymentPlan,
+                    firstMonthPrice,
                     booking = new
                     {
                         first.BookingId,
@@ -1121,6 +1188,7 @@ public class BookingService
                     b.Status != "Excused" &&
                     b.StartTime < request.NewEndTime &&
                     b.EndTime > request.NewStartTime, cancellationToken);
+
                 var studentConflict = await _db.Bookings.AnyAsync(b =>
                     b.BookingId != bookingId &&
                     b.StudentId == booking.StudentId &&
