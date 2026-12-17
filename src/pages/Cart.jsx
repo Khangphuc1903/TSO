@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -16,6 +16,8 @@ import {
 import { useCart } from "../context/CartContext";
 import { avatarUrl } from "../auth";
 import ConfirmModal from "../components/ui/ConfirmModal";
+import { cancelMonthBookings } from "../api/payment";
+import { groupBookingsByBillingCycle } from "../utils/billingCycle";
 
 export default function Cart() {
   const navigate = useNavigate();
@@ -31,10 +33,12 @@ export default function Cart() {
   } = useCart();
 
   const [deletingId, setDeletingId] = useState(null);
+  const [cancellingMonth, setCancellingMonth] = useState("");
   const [removeError, setRemoveError] = useState("");
   // Confirm modal state (thay thế window.confirm)
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmBookingId, setConfirmBookingId] = useState(null);
+  const [confirmMonthGroup, setConfirmMonthGroup] = useState(null);
 
   useEffect(() => {
     refreshCart();
@@ -45,15 +49,50 @@ export default function Cart() {
   const subtotal = selectedItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
   const total = subtotal;
 
+  const monthGroups = useMemo(() => groupBookingsByBillingCycle(cartItems), [cartItems]);
+
+  const goCheckoutItems = (items) => {
+    if (!items || items.length === 0) return;
+    if (items.length === 1) {
+      navigate(`/checkout/${items[0].bookingId}`);
+      return;
+    }
+    const ids = items.map((i) => i.bookingId).join(",");
+    navigate(`/checkout/${items[0].bookingId}?ids=${ids}`);
+  };
+
+  const handleCancelMonth = (group) => {
+    setConfirmBookingId(null);
+    setConfirmMonthGroup(group);
+    setConfirmOpen(true);
+  };
+
   const handleRemoveItem = (bookingId) => {
+    setConfirmMonthGroup(null);
     setConfirmBookingId(bookingId);
     setConfirmOpen(true);
   };
 
   const handleConfirmRemoveItem = async () => {
     setConfirmOpen(false);
-    setDeletingId(confirmBookingId);
     setRemoveError("");
+    if (confirmMonthGroup) {
+      setCancellingMonth(confirmMonthGroup.ym);
+      try {
+        await cancelMonthBookings(
+          confirmMonthGroup.items.map((i) => i.bookingId),
+          `Học viên hủy lịch ${confirmMonthGroup.label}`
+        );
+        await refreshCart();
+      } catch (err) {
+        setRemoveError(err.response?.data?.message || "Không thể hủy lịch theo tháng.");
+      } finally {
+        setCancellingMonth("");
+        setConfirmMonthGroup(null);
+      }
+      return;
+    }
+    setDeletingId(confirmBookingId);
     const result = await removeItem(confirmBookingId);
     if (!result.success) setRemoveError(result.message);
     setDeletingId(null);
@@ -144,7 +183,7 @@ export default function Cart() {
             {/* CỘT DANH SÁCH MỤC GIỎ HÀNG (7 CỘT) */}
             <div className="lg:col-span-7 space-y-4">
               {/* Toolbar chọn tất cả */}
-              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center justify-between">
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-3">
                 <label className="flex items-center gap-3 cursor-pointer text-sm font-medium text-slate-700 select-none">
                   <input
                     type="checkbox"
@@ -157,14 +196,60 @@ export default function Cart() {
                     Chọn tất cả có thể thanh toán ({payableItems.length}/{cartItems.length} buổi học)
                   </span>
                 </label>
-                <span className="text-xs text-slate-400">
-                  Đã chọn: <strong className="text-slate-700">{selectedItems.length}</strong>
-                </span>
+                <div className="flex items-center gap-2">
+                  {monthGroups.length > 1 && payableItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => goCheckoutItems(payableItems)}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white transition"
+                    >
+                      Nộp hết ({payableItems.length} buổi)
+                    </button>
+                  )}
+                  <span className="text-xs text-slate-400">
+                    Đã chọn: <strong className="text-slate-700">{selectedItems.length}</strong>
+                  </span>
+                </div>
               </div>
 
-              {/* Danh sách các card buổi học */}
-              <div className="space-y-3.5">
-                {cartItems.map((item) => {
+              {/* Danh sách nhóm theo tháng */}
+              <div className="space-y-5">
+                {monthGroups.map((group) => (
+                  <div key={group.ym} className="space-y-3">
+                    <div className="bg-slate-100/90 border border-slate-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          {group.label} · {group.items.length} buổi
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Tổng tháng: <strong className="text-slate-800">{group.total.toLocaleString("vi-VN")} ₫</strong>
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {group.payable.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => goCheckoutItems(group.payable)}
+                            className="inline-flex items-center gap-1 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition"
+                          >
+                            Thanh toán {group.label} ({group.payable.length} buổi)
+                            <ArrowRight size={13} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={cancellingMonth === group.ym}
+                          onClick={() => handleCancelMonth(group)}
+                          className="inline-flex items-center gap-1 border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold px-3 py-1.5 rounded-lg transition disabled:opacity-50"
+                        >
+                          <Trash2 size={13} />
+                          {cancellingMonth === group.ym ? "Đang hủy..." : `Hủy cả ${group.label.toLowerCase()}`}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3.5">
+                      {group.items.map((item) => {
                   const isWaitingTutor = item.status === "AwaitingTutor";
                   const isSelected = !isWaitingTutor && selectedIds.includes(item.bookingId);
                   const isDeleting = deletingId === item.bookingId;
@@ -301,6 +386,9 @@ export default function Cart() {
                     </article>
                   );
                 })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -364,14 +452,21 @@ export default function Cart() {
             </div>
           </div>
         )}
-        {/* Confirm modal xóa khỏi giỏ hàng */}
+        {/* Confirm modal xóa khỏi giỏ hàng / hủy theo tháng */}
         <ConfirmModal
           isOpen={confirmOpen}
-          onClose={() => setConfirmOpen(false)}
-          title="Xác nhận xóa khỏi giỏ hàng"
-          message="Bạn có chắc chắn muốn bỏ buổi học này khỏi danh sách?"
-          confirmLabel="Xóa"
-          cancelLabel="Hủy"
+          onClose={() => {
+            setConfirmOpen(false);
+            setConfirmMonthGroup(null);
+          }}
+          title={confirmMonthGroup ? `Xác nhận hủy cả ${confirmMonthGroup.label}` : "Xác nhận xóa khỏi giỏ hàng"}
+          message={
+            confirmMonthGroup
+              ? `Bạn có chắc chắn muốn hủy toàn bộ ${confirmMonthGroup.items.length} buổi học trong ${confirmMonthGroup.label}?`
+              : "Bạn có chắc chắn muốn bỏ buổi học này khỏi danh sách?"
+          }
+          confirmLabel={confirmMonthGroup ? "Hủy cả tháng" : "Xóa"}
+          cancelLabel="Quay lại"
           onConfirm={handleConfirmRemoveItem}
           confirmVariant="destructive"
         />

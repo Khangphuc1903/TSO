@@ -667,6 +667,7 @@ export default function TutorProfile() {
   const [sessionsPerWeek, setSessionsPerWeek] = useState(0); // 0 = tùy chọn, 1..7 buổi/tuần
   const [recurringPattern, setRecurringPattern] = useState("single"); // "single" | "weekly" | "246" | "357" | "67"
   const [recurringMonths, setRecurringMonths] = useState(1);
+  const [recurringPaymentPlan, setRecurringPaymentPlan] = useState("FullPackage"); // "FullPackage" | "FirstMonth"
   const [addedToCartModal, setAddedToCartModal] = useState(false);
   const [lastAddedBooking, setLastAddedBooking] = useState(null);
   const [paymentType, setPaymentType] = useState("Online");
@@ -910,7 +911,7 @@ export default function TutorProfile() {
     if (recurringPattern === "weekly") {
       const occs = [];
       for (const item of selectedSessions) {
-        if (!item.slot?.isRecurring) continue;
+        if (!item.slot?.isRecurring && !item.slot?.isCustom) continue;
         const start = new Date(`${item.scheduledDate}T12:00:00`);
         if (Number.isNaN(start.getTime())) continue;
         const end = new Date(start);
@@ -994,7 +995,7 @@ export default function TutorProfile() {
     }
 
     if (!effectiveDate) return;
-    if (isRecurringPackage && !slot.isRecurring) {
+    if (isRecurringPackage && !slot.isRecurring && !slot.isCustom) {
       setBookingError("Khung giờ ngày lẻ chỉ đặt theo từng buổi, không áp dụng cho gói định kỳ. Hãy chọn khung giờ lặp hàng tuần hoặc đổi sang 'Chọn từng buổi'.");
       return;
     }
@@ -1128,7 +1129,7 @@ export default function TutorProfile() {
         return;
       }
       for (const item of packageTargets) {
-        if (!item.slot?.isRecurring) {
+        if (!item.slot?.isRecurring && !item.slot?.isCustom) {
           setBookingError("Gói học định kỳ yêu cầu khung giờ lặp lại theo thứ.");
           return;
         }
@@ -1141,6 +1142,7 @@ export default function TutorProfile() {
 
       setBookingLoading(true);
       const allBookingIds = [];
+      const firstMonthBookingIds = [];
       let firstBookingObj = null;
       let totalRecurringCount = 0;
       let totalPackageAmount = 0;
@@ -1160,6 +1162,7 @@ export default function TutorProfile() {
             isRecurringPackage: true,
             recurringWeekPattern: recurringPattern,
             recurringMonths,
+            recurringPaymentPlan: recurringMonths > 1 ? recurringPaymentPlan : "FullPackage",
             learningType: bookingType === "GROUP" ? "Group" : "Private",
           };
           const res = await createBooking(payload);
@@ -1167,6 +1170,9 @@ export default function TutorProfile() {
           const { wrapper, firstBooking, ids } = extractBookingResult(res);
           if (!firstBookingObj && firstBooking) firstBookingObj = firstBooking;
           allBookingIds.push(...ids);
+          if (Array.isArray(wrapper?.firstMonthBookingIds)) {
+            firstMonthBookingIds.push(...wrapper.firstMonthBookingIds);
+          }
           totalRecurringCount += Number(wrapper?.recurringCount || ids.length || 0);
           totalPackageAmount += Number(wrapper?.totalPrice || firstBooking?.price || 0);
           if (wrapper?.endDate && (!lastEndDate || wrapper.endDate > lastEndDate)) {
@@ -1176,9 +1182,13 @@ export default function TutorProfile() {
         await refreshCart();
 
         if (isDirectCheckout) {
-          if (allBookingIds.length > 0) {
-            const idsQuery = allBookingIds.length > 1 ? `?ids=${allBookingIds.join(",")}` : "";
-            navigate(`/checkout/${allBookingIds[0]}${idsQuery}`);
+          const checkoutIds =
+            recurringMonths > 1 && recurringPaymentPlan === "FirstMonth" && firstMonthBookingIds.length > 0
+              ? firstMonthBookingIds
+              : allBookingIds;
+          if (checkoutIds.length > 0) {
+            const idsQuery = checkoutIds.length > 1 ? `?ids=${checkoutIds.join(",")}` : "";
+            navigate(`/checkout/${checkoutIds[0]}${idsQuery}`);
             return;
           }
           setBookingOk(`${lastResMsg || "Đặt lịch định kỳ thành công!"} Đang chuyển đến giỏ hàng để thanh toán...`);
@@ -1340,6 +1350,19 @@ export default function TutorProfile() {
   const totalPackagePrice = isRecurringPackage
     ? Math.round(recurringOccurrences.length * hourlyRate)
     : Math.round(selectedSessions.length * hourlyRate);
+  const firstMonthCutoff = useMemo(() => {
+    const first = recurringOccurrences[0]?.dateStr;
+    if (!first) return "";
+    const d = new Date(`${first}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return "";
+    d.setMonth(d.getMonth() + 1);
+    return formatDateKey(d);
+  }, [recurringOccurrences]);
+  const firstMonthOccurrences = useMemo(
+    () => (firstMonthCutoff ? recurringOccurrences.filter((o) => o.dateStr < firstMonthCutoff) : []),
+    [recurringOccurrences, firstMonthCutoff]
+  );
+  const firstMonthPrice = Math.round(firstMonthOccurrences.length * hourlyRate);
   const priceText = formatVnd(hourlyRate);
 
   return (
@@ -1837,8 +1860,6 @@ export default function TutorProfile() {
                         </select>
                       </label>
 
-                      {bookingType === "GROUP" && (
-                      <>
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <span className="text-sm text-slate-600">Bạn muốn học 1 tuần bao nhiêu buổi?</span>
@@ -1910,9 +1931,13 @@ export default function TutorProfile() {
                           >
                             <option value="single">Chọn từng buổi</option>
                             <option value="weekly">Lặp hàng tuần (nhiều ngày)</option>
-                            <option value="246">Thứ 2 - 4 - 6</option>
-                            <option value="357">Thứ 3 - 5 - 7</option>
-                            <option value="67">Thứ 7 - Chủ nhật</option>
+                            {bookingType === "GROUP" && (
+                              <>
+                                <option value="246">Thứ 2 - 4 - 6</option>
+                                <option value="357">Thứ 3 - 5 - 7</option>
+                                <option value="67">Thứ 7 - Chủ nhật</option>
+                              </>
+                            )}
                           </select>
                         </label>
                         <label className="block text-sm text-slate-600">
@@ -1942,8 +1967,6 @@ export default function TutorProfile() {
                           </select>
                         </label>
                       </div>
-                      </>
-                      )}
 
                       {isFixedPattern && selectedSlot && !recurringPatternValid && (
                         <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
@@ -2061,22 +2084,70 @@ export default function TutorProfile() {
                       )}
 
                       {(isRecurringPackage ? recurringOccurrences.length > 0 : selectedSessions.length > 0) && (
-                        <div className="text-sm text-slate-600">
-                          <p className="font-medium text-slate-700">
-                            {isRecurringPackage
-                              ? `Tổng học phí gói (${recurringOccurrences.length} buổi)`
-                              : selectedSessions.length > 1
-                                ? `Tổng học phí (${selectedSessions.length} buổi)`
-                                : bookingType === "GROUP"
-                                  ? "Học phí theo lớp"
-                                  : "Học phí kèm 1-1"}
-                          </p>
-                          <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 font-semibold">
-                            {formatVnd(isRecurringPackage ? totalPackagePrice : sessionPrice)}
-                          </p>
-                          <span className="text-xs text-slate-400 mt-1 block">
-                            {formatVnd(hourlyRate)}/buổi
-                          </span>
+                        <div className="space-y-2.5">
+                          {isRecurringPackage && recurringMonths > 1 && (
+                            <div className="space-y-1.5">
+                              <p className="text-xs font-semibold text-slate-700">Hình thức thanh toán gói {recurringMonths} tháng</p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setRecurringPaymentPlan("FullPackage")}
+                                  className={`rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                                    recurringPaymentPlan === "FullPackage"
+                                      ? "border-brand-600 bg-brand-50 text-brand-900 ring-1 ring-brand-200"
+                                      : "border-slate-200 bg-white text-slate-700 hover:border-brand-300"
+                                  }`}
+                                >
+                                  <span className="block text-xs font-bold">Nộp luôn 1 lần</span>
+                                  <span className="block text-[11px] text-slate-500 mt-0.5">
+                                    Trọn gói {recurringOccurrences.length} buổi · {formatVnd(totalPackagePrice)}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRecurringPaymentPlan("FirstMonth")}
+                                  className={`rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                                    recurringPaymentPlan === "FirstMonth"
+                                      ? "border-brand-600 bg-brand-50 text-brand-900 ring-1 ring-brand-200"
+                                      : "border-slate-200 bg-white text-slate-700 hover:border-brand-300"
+                                  }`}
+                                >
+                                  <span className="block text-xs font-bold">Nộp 1 tháng đầu trước</span>
+                                  <span className="block text-[11px] text-slate-500 mt-0.5">
+                                    {firstMonthOccurrences.length} buổi tháng đầu · {formatVnd(firstMonthPrice)}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                          <div className="text-sm text-slate-600">
+                            <p className="font-medium text-slate-700">
+                              {isRecurringPackage
+                                ? recurringMonths > 1 && recurringPaymentPlan === "FirstMonth"
+                                  ? `Cần thanh toán tháng đầu (${firstMonthOccurrences.length}/${recurringOccurrences.length} buổi)`
+                                  : `Tổng học phí gói (${recurringOccurrences.length} buổi)`
+                                : selectedSessions.length > 1
+                                  ? `Tổng học phí (${selectedSessions.length} buổi)`
+                                  : bookingType === "GROUP"
+                                    ? "Học phí theo lớp"
+                                    : "Học phí kèm 1-1"}
+                            </p>
+                            <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 font-semibold">
+                              {formatVnd(
+                                isRecurringPackage
+                                  ? recurringMonths > 1 && recurringPaymentPlan === "FirstMonth"
+                                    ? firstMonthPrice
+                                    : totalPackagePrice
+                                  : sessionPrice
+                              )}
+                            </p>
+                            <span className="text-xs text-slate-400 mt-1 block">
+                              {formatVnd(hourlyRate)}/buổi
+                              {isRecurringPackage && recurringMonths > 1 && recurringPaymentPlan === "FirstMonth"
+                                ? ` • Các tháng sau (${formatVnd(totalPackagePrice - firstMonthPrice)}) sẽ nhắc đóng theo từng tháng hoặc nộp hết`
+                                : ""}
+                            </span>
+                          </div>
                         </div>
                       )}
 
@@ -2165,68 +2236,6 @@ export default function TutorProfile() {
                           </button>
                         </div>
                       )}
-                    </form>
-                  )}
-                </div>
-
-                <div className="bg-white rounded-2xl border border-slate-100 p-6">
-                  <h2 className="font-semibold text-slate-900 mb-1">Viết đánh giá</h2>
-                  <p className="text-xs text-slate-500 mb-4">
-                    Chỉ buổi cả học viên và gia sư đã xác nhận học xong mới đánh giá được.
-                  </p>
-
-                  {!isLoggedIn() ? (
-                    <Link to="/login" className="block text-center border border-slate-200 rounded-lg py-2.5 text-sm font-medium">
-                      Đăng nhập để đánh giá
-                    </Link>
-                  ) : isOwnProfile ? (
-                    <p className="text-sm text-slate-500">Không tự đánh giá hồ sơ của mình.</p>
-                  ) : eligibleBookings.length === 0 ? (
-                    <p className="text-sm text-slate-500">
-                      Chưa có buổi nào cả hai bên xác nhận đã học xong, hoặc bạn đã đánh giá hết.
-                    </p>
-                  ) : (
-                    <form onSubmit={handleReview} className="space-y-3">
-                      {formError && (
-                        <div className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{formError}</div>
-                      )}
-                      {formOk && (
-                        <div className="text-sm text-verified-600 bg-verified-50 rounded-lg px-3 py-2">{formOk}</div>
-                      )}
-                      <label className="block text-sm text-slate-600">
-                        Buổi học
-                        <select
-                          required
-                          value={form.bookingId}
-                          onChange={(e) => setForm((p) => ({ ...p, bookingId: e.target.value }))}
-                          className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
-                        >
-                          {eligibleBookings.map((b) => (
-                            <option key={b.bookingId} value={b.bookingId}>
-                              {b.subjectName} • {b.scheduledDate} {b.startTime}–{b.endTime}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <div>
-                        <p className="text-sm text-slate-600 mb-1">Số sao</p>
-                        <StarRating value={form.rating} onChange={(rating) => setForm((p) => ({ ...p, rating }))} />
-                      </div>
-                      <textarea
-                        rows={3}
-                        maxLength={1000}
-                        value={form.comment}
-                        onChange={(e) => setForm((p) => ({ ...p, comment: e.target.value }))}
-                        placeholder="Nhận xét buổi học"
-                        className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
-                      />
-                      <button
-                        type="submit"
-                        disabled={submitting}
-                        className="w-full bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-medium rounded-lg py-2.5"
-                      >
-                        {submitting ? "Đang gửi..." : "Gửi đánh giá"}
-                      </button>
                     </form>
                   )}
                 </div>

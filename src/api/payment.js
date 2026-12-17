@@ -27,6 +27,11 @@ export async function cancelAndRefundBooking(bookingId, reason) {
   return res.data;
 }
 
+export async function cancelMonthBookings(bookingIds, reason) {
+  const res = await axiosClient.post("/payments/bookings/cancel-month", { bookingIds, reason });
+  return res.data;
+}
+
 export async function getMyPayments() {
   const res = await axiosClient.get("/payments/mine");
   return res.data;

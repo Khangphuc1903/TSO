@@ -24,6 +24,8 @@ import MonthlyBookingsCalendar from "../components/MonthlyBookingsCalendar";
 import WeeklyScheduleManager from "../components/WeeklyScheduleManager";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 import ReportModal from "../components/ReportModal";
+import { cancelMonthBookings } from "../api/payment";
+import { groupBookingsByBillingCycle } from "../utils/billingCycle";
 import { getUser, isLoggedIn } from "../auth";
 import {
   completeBooking,
@@ -90,6 +92,8 @@ export default function MyBookings() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [cancelBookingId, setCancelBookingId] = useState(null);
+  const [cancelMonthGroup, setCancelMonthGroup] = useState(null);
+  const [cancellingMonth, setCancellingMonth] = useState(false);
   const [loading, setLoading] = useState(true);
   // Popup chi tiết ca dạy / buổi học
   const [popupBooking, setPopupBooking] = useState(null);
@@ -204,6 +208,48 @@ export default function MyBookings() {
       totalAmount,
     };
   }, [items]);
+
+  const monthGroups = useMemo(
+    () =>
+      groupBookingsByBillingCycle(items).filter(
+        (g) => g.pendingPay.length > 0 || g.cancellable.length > 1
+      ),
+    [items]
+  );
+
+  const allPendingPay = useMemo(
+    () => items.filter((b) => b.status === "Pending" && Number(b.price || 0) > 0),
+    [items]
+  );
+
+  const goCheckoutList = (list) => {
+    if (!list || list.length === 0) return;
+    if (list.length === 1) {
+      navigate(`/checkout/${list[0].bookingId}`);
+      return;
+    }
+    navigate(`/checkout/${list[0].bookingId}?ids=${list.map((b) => b.bookingId).join(",")}`);
+  };
+
+  const handleConfirmCancelMonth = async () => {
+    if (!cancelMonthGroup) return;
+    setCancellingMonth(true);
+    setError("");
+    try {
+      const res = await cancelMonthBookings(
+        cancelMonthGroup.cancellable.map((b) => b.bookingId),
+        `Hủy lịch ${cancelMonthGroup.label}`
+      );
+      setInfo(res.message || `Đã hủy cả ${cancelMonthGroup.label}.`);
+      setCancelMonthGroup(null);
+      await load();
+      refreshCart();
+    } catch (err) {
+      setError(err.response?.data?.message || "Không thể hủy lịch theo tháng.");
+    } finally {
+      setCancellingMonth(false);
+    }
+  };
 
   const filterCounts = useMemo(
     () => ({
@@ -796,6 +842,65 @@ export default function MyBookings() {
           />
         )}
 
+        {/* Quản lý học phí & hủy theo tháng */}
+        {!isTutor && monthGroups.length > 0 && (
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 mb-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Thanh toán & Hủy theo tháng</h2>
+                <p className="text-xs text-slate-500">
+                  Có thể nộp từng tháng tiếp theo, nộp hết toàn bộ, hoặc hủy trọn cả tháng (không cần hủy lẻ từng buổi).
+                </p>
+              </div>
+              {allPendingPay.length > 1 && monthGroups.filter((g) => g.pendingPay.length > 0).length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => goCheckoutList(allPendingPay)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  <CreditCard size={14} />
+                  Nộp hết các tháng còn lại ({allPendingPay.length} buổi)
+                </button>
+              )}
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {monthGroups.map((g) => (
+                <div key={g.ym} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">{g.label}</span>
+                    <span className="text-[11px] font-semibold text-slate-500">{g.items.length} buổi</span>
+                  </div>
+                  {g.pendingPay.length > 0 && (
+                    <p className="text-[11px] text-amber-700 font-medium">
+                      Chờ nộp: {g.pendingPay.length} buổi · {g.pendingAmount.toLocaleString("vi-VN")} ₫
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {g.pendingPay.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => goCheckoutList(g.pendingPay)}
+                        className="px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold transition cursor-pointer"
+                      >
+                        Nộp {g.shortLabel || g.label}
+                      </button>
+                    )}
+                    {g.cancellable.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelMonthGroup(g)}
+                        className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-[11px] font-bold transition cursor-pointer"
+                      >
+                        Hủy cả tháng ({g.cancellable.length})
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Thanh lọc trạng thái */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-2 mb-6">
           <div className="flex items-center justify-between gap-3 overflow-x-auto">
@@ -1311,6 +1416,22 @@ export default function MyBookings() {
         <p className="text-xs text-slate-400 mt-6">
           Đến ngày học, hệ thống tự gửi thông báo nhắc cho học viên và gia sư.
         </p>
+
+        {/* Confirm modal hủy cả tháng */}
+        <ConfirmModal
+          isOpen={Boolean(cancelMonthGroup)}
+          onClose={() => !cancellingMonth && setCancelMonthGroup(null)}
+          title={cancelMonthGroup ? `Xác nhận hủy cả ${cancelMonthGroup.label}` : "Xác nhận hủy tháng"}
+          message={
+            cancelMonthGroup
+              ? `Bạn có chắc muốn hủy toàn bộ ${cancelMonthGroup.cancellable.length} buổi học trong ${cancelMonthGroup.label}? Các buổi đã thanh toán sẽ được hoàn tiền theo chính sách.`
+              : ""
+          }
+          confirmLabel={cancellingMonth ? "Đang hủy..." : "Hủy cả tháng"}
+          cancelLabel="Quay lại"
+          onConfirm={handleConfirmCancelMonth}
+          confirmVariant="destructive"
+        />
 
         {/* Confirm modal từ chối ca dạy */}
         <ConfirmModal
