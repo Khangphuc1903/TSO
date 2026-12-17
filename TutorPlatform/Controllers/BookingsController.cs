@@ -194,6 +194,17 @@ public class BookingsController : ControllerBase
             : StatusCode(result.StatusCode, new { message = result.Message });
     }
 
+    [Authorize(Roles = "Tutor")]
+    [HttpPost("confirm-batch")]
+    public async Task<IActionResult> ConfirmBatch([FromBody] ConfirmBatchBookingsRequest request, CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(userIdValue, out var userId))
+            return Unauthorized();
+        var result = await _bookingService.ConfirmBatchAsync(userId, request?.BookingIds ?? new List<int>(), cancellationToken);
+        return StatusCode(result.StatusCode, new { message = result.Message, confirmedCount = result.ConfirmedCount });
+    }
+
     [Authorize(Roles = "Student,Parent,Tutor")]
     [HttpPost("{id:int}/complete")]
     public async Task<IActionResult> Complete(int id, CancellationToken cancellationToken)
@@ -248,4 +259,9 @@ public class BookingsController : ControllerBase
             ? Ok(new { meetingUrl = result.MeetingUrl, message = result.Message })
             : StatusCode(result.StatusCode, new { message = result.Message });
     }
+}
+
+public class ConfirmBatchBookingsRequest
+{
+    public List<int> BookingIds { get; set; } = new();
 }

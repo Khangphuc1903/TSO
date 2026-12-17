@@ -1,13 +1,7 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Home from "./pages/Home";
 import Navbar from "./components/Navbar";
-import Profile from "./pages/Profile";
-import TutorDesk from "./pages/TutorDesk";
-import MyBookings from "./pages/MyBookings";
-import SosRescue from "./pages/SosRescue";
-import Notifications from "./pages/Notifications";
-import Messages from "./pages/Messages";
 import { CartProvider } from "./context/CartContext";
 import { ToastProvider } from "./components/ui/Toast";
 import { getUser, homeForRole, isLoggedIn } from "./auth";
@@ -15,34 +9,41 @@ import { isAuthPath, loadTutorGate, tutorFallbackPath, tutorPathAllowed } from "
 
 import Login from "./pages/Login";
 import Register from "./pages/Register";
-import VerifyEmail from "./pages/VerifyEmail";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
-import FindTutors from "./pages/FindTutors";
-import TutorProfile from "./pages/TutorProfile";
-import TutorTests from "./pages/TutorTests";
-import TutorIdentity from "./pages/TutorIdentity";
-import AdminDashboard from "./pages/AdminDashboard";
-import About from "./pages/About";
-import Contact from "./pages/Contact";
-import Faq from "./pages/Faq";
-import Reviews from "./pages/Reviews";
-import StudyGroups from "./pages/StudyGroups";
-import CreateStudyGroup from "./pages/CreateStudyGroup";
-import StudyGroupDetail from "./pages/StudyGroupDetail";
-import MyStudyGroups from "./pages/MyStudyGroups";
-import Onboarding from "./pages/Onboarding";
-import Checkout from "./pages/Checkout";
-import PaymentResult from "./pages/PaymentResult";
-import Cart from "./pages/Cart";
-import Wishlist from "./pages/Wishlist";
-import PaymentHistory from "./pages/PaymentHistory";
-import AiDiagnosis from "./pages/AiDiagnosis";
-import SosSession from "./pages/SosSession";
-import TutorDashboard from "./pages/TutorDashboard";
-import StudentDashboard from "./pages/StudentDashboard";
-import TutorWallet from "./pages/TutorWallet";
-import LearningReports from "./pages/LearningReports";
+
+const Profile = lazy(() => import("./pages/Profile"));
+const TutorDesk = lazy(() => import("./pages/TutorDesk"));
+const MyBookings = lazy(() => import("./pages/MyBookings"));
+const SosRescue = lazy(() => import("./pages/SosRescue"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const Messages = lazy(() => import("./pages/Messages"));
+const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const FindTutors = lazy(() => import("./pages/FindTutors"));
+const TutorProfile = lazy(() => import("./pages/TutorProfile"));
+const TutorTests = lazy(() => import("./pages/TutorTests"));
+const TutorIdentity = lazy(() => import("./pages/TutorIdentity"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const About = lazy(() => import("./pages/About"));
+const Contact = lazy(() => import("./pages/Contact"));
+const Faq = lazy(() => import("./pages/Faq"));
+const Reviews = lazy(() => import("./pages/Reviews"));
+const StudyGroups = lazy(() => import("./pages/StudyGroups"));
+const CreateStudyGroup = lazy(() => import("./pages/CreateStudyGroup"));
+const StudyGroupDetail = lazy(() => import("./pages/StudyGroupDetail"));
+const MyStudyGroups = lazy(() => import("./pages/MyStudyGroups"));
+const Onboarding = lazy(() => import("./pages/Onboarding"));
+const Checkout = lazy(() => import("./pages/Checkout"));
+const PaymentResult = lazy(() => import("./pages/PaymentResult"));
+const Cart = lazy(() => import("./pages/Cart"));
+const Wishlist = lazy(() => import("./pages/Wishlist"));
+const PaymentHistory = lazy(() => import("./pages/PaymentHistory"));
+const AiDiagnosis = lazy(() => import("./pages/AiDiagnosis"));
+const SosSession = lazy(() => import("./pages/SosSession"));
+const TutorDashboard = lazy(() => import("./pages/TutorDashboard"));
+const StudentDashboard = lazy(() => import("./pages/StudentDashboard"));
+const TutorWallet = lazy(() => import("./pages/TutorWallet"));
+const LearningReports = lazy(() => import("./pages/LearningReports"));
 
 function RoleRoute({ role, children }) {
   const user = getUser();
@@ -144,6 +145,7 @@ function App() {
           <OnboardingGate>
             <TutorAreaGate>
             <AppShell>
+              <Suspense fallback={<div className="min-h-[60vh] grid place-items-center text-sm text-slate-500">Đang tải trang...</div>}>
               <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
@@ -214,6 +216,7 @@ function App() {
             <Route path="/sos/session/:sessionId" element={<SosSession />} />
             <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
+              </Suspense>
             </AppShell>
             </TutorAreaGate>
           </OnboardingGate>

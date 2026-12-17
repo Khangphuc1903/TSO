@@ -464,13 +464,7 @@ function CustomRequestPicker({ slots = [], busySlots = [], selectedKeys = [], on
   }, [slots, busySlots]);
 
   const [weekIdx, setWeekIdx] = useState(0);
-  const [activeDate, setActiveDate] = useState("");
   const weekDays = days.slice(weekIdx * 7, weekIdx * 7 + 7);
-  const current =
-    days.find((d) => d.dateKey === activeDate) ||
-    weekDays.find((d) => d.shifts.length > 0) ||
-    days.find((d) => d.shifts.length > 0) ||
-    weekDays[0];
 
   return (
     <div className="space-y-3 min-w-0">
@@ -479,8 +473,8 @@ function CustomRequestPicker({ slots = [], busySlots = [], selectedKeys = [], on
         (không trùng lịch gia sư đã set và không trùng buổi học sinh khác đã đặt). Gia sư sẽ xác nhận trước khi bạn thanh toán.
       </div>
 
-      <div className="rounded-xl border border-slate-200 overflow-hidden">
-        <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 bg-slate-50/70">
+      <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white">
+        <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100 bg-slate-50/70">
           <button
             type="button"
             disabled={weekIdx === 0}
@@ -504,68 +498,65 @@ function CustomRequestPicker({ slots = [], busySlots = [], selectedKeys = [], on
           </button>
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5 p-2">
-          {weekDays.map((d) => {
-            const isActive = current?.dateKey === d.dateKey;
-            const hasShift = d.shifts.length > 0;
-            return (
-              <button
-                key={d.dateKey}
-                type="button"
-                disabled={!hasShift}
-                onClick={() => setActiveDate(d.dateKey)}
-                className={`rounded-xl border px-1 py-2 text-center transition min-w-0 ${
-                  isActive
-                    ? "border-brand-600 bg-brand-50 ring-1 ring-brand-300"
-                    : hasShift
-                      ? "border-emerald-200 bg-white hover:border-brand-400 cursor-pointer"
-                      : "border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed"
-                }`}
-              >
-                <span className="block text-[11px] font-bold truncate">{d.weekday}</span>
-                <span className="block text-[11px] text-slate-500">{d.label}</span>
-                <span className={`mt-1 inline-block text-[10px] font-semibold px-1.5 rounded ${hasShift ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>
-                  {hasShift ? `${d.shifts.length} ca` : "Hết"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div>
-        <p className="text-xs font-semibold text-slate-600 mb-2">
-          {current ? `Ca 2 giờ rảnh ngày ${current.weekday} ${current.dateKey.split("-").reverse().join("/")}` : "Chưa có ngày phù hợp"}
-        </p>
-        {!current || current.shifts.length === 0 ? (
-          <p className="text-xs text-slate-400">Ngày này gia sư không còn ca 2 giờ rảnh. Hãy chọn ngày khác.</p>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {current.shifts.map((shift) => {
-              const picked = selectedKeys.includes(`custom-${shift.startTime}_${current.dateKey}`);
+        <div className="overflow-x-auto">
+          <div className="grid grid-cols-7 gap-1.5 p-2.5 min-w-[660px]">
+            {weekDays.map((d) => {
+              const hasShift = d.shifts.length > 0;
               return (
-                <button
-                  key={shift.startTime}
-                  type="button"
-                  onClick={() => onToggle?.(makeCustomSlot(shift), current.dateKey)}
-                  className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
-                    picked
-                      ? "border-brand-600 bg-brand-600 text-white shadow-sm"
-                      : "border-emerald-200 bg-white hover:border-brand-400 hover:bg-brand-50/40"
+                <div
+                  key={d.dateKey}
+                  className={`rounded-xl border p-1.5 flex flex-col gap-1.5 min-w-0 ${
+                    hasShift ? "border-slate-200 bg-slate-50/50" : "border-slate-100 bg-slate-50/30"
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 text-sm font-bold">
-                    <Clock size={13} />
-                    {shift.startTime} – {shift.endTime}
-                  </span>
-                  <span className={`block text-[11px] mt-1 ${picked ? "text-white/90" : "text-slate-500"}`}>
-                    {picked ? "✓ Đã chọn" : `2 giờ • ${formatVnd(hourlyRate)}/buổi`}
-                  </span>
-                </button>
+                  <div className="text-center pb-1 border-b border-slate-100">
+                    <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-slate-800">
+                      {hasShift && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+                      <span>{d.weekday}</span>
+                    </div>
+                    <div className="flex items-center justify-center gap-1 mt-0.5">
+                      <span className="text-[11px] text-slate-500">{d.label}</span>
+                      {hasShift && (
+                        <span className="text-[10px] font-semibold px-1 rounded bg-emerald-100 text-emerald-700">
+                          {d.shifts.length} ca
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {!hasShift ? (
+                    <div className="py-6 text-center text-[11px] text-slate-400">Không có</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {d.shifts.map((shift) => {
+                        const picked = selectedKeys.includes(`custom-${shift.startTime}_${d.dateKey}`);
+                        return (
+                          <button
+                            key={shift.startTime}
+                            type="button"
+                            onClick={() => onToggle?.(makeCustomSlot(shift), d.dateKey)}
+                            className={`w-full rounded-lg border px-1.5 py-1.5 text-left transition cursor-pointer ${
+                              picked
+                                ? "border-brand-600 bg-brand-600 text-white shadow-xs"
+                                : "border-emerald-200 bg-white hover:border-brand-400 hover:bg-brand-50/40"
+                            }`}
+                          >
+                            <span className="block text-[11px] font-bold leading-tight">
+                              {shift.startTime} - {shift.endTime}
+                            </span>
+                            <span className={`block text-[10px] mt-0.5 ${picked ? "text-white/90" : "text-emerald-700"}`}>
+                              {picked ? "✓ Đã chọn" : formatVnd(hourlyRate)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );
