@@ -297,10 +297,14 @@ export default function MonthlyBookingsCalendar({
                   const counterpart = teaching ? b.studentName : b.tutorName;
 
                   // Màu sắc theo trạng thái
-                  const isConfirmed = b.status === "Confirmed";
-                  const isCompleted = b.status === "Completed";
-                  const isExcused = b.status === "Excused";
-                  const isPending = b.status === "Pending" || b.status === "AwaitingTutor";
+                  const isAbsence =
+                    b.absenceRequestStatus === "Pending" ||
+                    b.absenceRequestStatus === "Approved" ||
+                    b.status === "Excused";
+                  const isConfirmed = !isAbsence && b.status === "Confirmed";
+                  const isCompleted = !isAbsence && b.status === "Completed";
+                  const isExcused = b.status === "Excused" || b.absenceRequestStatus === "Approved";
+                  const isPending = !isAbsence && (b.status === "Pending" || b.status === "AwaitingTutor");
                   const isPaid = b.paymentStatus === "Success";
 
                   return (
@@ -311,12 +315,12 @@ export default function MonthlyBookingsCalendar({
                         onSelectBooking(b);
                       }}
                       className={`relative pl-2 pr-1.5 py-1.5 rounded-xl border text-left shadow-2xs transition-all cursor-pointer hover:shadow-sm ${
-                        isConfirmed
+                        isAbsence
+                          ? "opacity-55 grayscale-[40%] bg-slate-100/80 border-slate-200 text-slate-500 hover:opacity-80"
+                          : isConfirmed
                           ? "bg-emerald-50/90 border-emerald-200 text-emerald-950 hover:border-emerald-300"
                           : isCompleted
                           ? "bg-sky-50/90 border-sky-200 text-sky-950 hover:border-sky-300"
-                          : isExcused
-                          ? "bg-violet-50/90 border-violet-200 text-violet-950 hover:border-violet-300"
                           : isPending
                           ? "bg-amber-50/90 border-amber-200 text-amber-950 hover:border-amber-300"
                           : "bg-slate-50 border-slate-200 text-slate-800"
@@ -324,12 +328,12 @@ export default function MonthlyBookingsCalendar({
                     >
                       <span
                         className={`absolute inset-y-1.5 left-0.5 w-1 rounded-full ${
-                          isConfirmed
+                          isAbsence
+                            ? "bg-slate-400"
+                            : isConfirmed
                             ? "bg-emerald-500"
                             : isCompleted
                             ? "bg-sky-500"
-                            : isExcused
-                            ? "bg-violet-500"
                             : isPending
                             ? "bg-amber-500"
                             : "bg-slate-400"
@@ -337,23 +341,23 @@ export default function MonthlyBookingsCalendar({
                       />
                       {/* Dòng 1: Môn học + Badge trạng thái */}
                       <div className="flex items-center justify-between gap-1 leading-tight">
-                        <span className="font-extrabold text-[11px] sm:text-xs truncate text-slate-900">
+                        <span className={`font-extrabold text-[11px] sm:text-xs truncate ${isAbsence ? "text-slate-600 line-through" : "text-slate-900"}`}>
                           {b.subjectName || "Học kèm"}
                         </span>
                         <span
                           className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md whitespace-nowrap ${
-                            isConfirmed
+                            isAbsence
+                              ? "bg-slate-200/80 text-slate-600"
+                              : isConfirmed
                               ? "bg-emerald-200/80 text-emerald-900"
                               : isCompleted
                               ? "bg-sky-200/80 text-sky-900"
-                              : isExcused
-                              ? "bg-violet-200/80 text-violet-900"
                               : isPending
                               ? "bg-amber-200/80 text-amber-900"
                               : "bg-slate-200 text-slate-700"
                           }`}
                         >
-                          {isConfirmed ? "Đã duyệt" : isCompleted ? "Xong" : isExcused ? "Nghỉ" : "Chờ"}
+                          {isExcused ? "Nghỉ" : isAbsence ? "Xin nghỉ" : isConfirmed ? "Đã duyệt" : isCompleted ? "Xong" : "Chờ"}
                         </span>
                       </div>
 
@@ -408,7 +412,9 @@ export default function MonthlyBookingsCalendar({
                     <span
                       key={i}
                       className={`w-1.5 h-1.5 rounded-full ${
-                        b.status === "Confirmed"
+                        b.absenceRequestStatus === "Pending" || b.absenceRequestStatus === "Approved" || b.status === "Excused"
+                          ? "bg-slate-300"
+                          : b.status === "Confirmed"
                           ? "bg-emerald-500"
                           : b.status === "Completed"
                           ? "bg-blue-500"

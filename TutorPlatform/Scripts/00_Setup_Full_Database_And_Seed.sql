@@ -290,7 +290,7 @@ CREATE TABLE BookingReschedules (
     Status             NVARCHAR(20) NOT NULL DEFAULT 'Pending',
     -- Pending / Approved / Rejected / Cancelled
 
-    Reason             NVARCHAR(300) NULL,
+    Reason             NVARCHAR(MAX) NULL,
     ReviewedBy         INT NULL,
 
     CreatedAt          DATETIME NOT NULL DEFAULT GETDATE(),

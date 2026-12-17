@@ -28,10 +28,12 @@ import { getInboxBadges, getMyProfile } from "../api/study";
 import { getOpenSosRequests } from "../api/sos";
 import { createAppHub } from "../api/hub";
 import { invalidateTutorGate, loadTutorGate } from "../tutorGate";
+import { useToast } from "./ui/ToastContext";
 
 export default function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { info: toastInfo } = useToast();
   const loggedIn = isLoggedIn();
   const user = getUser();
   const { cartCount } = useCart();
@@ -153,8 +155,17 @@ export default function Navbar() {
 
     const pingSos = () => window.dispatchEvent(new Event("sos-updated"));
     const onNotification = (notification) => {
+      setNotifUnread((prev) => prev + 1);
       loadBadges();
-      if (notification?.type?.startsWith("BookingReschedule")) {
+      window.dispatchEvent(new CustomEvent("notification-received", { detail: notification }));
+      if (notification?.title) {
+        toastInfo(notification.content ? `${notification.title}: ${notification.content}` : notification.title);
+      }
+      if (
+        notification?.relatedEntityType === "Booking" ||
+        notification?.type?.startsWith("Booking") ||
+        notification?.type?.startsWith("Absence")
+      ) {
         window.dispatchEvent(new Event("bookings-updated"));
       }
     };
@@ -165,6 +176,10 @@ export default function Navbar() {
     hub.on("SosRequestClaimedByOther", pingSos);
     hub.on("SosRequestExpired", pingSos);
     hub.on("SosSessionEnded", pingSos);
+    hub.onreconnected(() => {
+      loadBadges();
+      window.dispatchEvent(new Event("inbox-updated"));
+    });
     hub.start().catch(() => {});
 
     return () => {

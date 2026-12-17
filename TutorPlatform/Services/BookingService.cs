@@ -893,6 +893,8 @@ public class BookingService
             return (false, 400, "Yêu cầu xin nghỉ không còn ở trạng thái chờ xử lý.");
         if (request.RequestedBy == userId)
             return (false, 403, "Người gửi yêu cầu không thể tự duyệt yêu cầu của chính mình.");
+        if (booking.TutorId == userId)
+            return (false, 403, "Gia sư không có quyền duyệt yêu cầu nghỉ học.");
 
         request.Status = approve ? "Approved" : "Rejected";
         request.ReviewedBy = userId;
@@ -978,8 +980,6 @@ public class BookingService
         int userId, int bookingId, ScheduleChangeRequestDto dto, CancellationToken cancellationToken)
     {
         var reason = (dto.Reason ?? "").Trim();
-        if (reason.Length > 300)
-            return (false, 400, "Lý do đổi lịch không được vượt quá 300 ký tự.", null);
         if (dto.NewDate == default || dto.NewEndTime <= dto.NewStartTime)
             return (false, 400, "Ngày và khung giờ mới không hợp lệ.", null);
 

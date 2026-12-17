@@ -38,6 +38,20 @@ export default function NotificationDropdown({ unreadCount = 0, onBeforeOpen }) 
   }, [location.pathname]);
 
   useEffect(() => {
+    const onNotificationReceived = (e) => {
+      const incoming = e.detail;
+      if (!incoming) return;
+      setItems((prev) => {
+        if (prev.length === 0) return prev;
+        const filtered = prev.filter((item) => item.notificationId !== incoming.notificationId);
+        return [incoming, ...filtered].slice(0, 50);
+      });
+    };
+    window.addEventListener("notification-received", onNotificationReceived);
+    return () => window.removeEventListener("notification-received", onNotificationReceived);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
     fetchItems(items.length === 0);
 
@@ -81,6 +95,7 @@ export default function NotificationDropdown({ unreadCount = 0, onBeforeOpen }) 
     try {
       await markAllNotificationsRead();
       setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      window.dispatchEvent(new Event("inbox-updated"));
     } finally {
       setMarkingAll(false);
     }
@@ -90,6 +105,7 @@ export default function NotificationDropdown({ unreadCount = 0, onBeforeOpen }) 
     e.stopPropagation();
     setItems((prev) => prev.map((n) => (n.notificationId === id ? { ...n, isRead: true } : n)));
     await markNotificationRead(id);
+    window.dispatchEvent(new Event("inbox-updated"));
   };
 
   const handleItemClick = async (n) => {
@@ -98,6 +114,7 @@ export default function NotificationDropdown({ unreadCount = 0, onBeforeOpen }) 
         prev.map((item) => (item.notificationId === n.notificationId ? { ...item, isRead: true } : item))
       );
       await markNotificationRead(n.notificationId);
+      window.dispatchEvent(new Event("inbox-updated"));
     }
     setOpen(false);
     const target = getNotificationTarget(n, getUser()?.role);

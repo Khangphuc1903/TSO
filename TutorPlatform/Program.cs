@@ -203,6 +203,11 @@ try
             WHERE TABLE_NAME = 'StudyGroups' AND COLUMN_NAME = 'StudyGoal' AND CHARACTER_MAXIMUM_LENGTH < 500
         )
             ALTER TABLE dbo.StudyGroups ALTER COLUMN StudyGoal NVARCHAR(500) NOT NULL;
+        IF OBJECT_ID(N'dbo.BookingReschedules', N'U') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_NAME = 'BookingReschedules' AND COLUMN_NAME = 'Reason' AND CHARACTER_MAXIMUM_LENGTH <> -1
+        )
+            ALTER TABLE dbo.BookingReschedules ALTER COLUMN Reason NVARCHAR(MAX) NULL;
         IF OBJECT_ID(N'dbo.TutorWithdrawalRequests', N'U') IS NULL AND OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL
         BEGIN
             CREATE TABLE dbo.TutorWithdrawalRequests (

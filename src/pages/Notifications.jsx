@@ -76,8 +76,18 @@ export default function Notifications() {
     load();
 
     const hub = createAppHub();
-    const onNewNotification = () => load();
+    const onNewNotification = (incoming) => {
+      if (incoming?.notificationId) {
+        setItems((prev) => {
+          const filtered = prev.filter((item) => item.notificationId !== incoming.notificationId);
+          return [incoming, ...filtered];
+        });
+      } else {
+        load();
+      }
+    };
     hub.on("ReceiveNotification", onNewNotification);
+    hub.onreconnected(() => load());
     hub.start().catch(() => {});
 
     return () => {
@@ -112,6 +122,7 @@ export default function Notifications() {
     try {
       await markAllNotificationsRead();
       setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      window.dispatchEvent(new Event("inbox-updated"));
       success("Đã đánh dấu tất cả thông báo là đã đọc.");
     } finally {
       setMarkingAll(false);
@@ -122,6 +133,7 @@ export default function Notifications() {
     e.stopPropagation();
     setItems((prev) => prev.map((n) => (n.notificationId === id ? { ...n, isRead: true } : n)));
     await markNotificationRead(id);
+    window.dispatchEvent(new Event("inbox-updated"));
   };
 
   const handleOpenNotification = async (n) => {
@@ -130,6 +142,7 @@ export default function Notifications() {
         prev.map((item) => (item.notificationId === n.notificationId ? { ...item, isRead: true } : item))
       );
       await markNotificationRead(n.notificationId);
+      window.dispatchEvent(new Event("inbox-updated"));
     }
     const target = getNotificationTarget(n, getUser()?.role);
     if (target) navigate(target);
