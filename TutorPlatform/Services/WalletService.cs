@@ -327,14 +327,23 @@ public class WalletService
         if (bank == null)
             return (false, StatusCodes.Status400BadRequest, "Bạn chưa liên kết tài khoản ngân hàng nhận tiền. Vui lòng cập nhật tài khoản ngân hàng trước khi rút.", null);
 
-        await using var tx = _db.Database.IsSqlServer()
+        await using var tx = (_db.Database.IsSqlServer() || _db.Database.IsNpgsql())
             ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
             : null;
         if (tx != null)
         {
-            await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {tutorId}",
-                ct);
+            if (_db.Database.IsSqlServer())
+            {
+                await _db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {tutorId}",
+                    ct);
+            }
+            else if (_db.Database.IsNpgsql())
+            {
+                await _db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT \"TutorId\" FROM \"TutorProfiles\" WHERE \"TutorId\" = {tutorId} FOR UPDATE",
+                    ct);
+            }
         }
 
         var wallet = await GetTutorWalletAsync(tutorId, ct);

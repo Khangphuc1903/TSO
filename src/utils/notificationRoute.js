@@ -115,10 +115,19 @@ export function getNotificationMeta(n) {
   };
 }
 
+export function parseUtcDate(iso) {
+  if (!iso) return null;
+  if (iso instanceof Date) return Number.isNaN(iso.getTime()) ? null : iso;
+  const raw = String(iso).trim();
+  const hasTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(raw);
+  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw) && !hasTz ? `${raw}Z` : raw;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function formatRelativeTime(iso) {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
+  const date = parseUtcDate(iso);
+  if (!date) return "";
   const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
   if (diffSec < 60) return "Vừa xong";
   const diffMin = Math.floor(diffSec / 60);

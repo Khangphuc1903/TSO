@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using System.Security.Claims;
 using System.Text;
 using TutorPlatform.API.Services;
@@ -10,11 +11,56 @@ using TutorPlatform.Helpers;
 using TutorPlatform.Hubs;
 using TutorPlatform.Services;
 
-var builder = WebApplication.CreateBuilder(args);
-builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
+var builder = WebApplication.CreateBuilder(args);
+if (builder.Environment.IsDevelopment())
+{
+    builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+}
+builder.Configuration.AddEnvironmentVariables();
+builder.Configuration.AddCommandLine(args);
+
+static bool IsPostgresConnection(string? connStr)
+{
+    if (string.IsNullOrWhiteSpace(connStr)) return false;
+    var trimmed = connStr.Trim();
+    return trimmed.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase)
+        || trimmed.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase)
+        || trimmed.Contains("Host=", StringComparison.OrdinalIgnoreCase);
+}
+
+static string NormalizePostgresConnectionString(string connStr)
+{
+    var trimmed = connStr.Trim();
+    if (trimmed.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
+        trimmed.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+    {
+        var uri = new Uri(trimmed);
+        var userInfo = uri.UserInfo.Split(':', 2);
+        var npgBuilder = new NpgsqlConnectionStringBuilder
+        {
+            Host = uri.Host,
+            Port = uri.Port > 0 ? uri.Port : 5432,
+            Database = uri.AbsolutePath.TrimStart('/'),
+            Username = userInfo.Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : "",
+            Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "",
+            SslMode = SslMode.Require,
+            Pooling = true,
+        };
+        return npgBuilder.ConnectionString;
+    }
+    return trimmed;
+}
+
+var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddDbContext<TutorPlatformDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+{
+    if (IsPostgresConnection(defaultConnection))
+        options.UseNpgsql(NormalizePostgresConnectionString(defaultConnection!));
+    else
+        options.UseSqlServer(defaultConnection);
+});
 
 var allowedOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 {
@@ -156,6 +202,8 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
+
+
 if (args.Contains("--seed-demo"))
 {
     await DemoTutorSeeder.SeedAsync(app.Services);
@@ -167,7 +215,9 @@ try
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<TutorPlatformDbContext>();
     await KnowledgeTopicSeeder.SeedTopicsAsync(db);
-    await db.Database.ExecuteSqlRawAsync(@"
+    if (db.Database.IsSqlServer())
+    {
+        await db.Database.ExecuteSqlRawAsync(@"
         IF OBJECT_ID(N'dbo.Payments', N'U') IS NOT NULL AND COL_LENGTH('dbo.Payments', 'PayoutProofUrl') IS NULL
             ALTER TABLE dbo.Payments ADD PayoutProofUrl NVARCHAR(500) NULL;
         IF OBJECT_ID(N'dbo.Refunds', N'U') IS NOT NULL AND COL_LENGTH('dbo.Refunds', 'RefundProofUrl') IS NULL
@@ -230,6 +280,7 @@ try
             CREATE INDEX IX_TWR_Tutor_Created ON dbo.TutorWithdrawalRequests(TutorId, CreatedAt DESC);
         END
     ");
+    }
 }
 catch (Exception ex)
 {

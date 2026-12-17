@@ -448,7 +448,7 @@ function CustomRequestPicker({ slots = [], busySlots = [], selectedKeys = [], on
     const list = [];
     const base = new Date();
     base.setHours(12, 0, 0, 0);
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 28; i++) {
       const d = new Date(base);
       d.setDate(base.getDate() + i);
       const dateKey = formatDateKey(d);
@@ -463,43 +463,74 @@ function CustomRequestPicker({ slots = [], busySlots = [], selectedKeys = [], on
     return list;
   }, [slots, busySlots]);
 
+  const [weekIdx, setWeekIdx] = useState(0);
   const [activeDate, setActiveDate] = useState("");
+  const weekDays = days.slice(weekIdx * 7, weekIdx * 7 + 7);
   const current =
-    days.find((d) => d.dateKey === activeDate) || days.find((d) => d.shifts.length > 0) || days[0];
+    days.find((d) => d.dateKey === activeDate) ||
+    weekDays.find((d) => d.shifts.length > 0) ||
+    days.find((d) => d.shifts.length > 0) ||
+    weekDays[0];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 min-w-0">
       <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
-        <strong>Đặt lịch theo yêu cầu:</strong> bạn tự chọn ngày học và các ca <strong>2 giờ</strong> gia sư đang rảnh
-        (không trùng lịch dạy đã mở hay các buổi đã có người đặt). Gia sư sẽ xác nhận trước khi bạn thanh toán.
+        <strong>Đặt lịch theo yêu cầu (06:00 – 22:00):</strong> bạn tự chọn ngày và các ca <strong>2 giờ</strong> gia sư đang rảnh
+        (không trùng lịch gia sư đã set và không trùng buổi học sinh khác đã đặt). Gia sư sẽ xác nhận trước khi bạn thanh toán.
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-2">
-        {days.map((d) => {
-          const isActive = current?.dateKey === d.dateKey;
-          const hasShift = d.shifts.length > 0;
-          return (
-            <button
-              key={d.dateKey}
-              type="button"
-              disabled={!hasShift}
-              onClick={() => setActiveDate(d.dateKey)}
-              className={`shrink-0 w-[74px] rounded-xl border px-2 py-2 text-center transition ${
-                isActive
-                  ? "border-brand-600 bg-brand-50 ring-1 ring-brand-300"
-                  : hasShift
-                    ? "border-emerald-200 bg-white hover:border-brand-400 cursor-pointer"
-                    : "border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed"
-              }`}
-            >
-              <span className="block text-[11px] font-bold">{d.weekday}</span>
-              <span className="block text-[11px] text-slate-500">{d.label}</span>
-              <span className={`mt-1 inline-block text-[10px] font-semibold px-1.5 rounded ${hasShift ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>
-                {hasShift ? `${d.shifts.length} ca` : "Hết ca"}
-              </span>
-            </button>
-          );
-        })}
+      <div className="rounded-xl border border-slate-200 overflow-hidden">
+        <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 bg-slate-50/70">
+          <button
+            type="button"
+            disabled={weekIdx === 0}
+            onClick={() => setWeekIdx((w) => Math.max(0, w - 1))}
+            className="p-1.5 rounded-lg hover:bg-white text-slate-600 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+            aria-label="Tuần trước"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span className="text-xs sm:text-sm font-bold text-slate-800">
+            {weekDays[0]?.label} – {weekDays[weekDays.length - 1]?.label}
+          </span>
+          <button
+            type="button"
+            disabled={weekIdx >= 3}
+            onClick={() => setWeekIdx((w) => Math.min(3, w + 1))}
+            className="p-1.5 rounded-lg hover:bg-white text-slate-600 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+            aria-label="Tuần sau"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1.5 p-2">
+          {weekDays.map((d) => {
+            const isActive = current?.dateKey === d.dateKey;
+            const hasShift = d.shifts.length > 0;
+            return (
+              <button
+                key={d.dateKey}
+                type="button"
+                disabled={!hasShift}
+                onClick={() => setActiveDate(d.dateKey)}
+                className={`rounded-xl border px-1 py-2 text-center transition min-w-0 ${
+                  isActive
+                    ? "border-brand-600 bg-brand-50 ring-1 ring-brand-300"
+                    : hasShift
+                      ? "border-emerald-200 bg-white hover:border-brand-400 cursor-pointer"
+                      : "border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed"
+                }`}
+              >
+                <span className="block text-[11px] font-bold truncate">{d.weekday}</span>
+                <span className="block text-[11px] text-slate-500">{d.label}</span>
+                <span className={`mt-1 inline-block text-[10px] font-semibold px-1.5 rounded ${hasShift ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>
+                  {hasShift ? `${d.shifts.length} ca` : "Hết"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div>
@@ -1430,7 +1461,7 @@ export default function TutorProfile() {
             </div>
 
             <div className="grid lg:grid-cols-[1fr_390px] gap-6 items-start">
-              <div className="space-y-6">
+              <div className="space-y-6 min-w-0">
                 <section className="bg-white rounded-2xl border border-slate-100 p-6">
                   <h2 className="font-semibold text-slate-900 mb-3">Giới thiệu</h2>
                   <p className="text-sm text-slate-600 leading-relaxed">
