@@ -180,9 +180,14 @@ function BookingAvailabilityCalendar({
         let statusLabel = "";
 
         if (bookingType === "PRIVATE") {
-          // Kèm 1-1 chỉ hiển thị những khung giờ gia sư hoàn toàn rảnh (chưa có lớp nhóm hay lịch 1-1)
           if (session || (!slot.isRecurring && slot.isBooked)) {
-            continue;
+            isAvailable = false;
+            statusLabel =
+              session?.learningType === "Group"
+                ? `Lớp ${session.currentStudents ?? 0}/${session.maxCapacity ?? 5}`
+                : "Đã đặt";
+          } else {
+            statusLabel = "Trống";
           }
         } else {
           // Học theo lớp không hiển thị ca đã bị đặt riêng 1-1
@@ -1321,14 +1326,14 @@ export default function TutorProfile() {
                             }
                             return false;
                           }).filter((slot) => {
+                            if (bookingType === "PRIVATE") {
+                              return true;
+                            }
                             const session = (tutor?.busySlots || []).find((b) =>
                               b.scheduledDate === scheduledDate &&
                               b.startTime < slot.endTime &&
                               b.endTime > slot.startTime
                             );
-                            if (bookingType === "PRIVATE") {
-                              return !session && (slot.isRecurring || !slot.isBooked);
-                            }
                             if (session?.learningType === "Private") return false;
                             if (!slot.isRecurring && slot.isBooked && !session) return false;
                             return true;
