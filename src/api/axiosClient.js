@@ -79,6 +79,7 @@ axiosClient.interceptors.response.use(
           .then((res) => {
             const remember = Boolean(localStorage.getItem("token") || localStorage.getItem("refreshToken"));
             saveSession(res.data.token, remember, res.data.refreshToken);
+            window.dispatchEvent(new Event("token-refreshed"));
             return res.data.token;
           })
           .finally(() => {

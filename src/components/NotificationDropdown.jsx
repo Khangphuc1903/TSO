@@ -42,7 +42,6 @@ export default function NotificationDropdown({ unreadCount = 0, onBeforeOpen }) 
       const incoming = e.detail;
       if (!incoming) return;
       setItems((prev) => {
-        if (prev.length === 0) return prev;
         const filtered = prev.filter((item) => item.notificationId !== incoming.notificationId);
         return [incoming, ...filtered].slice(0, 50);
       });

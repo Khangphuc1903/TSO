@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Bell, Check, CheckCheck, ArrowRight, Sparkles } from "lucide-react";
 import { getUser, isLoggedIn } from "../auth";
-import { createAppHub } from "../api/hub";
+import { createAppHub, startHubWithRetry } from "../api/hub";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "../api/study";
 import {
   formatRelativeTime,
@@ -75,6 +75,7 @@ export default function Notifications() {
     }
     load();
 
+    let cancelled = false;
     const hub = createAppHub();
     const onNewNotification = (incoming) => {
       if (incoming?.notificationId) {
@@ -88,9 +89,11 @@ export default function Notifications() {
     };
     hub.on("ReceiveNotification", onNewNotification);
     hub.onreconnected(() => load());
-    hub.start().catch(() => {});
+    const stopRetry = startHubWithRetry(hub, () => cancelled, load);
 
     return () => {
+      cancelled = true;
+      stopRetry();
       hub.off("ReceiveNotification", onNewNotification);
       hub.stop().catch(() => {});
     };
