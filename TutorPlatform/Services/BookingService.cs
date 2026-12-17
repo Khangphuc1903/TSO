@@ -93,7 +93,29 @@ public class BookingService
             if (durationMinutes < 30 || durationMinutes > 480)
                 return (false, StatusCodes.Status400BadRequest, "Thời lượng buổi học phải từ 30 phút đến 8 giờ.", null);
 
+            // Lịch theo yêu cầu: học viên tự chọn ca 2 giờ nằm ngoài các lịch đã mở / đã có người đặt của gia sư.
+            if (Math.Abs(durationMinutes - 120) > 0.5)
+                return (false, StatusCodes.Status400BadRequest, "Ca học theo yêu cầu phải kéo dài đúng 2 giờ.", null);
+            if (startTime < new TimeOnly(6, 0) || endTime > new TimeOnly(22, 0))
+                return (false, StatusCodes.Status400BadRequest, "Ca học theo yêu cầu phải nằm trong khung 06:00 – 22:00.", null);
+
             scheduledDate = dto.ScheduledDate.Value;
+
+            var customIsoDay = scheduledDate.DayOfWeek == DayOfWeek.Sunday ? (byte)7 : (byte)scheduledDate.DayOfWeek;
+            var customIsSunday = customIsoDay == 7;
+            var overlapsTutorSlot = await _db.AvailabilitySlots
+                .AsNoTracking()
+                .AnyAsync(s =>
+                    s.TutorId == dto.TutorId &&
+                    s.StartTime < endTime &&
+                    s.EndTime > startTime &&
+                    ((s.SpecificDate.HasValue && s.SpecificDate.Value == scheduledDate) ||
+                     (s.IsRecurring && s.DayOfWeek.HasValue &&
+                      (s.DayOfWeek.Value == customIsoDay || (customIsSunday && s.DayOfWeek.Value == 0)))),
+                    cancellationToken);
+            if (overlapsTutorSlot)
+                return (false, StatusCodes.Status409Conflict,
+                    "Ca học này trùng với lịch dạy đã mở của gia sư. Vui lòng chọn ca rảnh khác.", null);
         }
 
         if (dto.IsRecurringPackage)

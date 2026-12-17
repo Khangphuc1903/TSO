@@ -373,6 +373,173 @@ function BookingAvailabilityCalendar({
   );
 }
 
+// ===== Đặt lịch theo yêu cầu (Kèm 1-1): học viên tự chọn ngày + ca 2 giờ gia sư đang rảnh =====
+const CUSTOM_DAY_START_MIN = 6 * 60;
+const CUSTOM_DAY_END_MIN = 22 * 60;
+const CUSTOM_SHIFT_MIN = 120;
+
+function timeToMinutes(value) {
+  const [h, m] = String(value || "0:0").split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function minutesToTime(total) {
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+// Trả về các ca 2 giờ rảnh trong ngày: khung 06:00–22:00 trừ lịch dạy gia sư đã mở và các buổi đã có người đặt.
+function computeFreeShifts(dateStr, slots = [], busySlots = []) {
+  const day = new Date(`${dateStr}T12:00:00`);
+  if (Number.isNaN(day.getTime())) return [];
+  const isoDay = day.getDay() === 0 ? 7 : day.getDay();
+
+  const blocked = [];
+  for (const s of slots) {
+    let hit = false;
+    if (s.specificDate) {
+      hit = String(s.specificDate).slice(0, 10) === dateStr;
+    } else if (s.isRecurring && s.dayOfWeek != null) {
+      hit = (Number(s.dayOfWeek) === 0 ? 7 : Number(s.dayOfWeek)) === isoDay;
+    }
+    if (hit) blocked.push([timeToMinutes(s.startTime), timeToMinutes(s.endTime)]);
+  }
+  for (const b of busySlots) {
+    if (b.scheduledDate === dateStr) blocked.push([timeToMinutes(b.startTime), timeToMinutes(b.endTime)]);
+  }
+  blocked.sort((a, b) => a[0] - b[0]);
+
+  const merged = [];
+  for (const interval of blocked) {
+    const last = merged[merged.length - 1];
+    if (last && interval[0] <= last[1]) last[1] = Math.max(last[1], interval[1]);
+    else merged.push([...interval]);
+  }
+
+  const shifts = [];
+  const emit = (from, to) => {
+    for (let start = from; start + CUSTOM_SHIFT_MIN <= to; start += CUSTOM_SHIFT_MIN) {
+      shifts.push({ startTime: minutesToTime(start), endTime: minutesToTime(start + CUSTOM_SHIFT_MIN) });
+    }
+  };
+  let cursor = CUSTOM_DAY_START_MIN;
+  for (const [from, to] of merged) {
+    if (from > cursor) emit(cursor, Math.min(from, CUSTOM_DAY_END_MIN));
+    cursor = Math.max(cursor, to);
+  }
+  if (cursor < CUSTOM_DAY_END_MIN) emit(cursor, CUSTOM_DAY_END_MIN);
+
+  return shifts.filter((shift) => !isWithinMinAdvanceHours(dateStr, shift.startTime, 13));
+}
+
+function makeCustomSlot(shift) {
+  return {
+    slotId: `custom-${shift.startTime}`,
+    startTime: shift.startTime,
+    endTime: shift.endTime,
+    isRecurring: false,
+    isBooked: false,
+    specificDate: null,
+    isCustom: true,
+  };
+}
+
+function CustomRequestPicker({ slots = [], busySlots = [], selectedKeys = [], onToggle, hourlyRate = 0 }) {
+  const days = useMemo(() => {
+    const list = [];
+    const base = new Date();
+    base.setHours(12, 0, 0, 0);
+    for (let i = 0; i < 30; i++) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + i);
+      const dateKey = formatDateKey(d);
+      const iso = d.getDay() === 0 ? 7 : d.getDay();
+      list.push({
+        dateKey,
+        weekday: ISO_DAY_LABELS[iso],
+        label: `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`,
+        shifts: computeFreeShifts(dateKey, slots, busySlots),
+      });
+    }
+    return list;
+  }, [slots, busySlots]);
+
+  const [activeDate, setActiveDate] = useState("");
+  const current =
+    days.find((d) => d.dateKey === activeDate) || days.find((d) => d.shifts.length > 0) || days[0];
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+        <strong>Đặt lịch theo yêu cầu:</strong> bạn tự chọn ngày học và các ca <strong>2 giờ</strong> gia sư đang rảnh
+        (không trùng lịch dạy đã mở hay các buổi đã có người đặt). Gia sư sẽ xác nhận trước khi bạn thanh toán.
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-2">
+        {days.map((d) => {
+          const isActive = current?.dateKey === d.dateKey;
+          const hasShift = d.shifts.length > 0;
+          return (
+            <button
+              key={d.dateKey}
+              type="button"
+              disabled={!hasShift}
+              onClick={() => setActiveDate(d.dateKey)}
+              className={`shrink-0 w-[74px] rounded-xl border px-2 py-2 text-center transition ${
+                isActive
+                  ? "border-brand-600 bg-brand-50 ring-1 ring-brand-300"
+                  : hasShift
+                    ? "border-emerald-200 bg-white hover:border-brand-400 cursor-pointer"
+                    : "border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed"
+              }`}
+            >
+              <span className="block text-[11px] font-bold">{d.weekday}</span>
+              <span className="block text-[11px] text-slate-500">{d.label}</span>
+              <span className={`mt-1 inline-block text-[10px] font-semibold px-1.5 rounded ${hasShift ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>
+                {hasShift ? `${d.shifts.length} ca` : "Hết ca"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div>
+        <p className="text-xs font-semibold text-slate-600 mb-2">
+          {current ? `Ca 2 giờ rảnh ngày ${current.weekday} ${current.dateKey.split("-").reverse().join("/")}` : "Chưa có ngày phù hợp"}
+        </p>
+        {!current || current.shifts.length === 0 ? (
+          <p className="text-xs text-slate-400">Ngày này gia sư không còn ca 2 giờ rảnh. Hãy chọn ngày khác.</p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {current.shifts.map((shift) => {
+              const picked = selectedKeys.includes(`custom-${shift.startTime}_${current.dateKey}`);
+              return (
+                <button
+                  key={shift.startTime}
+                  type="button"
+                  onClick={() => onToggle?.(makeCustomSlot(shift), current.dateKey)}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                    picked
+                      ? "border-brand-600 bg-brand-600 text-white shadow-sm"
+                      : "border-emerald-200 bg-white hover:border-brand-400 hover:bg-brand-50/40"
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 text-sm font-bold">
+                    <Clock size={13} />
+                    {shift.startTime} – {shift.endTime}
+                  </span>
+                  <span className={`block text-[11px] mt-1 ${picked ? "text-white/90" : "text-slate-500"}`}>
+                    {picked ? "✓ Đã chọn" : `2 giờ • ${formatVnd(hourlyRate)}/buổi`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function getUpcomingDatesForSlot(slot, count = 4) {
   if (!slot || !slot.isRecurring || slot.dayOfWeek == null) return [];
   const targetDay = slot.dayOfWeek === 7 ? 0 : Number(slot.dayOfWeek);
@@ -952,7 +1119,7 @@ export default function TutorProfile() {
         for (const item of packageTargets) {
           const payload = {
             tutorId: Number(tutorId),
-            slotId: item.slot.slotId,
+            slotId: item.slot.isCustom ? null : item.slot.slotId,
             subjectId: Number(bookingSubjectId),
             scheduledDate: item.scheduledDate,
             startTime: item.slot.startTime,
@@ -1054,7 +1221,7 @@ export default function TutorProfile() {
       for (const item of targets) {
         const payload = {
           tutorId: Number(tutorId),
-          slotId: item.slot.slotId,
+          slotId: item.slot.isCustom ? null : item.slot.slotId,
           subjectId: Number(bookingSubjectId),
           scheduledDate: item.scheduledDate,
           startTime: item.slot.startTime,
@@ -1279,10 +1446,20 @@ export default function TutorProfile() {
                 <section className="bg-white rounded-2xl border border-slate-100 p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <CalendarClock size={18} className="text-brand-600" />
-                    <h2 className="font-semibold text-slate-900">Lịch trống</h2>
+                    <h2 className="font-semibold text-slate-900">
+                      {bookingType === "PRIVATE" ? "Lịch theo yêu cầu (Kèm 1-1)" : "Lịch trống"}
+                    </h2>
                   </div>
 
-                  {slots.length === 0 ? (
+                  {bookingType === "PRIVATE" ? (
+                    <CustomRequestPicker
+                      slots={slots}
+                      busySlots={tutor?.busySlots || []}
+                      selectedKeys={selectedSessions.map((s) => s.key)}
+                      onToggle={handleSelectSlot}
+                      hourlyRate={hourlyRate}
+                    />
+                  ) : slots.length === 0 ? (
                     <p className="text-sm text-slate-500">Gia sư chưa mở khung giờ trống.</p>
                   ) : (
                     <div className="grid md:grid-cols-[minmax(280px,1fr)_220px] gap-4">
@@ -1576,6 +1753,10 @@ export default function TutorProfile() {
                           type="button"
                           onClick={() => {
                             setBookingType("PRIVATE");
+                            setRecurringPattern("single");
+                            setRecurringMonths(1);
+                            setSessionsPerWeek(0);
+                            setScheduledDate("");
                             setSelectedSlot(null);
                             setSelectedSessions([]);
                             setBookingError("");
@@ -1625,6 +1806,8 @@ export default function TutorProfile() {
                         </select>
                       </label>
 
+                      {bookingType === "GROUP" && (
+                      <>
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <span className="text-sm text-slate-600">Bạn muốn học 1 tuần bao nhiêu buổi?</span>
@@ -1728,6 +1911,8 @@ export default function TutorProfile() {
                           </select>
                         </label>
                       </div>
+                      </>
+                      )}
 
                       {isFixedPattern && selectedSlot && !recurringPatternValid && (
                         <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
@@ -1820,7 +2005,7 @@ export default function TutorProfile() {
                         </div>
                       ) : !isRecurringPackage ? (
                         <p className="text-xs text-slate-500">
-                          Chọn một hoặc nhiều khung giờ từ lịch trống bên trái để đặt lịch.
+                          Chọn một hoặc nhiều {bookingType === "PRIVATE" ? "ca 2 giờ rảnh" : "khung giờ từ lịch trống"} bên trái để đặt lịch.
                         </p>
                       ) : !selectedSlot && (
                         <p className="text-xs text-slate-500">
@@ -1870,7 +2055,7 @@ export default function TutorProfile() {
                           <div>
                             <p className="font-bold text-slate-900">Cần gia sư xác nhận trước khi thanh toán</p>
                             <p className="text-slate-600 mt-0.5 text-[11px] leading-relaxed">
-                              Với hình thức <strong>Kèm 1-1</strong>, bạn chọn lịch và gửi yêu cầu trước. Sau khi gia sư xác nhận đồng ý, bạn có 12 giờ để thanh toán qua PayOS.
+                              Với hình thức <strong>Kèm 1-1</strong>, bạn tự chọn ngày và ca 2 giờ gia sư đang rảnh rồi gửi yêu cầu. Sau khi gia sư xác nhận đồng ý, bạn có 12 giờ để thanh toán qua PayOS.
                             </p>
                           </div>
                         </div>
@@ -1899,7 +2084,6 @@ export default function TutorProfile() {
                             onClick={(e) => handleBook(e, false)}
                             disabled={
                               bookingLoading ||
-                              slots.length === 0 ||
                               (isFixedPattern
                                 ? !selectedSlot || !scheduledDate || !recurringPatternValid || fixedPatternMissingDays.length > 0 || selectedSlotStatus?.blocked || presetTooClose
                                 : selectedSessions.length === 0 || presetTooClose)
