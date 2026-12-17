@@ -1086,6 +1086,40 @@ public partial class TutorPlatformDbContext : DbContext
         });
 
         OnModelCreatingPartial(modelBuilder);
+
+        if (Database.IsNpgsql())
+        {
+            foreach (var entity in modelBuilder.Model.GetEntityTypes())
+            {
+                foreach (var prop in entity.GetProperties())
+                {
+                    var colType = prop.GetColumnType();
+                    if (string.Equals(colType, "datetime", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(colType, "datetime2", StringComparison.OrdinalIgnoreCase))
+                    {
+                        prop.SetColumnType("timestamp without time zone");
+                    }
+
+                    var defSql = prop.GetDefaultValueSql();
+                    if (!string.IsNullOrEmpty(defSql))
+                    {
+                        if (defSql.Contains("getutcdate", StringComparison.OrdinalIgnoreCase))
+                            prop.SetDefaultValueSql("timezone('utc', now())");
+                        else if (defSql.Contains("getdate", StringComparison.OrdinalIgnoreCase))
+                            prop.SetDefaultValueSql("now()");
+                    }
+                }
+
+                foreach (var index in entity.GetIndexes())
+                {
+                    var filter = index.GetFilter();
+                    if (!string.IsNullOrEmpty(filter) && filter.Contains('['))
+                    {
+                        index.SetFilter(filter.Replace("[", "\"").Replace("]", "\""));
+                    }
+                }
+            }
+        }
     }
 
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder);

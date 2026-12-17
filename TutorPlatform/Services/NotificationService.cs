@@ -27,6 +27,7 @@ public class NotificationService
         int? relatedId = null,
         CancellationToken cancellationToken = default)
     {
+        var createdAtUtc = DateTime.UtcNow;
         var item = new Notification
         {
             UserId = userId,
@@ -36,7 +37,7 @@ public class NotificationService
             RelatedEntityType = relatedType,
             RelatedEntityId = relatedId,
             IsRead = false,
-            CreatedAt = DateTime.Now
+            CreatedAt = createdAtUtc
         };
         _db.Notifications.Add(item);
         await _db.SaveChangesAsync(cancellationToken);
@@ -50,7 +51,7 @@ public class NotificationService
             RelatedEntityType = item.RelatedEntityType,
             RelatedEntityId = item.RelatedEntityId,
             IsRead = item.IsRead,
-            CreatedAt = item.CreatedAt
+            CreatedAt = DateTime.SpecifyKind(item.CreatedAt, DateTimeKind.Utc)
         }, cancellationToken);
     }
 
@@ -59,7 +60,7 @@ public class NotificationService
 
     public async Task<List<NotificationDto>> ListAsync(int userId, CancellationToken cancellationToken = default)
     {
-        return await _db.Notifications
+        var list = await _db.Notifications
             .AsNoTracking()
             .Where(n => n.UserId == userId)
             .OrderByDescending(n => n.CreatedAt)
@@ -76,6 +77,12 @@ public class NotificationService
                 CreatedAt = n.CreatedAt
             })
             .ToListAsync(cancellationToken);
+
+        foreach (var dto in list)
+        {
+            dto.CreatedAt = DateTime.SpecifyKind(dto.CreatedAt, DateTimeKind.Utc);
+        }
+        return list;
     }
 
     public async Task<int> UnreadCountAsync(int userId, CancellationToken cancellationToken = default)

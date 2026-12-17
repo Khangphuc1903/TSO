@@ -20,6 +20,7 @@ export default function NotificationDropdown({ unreadCount = 0, onBeforeOpen }) 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
+  const [, setTick] = useState(0);
 
   const fetchItems = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true);
@@ -55,6 +56,7 @@ export default function NotificationDropdown({ unreadCount = 0, onBeforeOpen }) 
     fetchItems(items.length === 0);
 
     const onInboxUpdated = () => fetchItems(false);
+    const tickTimer = setInterval(() => setTick((t) => t + 1), 30000);
     window.addEventListener("inbox-updated", onInboxUpdated);
 
     const onMouseDown = (e) => {
@@ -69,6 +71,7 @@ export default function NotificationDropdown({ unreadCount = 0, onBeforeOpen }) 
     document.addEventListener("mousedown", onMouseDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
+      clearInterval(tickTimer);
       window.removeEventListener("inbox-updated", onInboxUpdated);
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("keydown", onKeyDown);

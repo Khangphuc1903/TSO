@@ -8,6 +8,7 @@ import {
   formatRelativeTime,
   getNotificationMeta,
   getNotificationTarget,
+  parseUtcDate,
 } from "../utils/notificationRoute";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 import { useToast } from "../components/ui/ToastContext";
@@ -37,7 +38,8 @@ function groupNotificationsByDate(list) {
   };
 
   for (const item of list) {
-    const t = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+    const parsed = parseUtcDate(item.createdAt);
+    const t = parsed ? parsed.getTime() : 0;
     if (t >= todayStart) groups.today.items.push(item);
     else if (t >= yesterdayStart) groups.yesterday.items.push(item);
     else groups.earlier.items.push(item);
@@ -53,6 +55,7 @@ export default function Notifications() {
   const [markingAll, setMarkingAll] = useState(false);
   const [activeTab, setActiveTab] = useState("all");
   const [error, setError] = useState("");
+  const [, setTick] = useState(0);
   const { success } = useToast();
 
   const load = useCallback(async () => {
@@ -87,12 +90,17 @@ export default function Notifications() {
         load();
       }
     };
+    const onInboxUpdated = () => load();
+    const tickTimer = setInterval(() => setTick((t) => t + 1), 30000);
+    window.addEventListener("inbox-updated", onInboxUpdated);
     hub.on("ReceiveNotification", onNewNotification);
     hub.onreconnected(() => load());
     const stopRetry = startHubWithRetry(hub, () => cancelled, load);
 
     return () => {
       cancelled = true;
+      clearInterval(tickTimer);
+      window.removeEventListener("inbox-updated", onInboxUpdated);
       stopRetry();
       hub.off("ReceiveNotification", onNewNotification);
       hub.stop().catch(() => {});
@@ -307,7 +315,8 @@ export default function Notifications() {
                     const meta = getNotificationMeta(n);
                     const Icon = meta.Icon;
                     const target = getNotificationTarget(n, userRole);
-                    const fullTime = n.createdAt ? new Date(n.createdAt).toLocaleString("vi-VN") : "";
+                    const parsedFull = parseUtcDate(n.createdAt);
+                    const fullTime = parsedFull ? parsedFull.toLocaleString("vi-VN") : "";
 
                     return (
                       <li key={n.notificationId}>

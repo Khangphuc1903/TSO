@@ -203,7 +203,7 @@ export default function Navbar() {
       hub.off("SosSessionEnded", pingSos);
       hub.stop();
     };
-  }, [loggedIn]);
+  }, [loggedIn, user?.userId]);
 
   useEffect(() => {
     setMenuOpen(false);

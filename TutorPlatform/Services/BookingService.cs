@@ -154,9 +154,7 @@ public class BookingService
             : await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         if (capacityTx != null)
         {
-            await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {dto.TutorId}",
-                cancellationToken);
+            await LockTutorProfileAsync(dto.TutorId, cancellationToken);
         }
 
         var sessionBookings = await _db.Bookings
@@ -257,9 +255,7 @@ public class BookingService
                     return (false, StatusCodes.Status400BadRequest, "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.", null);
 
                 await using var customRecurringTx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-                await _db.Database.ExecuteSqlInterpolatedAsync(
-                    $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {dto.TutorId}",
-                    cancellationToken);
+                await LockTutorProfileAsync(dto.TutorId, cancellationToken);
 
                 // FIX 2: Buổi Excused không còn chiếm khung giờ.
                 var customActiveStatuses = new[] { "Pending", "AwaitingTutor", "Confirmed", "Completed" };
@@ -481,9 +477,7 @@ public class BookingService
                 return (false, StatusCodes.Status400BadRequest, "Không có buổi học nào trong thời hạn gói đã chọn.", null);
 
             await using var recurringTx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-            await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {dto.TutorId}",
-                cancellationToken);
+            await LockTutorProfileAsync(dto.TutorId, cancellationToken);
 
             // FIX 3: Buổi Excused không còn chiếm khung giờ.
             var activeStatuses = new[] { "Pending", "AwaitingTutor", "Confirmed", "Completed" };
@@ -1786,14 +1780,36 @@ public class BookingService
         return expired.Count;
     }
 
+    private async Task LockTutorProfileAsync(int tutorId, CancellationToken cancellationToken)
+    {
+        if (_db.Database.IsSqlServer())
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE dbo.TutorProfiles WITH (UPDLOCK, HOLDLOCK) SET UpdatedAt = UpdatedAt WHERE TutorId = {tutorId}",
+                cancellationToken);
+        }
+        else if (_db.Database.IsNpgsql())
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT \"TutorId\" FROM \"TutorProfiles\" WHERE \"TutorId\" = {tutorId} FOR UPDATE",
+                cancellationToken);
+        }
+    }
+
     private async Task LockBookingRowAsync(int bookingId, CancellationToken cancellationToken)
     {
-        if (!_db.Database.IsSqlServer())
-            return;
-
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT BookingId FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE BookingId = {bookingId}",
-            cancellationToken);
+        if (_db.Database.IsSqlServer())
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT BookingId FROM dbo.Bookings WITH (UPDLOCK, HOLDLOCK) WHERE BookingId = {bookingId}",
+                cancellationToken);
+        }
+        else if (_db.Database.IsNpgsql())
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT \"BookingId\" FROM \"Bookings\" WHERE \"BookingId\" = {bookingId} FOR UPDATE",
+                cancellationToken);
+        }
     }
 
     private static bool IsScheduleChangeRequest(BookingReschedule request) =>
