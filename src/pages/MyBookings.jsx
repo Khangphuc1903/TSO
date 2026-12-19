@@ -187,6 +187,27 @@ export default function MyBookings() {
   }, []);
 
   useEffect(() => {
+    if (!popupOpen || !popupBooking) return;
+    if (
+      popupBooking.status !== "Confirmed" ||
+      popupBooking.meetingUrl ||
+      popupBooking.meetingError ||
+      String(popupBooking.location || "").startsWith("SOS:")
+    ) {
+      return;
+    }
+    let cancelled = false;
+    createBookingMeetLink(popupBooking.bookingId)
+      .then(() => {
+        if (!cancelled) load().catch(() => {});
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [popupOpen, popupBooking?.bookingId, popupBooking?.status, popupBooking?.meetingUrl, popupBooking?.meetingError, popupBooking?.location]);
+
+  useEffect(() => {
     if (!isLoggedIn()) navigate("/login");
     else {
       load().catch(() => setError("Không tải được lịch học."));
@@ -620,39 +641,33 @@ export default function MyBookings() {
         )}
 
         {b.meetingUrl && (b.status === "Confirmed" || b.status === "Completed") && (
-          <a
-            href={b.meetingUrl}
-            target="_blank"
-            rel="noreferrer"
-            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition-colors ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
-          >
-            <Video size={14} />
-            Vào phòng Google Meet
-          </a>
+          <div className={fullWidth ? "w-full space-y-1.5" : "inline-flex items-center"}>
+            <a
+              href={b.meetingUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition-colors ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+            >
+              <Video size={14} />
+              Vào phòng Google Meet
+            </a>
+            {fullWidth && (
+              <a
+                href={b.meetingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="block text-center text-xs text-sky-700 hover:underline break-all"
+              >
+                {b.meetingUrl}
+              </a>
+            )}
+          </div>
         )}
-        {!b.meetingUrl && b.status === "Confirmed" && !String(b.location || "").startsWith("SOS:") && (
-          <button
-            type="button"
-            disabled={inlineBusyId === `meet_${b.bookingId}`}
-            onClick={async () => {
-              if (inlineBusyId === `meet_${b.bookingId}`) return;
-              setInlineBusyId(`meet_${b.bookingId}`);
-              setError("");
-              try {
-                const res = await createBookingMeetLink(b.bookingId);
-                setInfo(res.message || "Đã tạo link Google Meet cho buổi học.");
-                await load();
-              } catch (err) {
-                setError(err.response?.data?.message || "Chưa tạo được link Google Meet.");
-              } finally {
-                setInlineBusyId(null);
-              }
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-55 text-sky-700 text-xs font-bold transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
-          >
+        {!b.meetingUrl && b.status === "Confirmed" && !String(b.location || "").startsWith("SOS:") && fullWidth && !b.meetingError && (
+          <div className="w-full rounded-xl border border-sky-100 bg-sky-50/70 px-3 py-2 text-xs text-sky-700 flex items-center justify-center gap-1.5">
             <Video size={14} />
-            {inlineBusyId === `meet_${b.bookingId}` ? "Đang tạo link Meet..." : "Tạo link Google Meet"}
-          </button>
+            <span>Đang tự động khởi tạo link Google Meet...</span>
+          </div>
         )}
         {!b.meetingUrl && b.meetingError && b.status === "Confirmed" && fullWidth && (
           <div className="w-full rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
