@@ -676,7 +676,7 @@ public class BookingService
                 .Where(b => b.Status == "Confirmed"
                     && string.IsNullOrWhiteSpace(b.MeetingUrl)
                     && !(b.Location != null && b.Location.StartsWith("SOS:", StringComparison.Ordinal)))
-                .Take(12)
+                .Take(50)
                 .ToList();
             foreach (var b in missingMeet)
             {
