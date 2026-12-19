@@ -547,15 +547,21 @@ public class PaymentService
         }
         else
         {
+            string? createdMeetUrl = booking.MeetingUrl;
             if (booking.Status == "Confirmed" && _googleMeet != null)
             {
-                await _googleMeet.EnsureBookingMeetingAsync(booking.BookingId, ct);
+                var meetRes = await _googleMeet.EnsureBookingMeetingAsync(booking.BookingId, ct);
+                if (meetRes.Ok && !string.IsNullOrWhiteSpace(meetRes.MeetingUrl))
+                    createdMeetUrl = meetRes.MeetingUrl;
             }
+            var meetSuffix = !string.IsNullOrWhiteSpace(createdMeetUrl)
+                ? $" Phòng Google Meet: {createdMeetUrl}"
+                : string.Empty;
             await _notifications.NotifyAsync(
                 payment.PayerUserId,
                 "PaymentSuccess",
                 "Thanh toán & xác nhận buổi học thành công!",
-                $"Hệ thống đã nhận tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Buổi học đã được xác nhận tự động.",
+                $"Hệ thống đã nhận tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}. Buổi học đã được xác nhận tự động.{meetSuffix}",
                 "Booking",
                 payment.BookingId,
                 ct);
@@ -564,7 +570,7 @@ public class PaymentService
                 booking.TutorId,
                 "BookingConfirmed",
                 "Học viên đã thanh toán — Buổi học đã xác nhận",
-                $"Học viên đã hoàn tất thanh toán tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId} ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}). Buổi học đã được xác nhận.",
+                $"Học viên đã hoàn tất thanh toán tạm giữ {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId} ngày {booking.ScheduledDate:dd/MM/yyyy} ({booking.StartTime:HH\\:mm}–{booking.EndTime:HH\\:mm}). Buổi học đã được xác nhận.{meetSuffix}",
                 "Booking",
                 payment.BookingId,
                 ct);

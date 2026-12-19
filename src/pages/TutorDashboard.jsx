@@ -13,6 +13,7 @@ import {
   Sparkles,
   Star,
   Users,
+  Video,
   Wallet,
   TrendingUp,
 } from "lucide-react";
@@ -494,15 +495,28 @@ export default function TutorDashboard() {
                             {booking.endTime ? `–${booking.endTime}` : ""}
                           </p>
                         </div>
-                        <span
-                          className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${
-                            isAbsence
-                              ? "bg-slate-100 text-slate-600"
-                              : "bg-brand-50 text-brand-700"
-                          }`}
-                        >
-                          {isAbsence ? "Học viên xin nghỉ" : bookingStatus(booking.status)}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!isAbsence && booking.status === "Confirmed" && booking.meetingUrl && (
+                            <a
+                              href={booking.meetingUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-full bg-sky-600 hover:bg-sky-700 px-3 py-1 text-xs font-bold text-white transition-colors"
+                            >
+                              <Video size={13} />
+                              Vào Meet
+                            </a>
+                          )}
+                          <span
+                            className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${
+                              isAbsence
+                                ? "bg-slate-100 text-slate-600"
+                                : "bg-brand-50 text-brand-700"
+                            }`}
+                          >
+                            {isAbsence ? "Học viên xin nghỉ" : bookingStatus(booking.status)}
+                          </span>
+                        </div>
                       </li>
                     );
                   })}

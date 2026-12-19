@@ -35,6 +35,7 @@ import WishlistButton from "../components/WishlistButton";
 import { useCart } from "../context/CartContext";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref, formatVnd, slotHours } from "../utils/format";
+import { addDaysStr, addMonthsStr } from "../utils/billingCycle";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 
 const ISO_DAY_LABELS = {
@@ -899,16 +900,19 @@ export default function TutorProfile() {
 
   const recurringOccurrences = useMemo(() => {
     if (!isRecurringPackage) return [];
+    const todayStr = formatDateKey(new Date());
+    const weekAheadStr = addDaysStr(todayStr, 7);
     if (recurringPattern === "weekly") {
       const occs = [];
       for (const item of selectedSessions) {
         if (!item.slot?.isRecurring && !item.slot?.isCustom) continue;
-        const start = new Date(`${item.scheduledDate}T12:00:00`);
+        const startStr = String(item.scheduledDate || "").slice(0, 10);
+        const start = new Date(`${startStr}T12:00:00`);
         if (Number.isNaN(start.getTime())) continue;
-        const end = new Date(start);
-        end.setMonth(end.getMonth() + recurringMonths);
+        const anchorStr = startStr >= todayStr && startStr <= weekAheadStr ? todayStr : startStr;
+        const endStr = addMonthsStr(anchorStr, recurringMonths);
         const hrs = slotHours(item.slot);
-        for (const d = new Date(start); d < end; d.setDate(d.getDate() + 7)) {
+        for (const d = new Date(start); formatDateKey(d) < endStr; d.setDate(d.getDate() + 7)) {
           const dateStr = formatDateKey(d);
           occs.push({ key: `${item.slot.slotId}_${dateStr}`, dateStr, hours: hrs, slot: item.slot });
         }
@@ -916,13 +920,14 @@ export default function TutorProfile() {
       return occs.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
     }
     if (!scheduledDate || !selectedSlot?.isRecurring || recurringPatternDays.size === 0) return [];
-    const start = new Date(`${scheduledDate}T12:00:00`);
+    const startStr = String(scheduledDate).slice(0, 10);
+    const start = new Date(`${startStr}T12:00:00`);
     if (Number.isNaN(start.getTime())) return [];
-    const end = new Date(start);
-    end.setMonth(end.getMonth() + recurringMonths);
+    const anchorStr = startStr >= todayStr && startStr <= weekAheadStr ? todayStr : startStr;
+    const endStr = addMonthsStr(anchorStr, recurringMonths);
     const hrs = slotHours(selectedSlot);
     const occs = [];
-    for (const d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
+    for (const d = new Date(start); formatDateKey(d) < endStr; d.setDate(d.getDate() + 1)) {
       const isoDay = d.getDay() === 0 ? 7 : d.getDay();
       if (recurringPatternDays.has(isoDay)) {
         const dateStr = formatDateKey(d);
@@ -1344,10 +1349,9 @@ export default function TutorProfile() {
   const firstMonthCutoff = useMemo(() => {
     const first = recurringOccurrences[0]?.dateStr;
     if (!first) return "";
-    const d = new Date(`${first}T12:00:00`);
-    if (Number.isNaN(d.getTime())) return "";
-    d.setMonth(d.getMonth() + 1);
-    return formatDateKey(d);
+    const todayStr = formatDateKey(new Date());
+    const anchorStr = first >= todayStr && first <= addDaysStr(todayStr, 7) ? todayStr : first;
+    return addMonthsStr(anchorStr, 1);
   }, [recurringOccurrences]);
   const firstMonthOccurrences = useMemo(
     () => (firstMonthCutoff ? recurringOccurrences.filter((o) => o.dateStr < firstMonthCutoff) : []),

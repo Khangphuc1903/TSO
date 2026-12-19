@@ -332,7 +332,12 @@ public class BookingService
                 }
             }
 
-            var recurringDates = GenerateRecurringDates(scheduledDate, dto.RecurringMonths, patternDays);
+            var bookingDateVn = DateOnly.FromDateTime(nowUtc.AddHours(7));
+            var cycleAnchorDate = scheduledDate >= bookingDateVn && scheduledDate <= bookingDateVn.AddDays(7)
+                ? bookingDateVn
+                : scheduledDate;
+
+            var recurringDates = GenerateRecurringDates(scheduledDate, cycleAnchorDate, dto.RecurringMonths, patternDays);
             if (recurringDates.Count == 0)
                 return (false, StatusCodes.Status400BadRequest, "Không có buổi học nào trong thời hạn gói đã chọn.", null);
 
@@ -411,8 +416,6 @@ public class BookingService
             }
 
             var bookings = new List<Booking>();
-            var vnNow = DateTime.UtcNow.AddHours(7);
-            var cycleAnchorDate = recurringDates[0];
             foreach (var date in recurringDates)
             {
                 var dateIso = date.DayOfWeek == DayOfWeek.Sunday ? (byte)7 : (byte)date.DayOfWeek;
@@ -420,7 +423,7 @@ public class BookingService
                     ? null
                     : (slotIdByIsoDay.TryGetValue(dateIso, out var sid) ? sid : slot!.SlotId);
 
-                // Tính chu kỳ 1 tháng theo đúng ngày bắt đầu học của học sinh (ví dụ 25/12 -> 24/01 là tháng 1)
+                // Tính chu kỳ 1 tháng từ đúng ngày đặt lịch (ví dụ đặt 19/12 -> 18/01 là tháng 1)
                 int cycleIndex = 0;
                 while (date >= cycleAnchorDate.AddMonths(cycleIndex + 1))
                     cycleIndex++;
@@ -458,8 +461,18 @@ public class BookingService
             await _db.SaveChangesAsync(cancellationToken);
             await recurringTx.CommitAsync(cancellationToken);
 
+            if (initialStatus == "Confirmed")
+            {
+                foreach (var b in bookings)
+                {
+                    var meetRes = await _googleMeet.EnsureBookingMeetingAsync(b.BookingId, cancellationToken);
+                    if (meetRes.Ok && !string.IsNullOrWhiteSpace(meetRes.MeetingUrl))
+                        b.MeetingUrl = meetRes.MeetingUrl;
+                }
+            }
+
             var first = bookings[0];
-            var firstMonthEndDate = first.ScheduledDate.AddMonths(1);
+            var firstMonthEndDate = cycleAnchorDate.AddMonths(1);
             var firstMonthBookingIds = bookings
                 .Where(b => b.ScheduledDate < firstMonthEndDate)
                 .Select(b => b.BookingId)
@@ -563,6 +576,13 @@ public class BookingService
         if (capacityTx != null)
             await capacityTx.CommitAsync(cancellationToken);
 
+        if (initialStatus == "Confirmed")
+        {
+            var meetRes = await _googleMeet.EnsureBookingMeetingAsync(booking.BookingId, cancellationToken);
+            if (meetRes.Ok && !string.IsNullOrWhiteSpace(meetRes.MeetingUrl))
+                booking.MeetingUrl = meetRes.MeetingUrl;
+        }
+
         if (isCustomRequest)
         {
             await _notifications.NotifyAsync(
@@ -656,7 +676,7 @@ public class BookingService
                 .Where(b => b.Status == "Confirmed"
                     && string.IsNullOrWhiteSpace(b.MeetingUrl)
                     && !(b.Location != null && b.Location.StartsWith("SOS:", StringComparison.Ordinal)))
-                .Take(5)
+                .Take(12)
                 .ToList();
             foreach (var b in missingMeet)
             {
@@ -690,12 +710,14 @@ public class BookingService
                 BookingId = b.BookingId,
                 StudentId = b.StudentId,
                 TutorId = b.TutorId,
+                SubjectId = b.SubjectId,
                 StudentName = b.Student.FullName,
                 TutorName = b.Tutor.Tutor.FullName,
                 SubjectName = b.Subject.SubjectName,
                 ScheduledDate = b.ScheduledDate.ToString("yyyy-MM-dd"),
                 StartTime = b.StartTime.ToString("HH:mm"),
                 EndTime = b.EndTime.ToString("HH:mm"),
+                CreatedAt = DateTime.SpecifyKind(b.CreatedAt, DateTimeKind.Utc),
                 Status = b.Status,
                 Price = b.Price,
                 TeachingMode = b.TeachingMode,
@@ -1759,9 +1781,9 @@ public class BookingService
     private static string FormatSchedule(DateOnly date, TimeOnly start, TimeOnly end) =>
         $"{date:dd/MM/yyyy} ({start:HH\\:mm}-{end:HH\\:mm})";
 
-    private static List<DateOnly> GenerateRecurringDates(DateOnly startDate, int months, HashSet<byte> patternDays)
+    private static List<DateOnly> GenerateRecurringDates(DateOnly startDate, DateOnly cycleAnchorDate, int months, HashSet<byte> patternDays)
     {
-        var endDate = startDate.AddMonths(months);
+        var endDate = cycleAnchorDate.AddMonths(months);
         var dates = new List<DateOnly>();
         for (var date = startDate; date < endDate; date = date.AddDays(1))
         {
