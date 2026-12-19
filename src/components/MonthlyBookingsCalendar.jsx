@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Sparkles,
   Wallet,
+  Video,
 } from "lucide-react";
 
 const WEEKDAYS = [
@@ -392,6 +393,21 @@ export default function MonthlyBookingsCalendar({
                         <div className="hidden sm:block text-[9.5px] text-slate-500 truncate mt-0.5">
                           {counterpart}
                         </div>
+                      )}
+
+                      {/* Dòng 4: Link Google Meet trực tiếp trong khung lịch (hiển thị cho cả gia sư và học sinh) */}
+                      {isConfirmed && b.meetingUrl && (
+                        <a
+                          href={b.meetingUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title={`Vào phòng Google Meet: ${b.meetingUrl}`}
+                          className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md bg-sky-600/10 hover:bg-sky-600 text-sky-700 hover:text-white border border-sky-200 hover:border-sky-600 px-1.5 py-0.5 text-[9.5px] font-bold transition-colors"
+                        >
+                          <Video size={10} className="shrink-0" />
+                          <span className="truncate">Google Meet</span>
+                        </a>
                       )}
                     </div>
                   );

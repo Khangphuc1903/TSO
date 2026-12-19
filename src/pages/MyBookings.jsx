@@ -25,6 +25,7 @@ import WeeklyScheduleManager from "../components/WeeklyScheduleManager";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 import ReportModal from "../components/ReportModal";
 import { cancelMonthBookings } from "../api/payment";
+import { createBookingMeetLink } from "../api/bookings";
 import { groupBookingsByBillingCycle } from "../utils/billingCycle";
 import { getUser, isLoggedIn } from "../auth";
 import {
@@ -628,6 +629,30 @@ export default function MyBookings() {
             <Video size={14} />
             Vào phòng Google Meet
           </a>
+        )}
+        {!b.meetingUrl && b.status === "Confirmed" && !String(b.location || "").startsWith("SOS:") && (
+          <button
+            type="button"
+            disabled={inlineBusyId === `meet_${b.bookingId}`}
+            onClick={async () => {
+              if (inlineBusyId === `meet_${b.bookingId}`) return;
+              setInlineBusyId(`meet_${b.bookingId}`);
+              setError("");
+              try {
+                const res = await createBookingMeetLink(b.bookingId);
+                setInfo(res.message || "Đã tạo link Google Meet cho buổi học.");
+                await load();
+              } catch (err) {
+                setError(err.response?.data?.message || "Chưa tạo được link Google Meet.");
+              } finally {
+                setInlineBusyId(null);
+              }
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-55 text-sky-700 text-xs font-bold transition-colors cursor-pointer ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
+          >
+            <Video size={14} />
+            {inlineBusyId === `meet_${b.bookingId}` ? "Đang tạo link Meet..." : "Tạo link Google Meet"}
+          </button>
         )}
         {!b.meetingUrl && b.meetingError && b.status === "Confirmed" && fullWidth && (
           <div className="w-full rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">

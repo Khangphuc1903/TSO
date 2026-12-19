@@ -259,12 +259,14 @@ public class BookingListItemDto
     public int BookingId { get; set; }
     public int StudentId { get; set; }
     public int TutorId { get; set; }
+    public int SubjectId { get; set; }
     public string StudentName { get; set; } = null!;
     public string TutorName { get; set; } = null!;
     public string SubjectName { get; set; } = null!;
     public string ScheduledDate { get; set; } = null!;
     public string StartTime { get; set; } = null!;
     public string EndTime { get; set; } = null!;
+    public DateTime CreatedAt { get; set; }
     public string Status { get; set; } = null!;
     public decimal Price { get; set; }
     public string TeachingMode { get; set; } = null!;

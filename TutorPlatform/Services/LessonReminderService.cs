@@ -66,7 +66,7 @@ public class LessonReminderService : BackgroundService
         var vnNow = DateTime.UtcNow.AddHours(7);
         var vnToday = DateOnly.FromDateTime(vnNow);
 
-        // Nhắc theo chu kỳ 1 tháng tính từ ngày học sinh bắt đầu học (không cố định mùng 1-5)
+        // Nhắc theo chu kỳ 1 tháng tính từ đúng ngày đặt lịch (không cố định mùng 1-5 và không tách ngang giữa tháng)
         var pendingBookings = await db.Bookings
             .AsNoTracking()
             .Where(b =>
@@ -81,15 +81,29 @@ public class LessonReminderService : BackgroundService
                 b.TutorId,
                 b.SubjectId,
                 b.ScheduledDate,
-                b.Price
+                b.Price,
+                b.CreatedAt
             })
             .ToListAsync(cancellationToken);
 
-        foreach (var group in pendingBookings.GroupBy(b => new { b.StudentId, b.TutorId, b.SubjectId }))
+        foreach (var group in pendingBookings.GroupBy(b => new
+        {
+            b.StudentId,
+            b.TutorId,
+            b.SubjectId,
+            BookingDate = DateOnly.FromDateTime(DateTime.SpecifyKind(b.CreatedAt, DateTimeKind.Utc).AddHours(7))
+        }))
         {
             var firstPending = group.First();
-            var cycleStart = firstPending.ScheduledDate;
-            var cycleEnd = cycleStart.AddMonths(1);
+            var anchor = firstPending.ScheduledDate >= group.Key.BookingDate &&
+                         firstPending.ScheduledDate <= group.Key.BookingDate.AddDays(7)
+                ? group.Key.BookingDate
+                : firstPending.ScheduledDate;
+            int cycleIdx = 0;
+            while (firstPending.ScheduledDate >= anchor.AddMonths(cycleIdx + 1))
+                cycleIdx++;
+            var cycleStart = anchor.AddMonths(cycleIdx);
+            var cycleEnd = anchor.AddMonths(cycleIdx + 1);
 
             // Kiểm tra xem học viên đã hoàn thành hết các buổi trước chu kỳ này chưa, hoặc đã cận ngày bắt đầu chu kỳ (trước <= 3 ngày)
             var hasUnfinishedBefore = await db.Bookings.AnyAsync(b =>

@@ -1,4 +1,4 @@
-import { Calendar, CheckCircle2, Clock, CreditCard, Flag, MapPin, MessageCircle, ShieldCheck, Wallet } from "lucide-react";
+import { Calendar, CheckCircle2, Clock, CreditCard, Flag, MapPin, MessageCircle, ShieldCheck, Video, Wallet } from "lucide-react";
 import { useState } from "react";
 import { createTutorReview } from "../api/study";
 import ReportModal from "./ReportModal";
@@ -156,6 +156,19 @@ export default function BookingLessonCard({
             <p className="flex items-center gap-2 sm:col-span-2 lg:col-span-3 text-xs text-slate-600 pt-1 border-t border-slate-200/60">
               <MapPin size={14} className="text-brand-600 shrink-0" />
               <span className="truncate">{booking.location}</span>
+            </p>
+          )}
+          {booking.meetingUrl && (booking.status === "Confirmed" || booking.status === "Completed") && (
+            <p className="flex items-center gap-2 sm:col-span-2 lg:col-span-3 text-xs pt-1 border-t border-slate-200/60">
+              <Video size={14} className="text-sky-600 shrink-0" />
+              <a
+                href={booking.meetingUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-sky-700 hover:text-sky-800 hover:underline truncate"
+              >
+                {booking.meetingUrl}
+              </a>
             </p>
           )}
         </div>
