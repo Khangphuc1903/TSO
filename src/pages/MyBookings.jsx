@@ -225,13 +225,22 @@ export default function MyBookings() {
     };
   }, [items]);
 
+  const allCycleGroups = useMemo(() => groupBookingsByBillingCycle(items), [items]);
+
   const monthGroups = useMemo(
-    () =>
-      groupBookingsByBillingCycle(items).filter(
-        (g) => g.pendingPay.length > 0 || g.cancellable.length > 1
-      ),
-    [items]
+    () => allCycleGroups.filter((g) => g.pendingPay.length > 0 || g.cancellable.length > 1),
+    [allCycleGroups]
   );
+
+  const cycleByBookingId = useMemo(() => {
+    const map = new Map();
+    for (const g of allCycleGroups) {
+      for (const b of g.items) {
+        map.set(b.bookingId, g);
+      }
+    }
+    return map;
+  }, [allCycleGroups]);
 
   const allPendingPay = useMemo(
     () => items.filter((b) => b.status === "Pending" && Number(b.price || 0) > 0),
@@ -562,16 +571,32 @@ export default function MyBookings() {
       b.status === "Confirmed" ||
       (!teaching && (b.status === "Pending" || b.status === "AwaitingTutor"));
 
+    const cycleGroup = cycleByBookingId.get(b.bookingId);
+    const cyclePayList =
+      cycleGroup &&
+      cycleGroup.pendingPay.length > 0 &&
+      cycleGroup.pendingPay.some((x) => x.bookingId === b.bookingId)
+        ? cycleGroup.pendingPay
+        : [b];
+    const isMonthlyPay = cyclePayList.length > 1;
+    const checkoutTo = isMonthlyPay
+      ? `/checkout/${cyclePayList[0].bookingId}?ids=${cyclePayList.map((x) => x.bookingId).join(",")}`
+      : `/checkout/${b.bookingId}`;
+
     return (
       <>
         {!teaching && unpaid && (
           <Link
-            to={`/checkout/${b.bookingId}`}
+            to={checkoutTo}
             onClick={() => closePopupOnAct && setPopupOpen(false)}
             className={`inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition-colors ${fullWidth ? "w-full h-10 text-sm" : "h-9"}`}
           >
             <CreditCard size={14} />
-            Thanh toán ngay
+            {isMonthlyPay
+              ? fullWidth
+                ? `Thanh toán cả tháng (${cyclePayList.length} buổi · ${cycleGroup.pendingAmount.toLocaleString("vi-VN")} ₫)`
+                : `Thanh toán cả tháng (${cyclePayList.length} buổi)`
+              : "Thanh toán ngay"}
           </Link>
         )}
 
