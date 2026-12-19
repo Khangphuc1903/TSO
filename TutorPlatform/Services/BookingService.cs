@@ -337,7 +337,7 @@ public class BookingService
                 ? bookingDateVn
                 : scheduledDate;
 
-            var recurringDates = GenerateRecurringDates(scheduledDate, cycleAnchorDate, dto.RecurringMonths, patternDays);
+            var recurringDates = GenerateRecurringDatesFromAnchor(scheduledDate, cycleAnchorDate, dto.RecurringMonths, patternDays);
             if (recurringDates.Count == 0)
                 return (false, StatusCodes.Status400BadRequest, "Không có buổi học nào trong thời hạn gói đã chọn.", null);
 
@@ -1781,7 +1781,10 @@ public class BookingService
     private static string FormatSchedule(DateOnly date, TimeOnly start, TimeOnly end) =>
         $"{date:dd/MM/yyyy} ({start:HH\\:mm}-{end:HH\\:mm})";
 
-    private static List<DateOnly> GenerateRecurringDates(DateOnly startDate, DateOnly cycleAnchorDate, int months, HashSet<byte> patternDays)
+    private static List<DateOnly> GenerateRecurringDates(DateOnly startDate, int months, HashSet<byte> patternDays) =>
+        GenerateRecurringDatesFromAnchor(startDate, startDate, months, patternDays);
+
+    private static List<DateOnly> GenerateRecurringDatesFromAnchor(DateOnly startDate, DateOnly cycleAnchorDate, int months, HashSet<byte> patternDays)
     {
         var endDate = cycleAnchorDate.AddMonths(months);
         var dates = new List<DateOnly>();
