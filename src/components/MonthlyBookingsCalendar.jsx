@@ -47,7 +47,7 @@ export default function MonthlyBookingsCalendar({
 
   const todayStr = useMemo(() => formatDateKey(new Date()), []);
 
-  // Map bookings by date string "YYYY-MM-DD"
+  // Map bookings by date string "YYYY-MM-DD" (sorted by startTime)
   const bookingsByDate = useMemo(() => {
     const map = {};
     for (const b of items) {
@@ -55,6 +55,9 @@ export default function MonthlyBookingsCalendar({
       const key = b.scheduledDate.split("T")[0];
       if (!map[key]) map[key] = [];
       map[key].push(b);
+    }
+    for (const list of Object.values(map)) {
+      list.sort((a, b) => String(a.startTime || "").localeCompare(String(b.startTime || "")));
     }
     return map;
   }, [items]);
@@ -291,9 +294,9 @@ export default function MonthlyBookingsCalendar({
                 )}
               </div>
 
-              {/* Danh sách các ca học/dạy trong ngày (Nổi bật lên) */}
+              {/* Danh sách tất cả các ca học/dạy trong ngày */}
               <div className="mt-1 space-y-1 flex-1 flex flex-col justify-start">
-                {dayBookings.slice(0, 2).map((b) => {
+                {dayBookings.map((b) => {
                   const teaching = Number(b.tutorId) === Number(userId);
                   const counterpart = teaching ? b.studentName : b.tutorName;
 
@@ -412,13 +415,6 @@ export default function MonthlyBookingsCalendar({
                     </div>
                   );
                 })}
-
-                {/* Nếu có hơn 2 ca dạy trong 1 ngày */}
-                {dayBookings.length > 2 && (
-                  <div className="text-[10px] text-brand-700 font-bold text-center py-0.5 bg-brand-100/60 rounded">
-                    + {dayBookings.length - 2} ca nữa
-                  </div>
-                )}
               </div>
 
               {/* Dấu chấm báo hiệu trên mobile nhỏ */}

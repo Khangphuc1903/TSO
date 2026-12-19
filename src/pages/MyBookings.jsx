@@ -1511,24 +1511,13 @@ export default function MyBookings() {
 
 
 
-            {(viewMode === "list" || selectedDate) && (
+            {viewMode === "list" && (
               <div className="mt-6">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <CalendarClock size={18} className="text-brand-600" />
-                    {selectedDate
-                      ? `Chi tiết ${isTutor ? "ca dạy" : "buổi học"} ngày ${selectedDate} (${visible.length} buổi)`
-                      : `${isTutor ? "Danh sách ca dạy" : "Danh sách buổi học"} (${visible.length})`}
+                    {`${isTutor ? "Danh sách ca dạy" : "Danh sách buổi học"} (${visible.length})`}
                   </h3>
-                  {selectedDate && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDate(null)}
-                      className="text-xs font-bold text-brand-600 hover:text-brand-800"
-                    >
-                      Xem tất cả các ca trong danh sách
-                    </button>
-                  )}
                 </div>
 
                 {visible.length === 0 ? (
