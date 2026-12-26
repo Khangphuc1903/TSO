@@ -148,7 +148,7 @@ public class GroupChatService
             Content = ChatAttachmentStore.FallbackContent(content, attachmentType),
             AttachmentUrl = attachmentUrl,
             AttachmentType = attachmentType,
-            SentAt = DateTime.Now
+            SentAt = DateTime.UtcNow
         };
         _db.StudyGroupMessages.Add(msg);
         await _db.SaveChangesAsync(cancellationToken);

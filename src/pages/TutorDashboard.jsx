@@ -23,7 +23,7 @@ import { getTutorReviews } from "../api/reviews";
 import { getStudyGroup } from "../api/studyGroups";
 import { walletApi } from "../api/wallet";
 import { API_ORIGIN } from "../api/axiosClient";
-import { fileHref, formatVnd } from "../utils/format";
+import { fileHref, formatVnd, formatDateTimeVN } from "../utils/format";
 import EmptyState from "../components/ui/EmptyState";
 import { Spinner } from "../components/ui/Spinner";
 import StarfieldCanvas from "../components/StarfieldCanvas";
@@ -694,7 +694,7 @@ export default function TutorDashboard() {
                               {"★".repeat(review.rating)}{"☆".repeat(Math.max(0, 5 - review.rating))}
                             </span>
                             <span className="text-xs text-slate-400">
-                              {review.createdAt ? new Date(review.createdAt).toLocaleString("vi-VN") : ""}
+                              {review.createdAt ? formatDateTimeVN(review.createdAt) : ""}
                             </span>
                           </div>
                         </div>

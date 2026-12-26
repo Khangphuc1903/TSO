@@ -35,6 +35,7 @@ import { VIETNAMESE_BANKS } from "../components/BankAccountManager";
 import Pagination, { paginateItems } from "../components/ui/Pagination";
 import { getSubjects } from "../api/tutorSearch";
 import { API_ORIGIN } from "../api/axiosClient";
+import { formatDateTimeVN, formatDateVN } from "../utils/format";
 
 const TABS = [
   { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
@@ -761,7 +762,7 @@ export default function AdminDashboard() {
                 {c.imagesAvailable ? (
                   <div className="space-y-2">
                     <p className="text-xs text-amber-800">
-                      Ảnh chỉ giữ tạm đến {c.holdExpiresAt ? new Date(c.holdExpiresAt).toLocaleString("vi-VN") : "24 giờ"}. Duyệt hoặc từ chối xong, ảnh bị xóa ngay.
+                      Ảnh chỉ giữ tạm đến {c.holdExpiresAt ? formatDateTimeVN(c.holdExpiresAt) : "24 giờ"}. Duyệt hoặc từ chối xong, ảnh bị xóa ngay.
                     </p>
                     <div className="grid sm:grid-cols-2 gap-3">
                       {c.hasFront && <HoldImage id={c.documentId} side="front" label="Ảnh căn cước" />}
@@ -924,7 +925,7 @@ export default function AdminDashboard() {
                         <span className="text-xs font-semibold text-slate-400">#{r.reportId}</span>
                       </div>
                       <span className="text-xs text-slate-400">
-                        {new Date(r.createdAt).toLocaleString("vi-VN")}
+                        {formatDateTimeVN(r.createdAt)}
                       </span>
                     </div>
 
@@ -1333,7 +1334,7 @@ export default function AdminDashboard() {
                           </p>
                         )}
                         <span className="text-[10px] text-slate-400 block mt-0.5">
-                          {new Date(rev.createdAt).toLocaleDateString("vi-VN")}
+                          {formatDateVN(rev.createdAt)}
                         </span>
                       </td>
                       <td className="p-3">
@@ -1714,7 +1715,7 @@ export default function AdminDashboard() {
               return (
                 <div className="mt-3 space-y-2">
                   <p className="text-sm font-semibold text-emerald-700">
-                    Đã chuyển · {new Date(confirmedAt).toLocaleString("vi-VN")}
+                    Đã chuyển · {formatDateTimeVN(confirmedAt)}
                   </p>
                   {confirmedProofUrl && (
                     <a
@@ -1878,7 +1879,7 @@ export default function AdminDashboard() {
                                       Lệnh rút #{w.withdrawalId} · {w.tutorName || `Gia sư #${w.tutorId}`}
                                     </p>
                                     <p className="text-xs text-slate-500">
-                                      {w.tutorEmail} · Tạo lúc {new Date(w.createdAt).toLocaleString("vi-VN")}
+                                      {w.tutorEmail} · Tạo lúc {formatDateTimeVN(w.createdAt)}
                                     </p>
                                   </div>
                                   <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${

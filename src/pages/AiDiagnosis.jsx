@@ -26,7 +26,7 @@ import {
 import { diagnoseHomework, getMyDiagnoses } from "../api/ai";
 import { isLoggedIn, loginPath, logout } from "../auth";
 import { API_ORIGIN } from "../api/axiosClient";
-import { fileHref } from "../utils/format";
+import { fileHref, formatDateVN } from "../utils/format";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 
 function normalizeDiagnosis(d) {
@@ -527,7 +527,7 @@ export default function AiDiagnosis() {
                         Ảnh bài tập đã tải lên
                       </span>
                       <span className="text-[11px] font-mono text-slate-400">
-                        {result.createdAt ? new Date(result.createdAt).toLocaleDateString("vi-VN") : "Hôm nay"}
+                        {result.createdAt ? formatDateVN(result.createdAt) : "Hôm nay"}
                       </span>
                     </div>
 
@@ -868,7 +868,7 @@ export default function AiDiagnosis() {
                           {item.subjectName}
                         </span>
                         <span className="text-[10px] text-slate-400">
-                          {item.createdAt ? new Date(item.createdAt).toLocaleDateString("vi-VN") : "Gần đây"}
+                          {item.createdAt ? formatDateVN(item.createdAt) : "Gần đây"}
                         </span>
                       </div>
                       <h4 className="text-xs font-bold text-slate-900 truncate">

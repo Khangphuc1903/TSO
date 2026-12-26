@@ -6,6 +6,7 @@ import LocationFields from "../components/LocationFields";
 import { getUser, isLoggedIn } from "../auth";
 import { applyEkycResult, getEkycConfig, getTutorIdentity, getTutorWorkspace, submitManualIdentity } from "../api/study";
 import { invalidateTutorGate, loadTutorGate } from "../tutorGate";
+import { formatDateTimeVN } from "../utils/format";
 
 function genderLabel(value) {
   if (value === "Male" || value === "Nam") return "Nam";
@@ -293,7 +294,7 @@ export default function TutorIdentity() {
                 <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                   Đã gửi hồ sơ xác thực CCCD, đang chờ Admin duyệt.
                   {status?.holdExpiresAt
-                    ? ` Ảnh đối chiếu được lưu tạm đến ${new Date(status.holdExpiresAt).toLocaleString("vi-VN")} rồi tự động xóa.`
+                    ? ` Ảnh đối chiếu được lưu tạm đến ${formatDateTimeVN(status.holdExpiresAt)} rồi tự động xóa.`
                     : ""}
                 </p>
               )}

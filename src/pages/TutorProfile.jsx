@@ -34,7 +34,7 @@ import { wishlistApi } from "../api/wishlist";
 import WishlistButton from "../components/WishlistButton";
 import { useCart } from "../context/CartContext";
 import { API_ORIGIN } from "../api/axiosClient";
-import { fileHref, formatVnd, slotHours } from "../utils/format";
+import { fileHref, formatVnd, slotHours, formatDateVN } from "../utils/format";
 import { addDaysStr, addMonthsStr } from "../utils/billingCycle";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 
@@ -1678,7 +1678,7 @@ export default function TutorProfile() {
                             <p className="font-medium text-slate-900">{item.reviewerName}</p>
                             <div className="flex items-center gap-3">
                               <span className="text-xs text-slate-400">
-                                {item.createdAt ? new Date(item.createdAt).toLocaleDateString("vi-VN") : ""}
+                                {item.createdAt ? formatDateVN(item.createdAt) : ""}
                               </span>
                               {isOwnProfile && (
                                 <button

@@ -51,6 +51,12 @@ export function formatDateTimeVN(value) {
   return p ? `${p.hour}:${p.minute} ${p.day}/${p.month}/${p.year}` : "";
 }
 
+/** Giờ Việt Nam dạng "HH:mm", dùng cho tin nhắn. */
+export function formatTimeVN(value) {
+  const p = vnParts(value);
+  return p ? `${p.hour}:${p.minute}` : "";
+}
+
 /** Ngày dạng "dd/MM/yyyy". Chuỗi chỉ có ngày (yyyy-MM-dd) giữ nguyên ngày, không đổi múi giờ. */
 export function formatDateVN(value) {
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? "").trim());

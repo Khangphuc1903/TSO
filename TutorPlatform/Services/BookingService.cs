@@ -860,7 +860,7 @@ public class BookingService
 
             booking.Status = "Excused";
             booking.CancelledBy = userId;
-            booking.CancelledAt = DateTime.Now;
+            booking.CancelledAt = DateTime.UtcNow;
             booking.CancellationReason = $"Nghỉ được duyệt: {request.Reason}";
             if (booking.Slot is { IsRecurring: false })
                 booking.Slot.IsBooked = false;
@@ -1220,7 +1220,7 @@ public class BookingService
         using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
 
         booking.Status = "Rejected";
-        booking.CancelledAt = DateTime.Now;
+        booking.CancelledAt = DateTime.UtcNow;
         booking.CancelledBy = tutorId;
         if (booking.SlotId is int slotId)
         {
@@ -1387,7 +1387,7 @@ public class BookingService
         }
 
         booking.Status = "Confirmed";
-        booking.ConfirmedAt = DateTime.Now;
+        booking.ConfirmedAt = DateTime.UtcNow;
         if (booking.SlotId is int slotId)
         {
             var slot = await _db.AvailabilitySlots.FirstOrDefaultAsync(s => s.SlotId == slotId, cancellationToken);
@@ -1505,7 +1505,7 @@ public class BookingService
         if (finished)
         {
             booking.Status = "Completed";
-            booking.CompletedAt = DateTime.Now;
+            booking.CompletedAt = DateTime.UtcNow;
         }
         await _db.SaveChangesAsync(cancellationToken);
 

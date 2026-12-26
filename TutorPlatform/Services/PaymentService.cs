@@ -550,7 +550,7 @@ public class PaymentService
         if (sosSessionId == null && booking != null && booking.Status == "Pending")
         {
             booking.Status = "Confirmed";
-            booking.ConfirmedAt ??= DateTime.Now;
+            booking.ConfirmedAt ??= DateTime.UtcNow;
             if (booking.SlotId is int slotId)
             {
                 var slot = await _db.AvailabilitySlots.FirstOrDefaultAsync(s => s.SlotId == slotId, ct);

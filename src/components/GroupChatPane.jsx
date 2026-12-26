@@ -7,6 +7,7 @@ import { getStudyGroup, getStudyGroupMessages, leaveStudyGroup, sendStudyGroupAt
 import { openConversation } from "../api/study";
 import { ChatComposer, ChatMessageBody } from "./ChatMedia";
 import ConfirmModal from "./ui/ConfirmModal";
+import { formatTimeVN } from "../utils/format";
 
 export default function GroupChatPane({ groupId, title, members: membersProp = [], onLeftGroup, className = "" }) {
   const navigate = useNavigate();
@@ -147,7 +148,7 @@ export default function GroupChatPane({ groupId, title, members: membersProp = [
                   <ChatMessageBody m={m} mine={mine} />
                   {m.sentAt && (
                     <p className={`text-[10px] mt-1 ${mine ? "text-white/70" : "text-slate-400"}`}>
-                      {new Date(m.sentAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
+                      {formatTimeVN(m.sentAt)}
                     </p>
                   )}
                 </div>

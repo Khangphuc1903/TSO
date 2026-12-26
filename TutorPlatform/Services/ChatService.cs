@@ -42,7 +42,7 @@ public class ChatService
                 User1Id = Math.Min(userId, otherUserId),
                 User2Id = Math.Max(userId, otherUserId),
                 BookingId = bookingId,
-                CreatedAt = DateTime.Now
+                CreatedAt = DateTime.UtcNow
             };
             _db.Conversations.Add(conv);
             await _db.SaveChangesAsync(cancellationToken);
@@ -135,7 +135,7 @@ public class ChatService
             AttachmentUrl = attachmentUrl,
             AttachmentType = attachmentType,
             IsRead = false,
-            SentAt = DateTime.Now
+            SentAt = DateTime.UtcNow
         };
         _db.Messages.Add(msg);
         conv.LastMessageAt = msg.SentAt;
