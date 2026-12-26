@@ -163,7 +163,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 builder.Services.AddSingleton<IUserIdProvider, NameUserIdProvider>();
-builder.Services.AddSignalR();
+// Nét vẽ bảng trắng SOS có thể vượt giới hạn mặc định 32 KB và làm rớt kết nối.
+builder.Services.AddSignalR(options => options.MaximumReceiveMessageSize = 128 * 1024);
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<CloudinaryStorageService>();
 builder.Services.AddScoped<EmailService>();
@@ -301,6 +302,16 @@ try
 catch (Exception ex)
 {
     app.Logger.LogWarning(ex, "Không thể tự động nạp chuyên đề kiến thức lúc khởi động.");
+}
+
+try
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<TutorPlatformDbContext>().EnsureSosChatSchemaAsync();
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(ex, "Không tạo được bảng SosSessionMessages. Chat trong phòng SOS sẽ không hoạt động.");
 }
 
 app.UseSwagger();

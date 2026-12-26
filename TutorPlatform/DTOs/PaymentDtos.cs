@@ -87,4 +87,7 @@ public class UserPaymentHistoryDto
     public string? TransactionCode { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? PaidAt { get; set; }
+    /// <summary>Ngày học theo giờ Việt Nam, dạng yyyy-MM-dd.</summary>
+    public DateOnly? ScheduledDate { get; set; }
+    public TimeOnly? StartTime { get; set; }
 }

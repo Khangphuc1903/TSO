@@ -8,6 +8,7 @@ public partial class SosSession
     public int RequestId { get; set; }
     public int StudentId { get; set; }
     public int TutorId { get; set; }
+    /// <summary>Chỉ còn ở phiên cũ. Phiên mới chat qua SosSessionMessages.</summary>
     public int? ConversationId { get; set; }
     public string? VideoRoomId { get; set; }
     public DateTime StartedAt { get; set; }
@@ -20,6 +21,8 @@ public partial class SosSession
     public string? PayoutProofUrl { get; set; }
     public int? BookingId { get; set; }
     public string? GatewayTransactionId { get; set; }
+
+    public bool HasEnded(DateTime utcNow) => EndedAt != null || (EndsAt != null && EndsAt <= utcNow);
 
     public virtual SosRequest Request { get; set; } = null!;
     public virtual User Student { get; set; } = null!;

@@ -10,6 +10,13 @@ namespace TutorPlatform.Hubs;
 [Authorize]
 public class AppHub : Hub
 {
+    private const int MaxWhiteboardPayloadLength = 32_000;
+
+    private static readonly HashSet<string> WhiteboardActions = new(StringComparer.Ordinal)
+    {
+        "stroke", "rect", "arrow", "text", "set-bg", "undo", "clear", "sync-request", "sync-state"
+    };
+
     private readonly TutorPlatformDbContext _db;
 
     public AppHub(TutorPlatformDbContext db) => _db = db;
@@ -86,6 +93,32 @@ public class AppHub : Hub
             sessionId,
             type,
             payload,
+            fromUserId = userId
+        });
+    }
+
+    /// <summary>Chuyển tiếp thao tác bảng trắng cho người còn lại trong phòng. Server không lưu nét vẽ.</summary>
+    public async Task SosWhiteboardAction(int sessionId, string actionType, string payloadJson)
+    {
+        if (!int.TryParse(Context.UserIdentifier, out var userId))
+            throw new HubException("Không xác định được người dùng.");
+        if (!WhiteboardActions.Contains(actionType ?? ""))
+            throw new HubException("Thao tác bảng trắng không hợp lệ.");
+        if (payloadJson is null || payloadJson.Length > MaxWhiteboardPayloadLength)
+            throw new HubException("Dữ liệu bảng trắng quá lớn.");
+
+        var session = await _db.SosSessions.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.SessionId == sessionId && (s.StudentId == userId || s.TutorId == userId));
+        if (session is null)
+            throw new HubException("Bạn không có quyền tham gia phiên SOS này.");
+        if (actionType != "sync-request" && session.HasEnded(DateTime.UtcNow))
+            throw new HubException("Phiên SOS đã kết thúc, bảng trắng đã khóa.");
+
+        await Clients.OthersInGroup($"sos-session-{sessionId}").SendAsync("SosWhiteboardAction", new
+        {
+            sessionId,
+            actionType,
+            payloadJson,
             fromUserId = userId
         });
     }

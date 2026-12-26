@@ -71,3 +71,22 @@ public sealed class SosReviewDto
     public byte Rating { get; set; }
     public string? Comment { get; set; }
 }
+
+public sealed class SendSosMessageDto
+{
+    [MaxLength(4000)]
+    public string? Content { get; set; }
+}
+
+public sealed class SosMessageDto
+{
+    public int SosMessageId { get; set; }
+    public int SessionId { get; set; }
+    public int SenderId { get; set; }
+    public string SenderName { get; set; } = null!;
+    public string? SenderAvatarUrl { get; set; }
+    public string Content { get; set; } = null!;
+    public string? AttachmentUrl { get; set; }
+    public string? AttachmentType { get; set; }
+    public DateTime SentAt { get; set; }
+}

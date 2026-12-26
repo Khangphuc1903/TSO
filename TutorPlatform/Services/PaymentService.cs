@@ -933,8 +933,11 @@ public class PaymentService
             Status = p.Status,
             PaymentMethod = p.PaymentMethod,
             TransactionCode = p.TransactionCode,
-            CreatedAt = p.CreatedAt,
-            PaidAt = p.PaidAt
+            // DB lưu UTC nhưng EF đọc lên không kèm Kind; gắn lại để JSON có hậu tố Z.
+            CreatedAt = DateTime.SpecifyKind(p.CreatedAt, DateTimeKind.Utc),
+            PaidAt = p.PaidAt is DateTime paidAt ? DateTime.SpecifyKind(paidAt, DateTimeKind.Utc) : null,
+            ScheduledDate = p.Booking?.ScheduledDate,
+            StartTime = p.Booking?.StartTime
         }).ToList();
     }
 

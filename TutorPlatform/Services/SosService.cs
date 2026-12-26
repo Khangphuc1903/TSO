@@ -454,7 +454,6 @@ public sealed class SosService
 
         var now = DateTime.UtcNow;
         SosRequest claimed;
-        Conversation conversation;
         SosSession session;
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         try
@@ -470,40 +469,13 @@ public sealed class SosService
 
         claimed = await _db.SosRequests.AsNoTracking().Include(r => r.Subject)
             .SingleAsync(r => r.RequestId == requestId, cancellationToken);
-        var user1 = Math.Min(claimed.StudentId, tutorId);
-        var user2 = Math.Max(claimed.StudentId, tutorId);
-        var found = await _db.Conversations
-            .FirstOrDefaultAsync(c => c.User1Id == user1 && c.User2Id == user2 && c.GroupId == null, cancellationToken);
-        if (found is null)
-        {
-            found = new Conversation
-            {
-                User1Id = user1,
-                User2Id = user2,
-                CreatedAt = now
-            };
-            _db.Conversations.Add(found);
-            await _db.SaveChangesAsync(cancellationToken);
-        }
-        conversation = found;
-
         var duration = await GetSettingIntAsync("SosDurationMinutes", 15, cancellationToken);
-        var conversationUpdated = await _db.SosRequests
-            .Where(r => r.RequestId == requestId &&
-                        r.Status == "Claimed" &&
-                        r.ClaimedByTutorId == tutorId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(
-                r => r.ConversationId, conversation.ConversationId), cancellationToken);
-        if (conversationUpdated != 1)
-            throw new InvalidOperationException("Không thể cập nhật yêu cầu SOS đã nhận.");
-        claimed.ConversationId = conversation.ConversationId;
         var sessionEndsAt = now.AddMinutes(duration);
         session = new SosSession
         {
             RequestId = claimed.RequestId,
             StudentId = claimed.StudentId,
             TutorId = tutorId,
-            ConversationId = conversation.ConversationId,
             StartedAt = now,
             EndsAt = sessionEndsAt,
             DurationMinutes = duration,
@@ -569,9 +541,9 @@ public sealed class SosService
         }
 
         await _hub.Clients.User(claimed.StudentId.ToString()).SendAsync("SosRequestClaimed",
-            new { requestId, tutorId, conversationId = conversation.ConversationId, sessionId = session.SessionId }, cancellationToken);
+            new { requestId, tutorId, sessionId = session.SessionId }, cancellationToken);
         await _hub.Clients.User(tutorId.ToString()).SendAsync("SosSessionStarted",
-            new { requestId, conversationId = conversation.ConversationId, sessionId = session.SessionId }, cancellationToken);
+            new { requestId, sessionId = session.SessionId }, cancellationToken);
 
         var otherTutorIds = (await SubjectTutorIdsAsync(claimed.SubjectId, cancellationToken))
             .Where(id => id != tutorId)
@@ -656,6 +628,83 @@ public sealed class SosService
             await EnsurePayableBookingAsync(session, cancellationToken);
         return await WithReviewAsync(session, userId, cancellationToken);
     }
+
+    public async Task<List<SosMessageDto>> ListMessagesAsync(int userId, int sessionId, CancellationToken cancellationToken)
+    {
+        await RequireParticipantAsync(userId, sessionId, cancellationToken);
+        var items = await _db.SosSessionMessages.AsNoTracking()
+            .Include(m => m.Sender)
+            .Where(m => m.SessionId == sessionId)
+            .OrderBy(m => m.SentAt).ThenBy(m => m.SosMessageId)
+            .ToListAsync(cancellationToken);
+        return items.Select(m => MapMessage(m, m.Sender)).ToList();
+    }
+
+    public async Task<SosMessageDto> SendMessageAsync(
+        int userId,
+        int sessionId,
+        string? content,
+        IFormFile? file,
+        CancellationToken cancellationToken)
+    {
+        // Kiểm tra quyền và trạng thái phiên trước khi tải tệp lên kho lưu trữ.
+        var session = await RequireParticipantAsync(userId, sessionId, cancellationToken);
+        if (session.HasEnded(DateTime.UtcNow))
+            throw new InvalidOperationException("Phiên SOS đã kết thúc, không thể gửi tin nhắn.");
+        if (content is { Length: > 4000 })
+            throw new InvalidOperationException("Tin nhắn tối đa 4000 ký tự.");
+        if (string.IsNullOrWhiteSpace(content) && file is null)
+            throw new InvalidOperationException("Nhập tin nhắn hoặc đính kèm ảnh/tệp.");
+
+        string? attachmentUrl = null;
+        string? attachmentType = null;
+        if (file is not null)
+        {
+            (attachmentUrl, attachmentType) = await ChatAttachmentStore.SaveAsync(
+                _storage, file, "sos-chat", cancellationToken);
+        }
+
+        var sender = await _db.Users.AsNoTracking().SingleAsync(u => u.UserId == userId, cancellationToken);
+        var message = new SosSessionMessage
+        {
+            SessionId = sessionId,
+            SenderId = userId,
+            Content = ChatAttachmentStore.FallbackContent(content, attachmentType),
+            AttachmentUrl = attachmentUrl,
+            AttachmentType = attachmentType,
+            SentAt = DateTime.UtcNow
+        };
+        _db.SosSessionMessages.Add(message);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var dto = MapMessage(message, sender);
+        await _hub.Clients.Group($"sos-session-{sessionId}")
+            .SendAsync("SosMessageReceived", dto, cancellationToken);
+        return dto;
+    }
+
+    private async Task<SosSession> RequireParticipantAsync(int userId, int sessionId, CancellationToken cancellationToken)
+    {
+        var session = await _db.SosSessions.AsNoTracking()
+            .SingleOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
+            ?? throw new KeyNotFoundException("Không tìm thấy phiên SOS.");
+        if (session.StudentId != userId && session.TutorId != userId)
+            throw new UnauthorizedAccessException();
+        return session;
+    }
+
+    private static SosMessageDto MapMessage(SosSessionMessage message, User sender) => new()
+    {
+        SosMessageId = message.SosMessageId,
+        SessionId = message.SessionId,
+        SenderId = message.SenderId,
+        SenderName = sender.FullName,
+        SenderAvatarUrl = sender.AvatarUrl,
+        Content = message.Content,
+        AttachmentUrl = message.AttachmentUrl,
+        AttachmentType = message.AttachmentType,
+        SentAt = AsUtc(message.SentAt)
+    };
 
     public async Task<SosSessionDto> EndSessionAsync(
         int userId,

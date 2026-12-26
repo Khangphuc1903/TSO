@@ -78,3 +78,21 @@ export async function reviewSosSession(sessionId, { rating, comment }) {
   const res = await axiosClient.post(`/sos/sessions/${sessionId}/review`, { rating, comment });
   return res.data;
 }
+
+export async function getSosMessages(sessionId) {
+  const res = await axiosClient.get(`/sos/sessions/${sessionId}/messages`);
+  return res.data;
+}
+
+export async function sendSosMessage(sessionId, content) {
+  const res = await axiosClient.post(`/sos/sessions/${sessionId}/messages`, { content });
+  return res.data;
+}
+
+export async function sendSosAttachment(sessionId, { content, file }) {
+  const data = new FormData();
+  if (content) data.append("content", content);
+  data.append("file", file);
+  const res = await axiosClient.post(`/sos/sessions/${sessionId}/messages/attachment`, data);
+  return res.data;
+}
