@@ -45,6 +45,7 @@ public class StudyGroupServiceTests
         {
             Title = "Nhóm ôn thi Toán",
             SubjectId = 999,
+            EducationLevel = "THPT",
             City = "Hà Nội",
             District = "Quận Ba Đình"
         }, CancellationToken.None);
@@ -76,6 +77,7 @@ public class StudyGroupServiceTests
         {
             Title = "Nhóm Toán 12",
             SubjectId = 1,
+            EducationLevel = "THPT",
             City = "Hà Nội",
             District = "Ba Đình",
             MaxMembers = 5,

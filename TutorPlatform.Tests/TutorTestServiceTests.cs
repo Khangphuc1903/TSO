@@ -22,7 +22,7 @@ public class TutorTestServiceTests
 
         var questions = await service.GetPedagogicalTestQuestionsAsync(1, CancellationToken.None);
         Assert.True(questions.Success);
-        Assert.Equal(new[] { 7, 8 }, questions.Data!.Questions.Select(question => question.QuestionId).ToArray());
+        Assert.Equal(new[] { 7, 8 }, questions.Data!.Questions.Select(question => question.QuestionId).OrderBy(id => id).ToArray());
 
         var failed = await service.SubmitPedagogicalTestAsync(1, new SubmitTutorPedagogicalTestDto
         {
@@ -36,6 +36,11 @@ public class TutorTestServiceTests
         Assert.False(failed.Data!.IsPassed);
         Assert.Equal(1, failed.Data.AttemptNumber);
         Assert.Equal("Không đạt", (await service.GetPedagogicalTestStatusAsync(1, CancellationToken.None)).Status);
+
+        // Giả lập đã qua thời gian chờ làm lại bài test
+        var firstPedAttempt = db.TutorTestAttempts.Single();
+        firstPedAttempt.SubmittedAt = DateTime.UtcNow.AddDays(-8);
+        await db.SaveChangesAsync();
 
         var passed = await service.SubmitPedagogicalTestAsync(1, new SubmitTutorPedagogicalTestDto
         {
@@ -56,7 +61,9 @@ public class TutorTestServiceTests
         Assert.Equal("Pedagogical", attempt.TestType);
         Assert.Null(attempt.SubjectId);
         Assert.Null(attempt.GradeLevel);
-        Assert.Empty(await service.ListAttemptsAsync(1, CancellationToken.None));
+        var listedAttempts = await service.ListAttemptsAsync(1, CancellationToken.None);
+        Assert.Equal(2, listedAttempts.Count);
+        Assert.All(listedAttempts, item => Assert.Equal("Pedagogical", item.TestType));
         Assert.NotEmpty(await service.ListTestsAsync(1, CancellationToken.None));
     }
 
@@ -76,13 +83,15 @@ public class TutorTestServiceTests
         await db.SaveChangesAsync();
 
         var catalog = await new TutorTestService(db).ListCatalogAsync(1, CancellationToken.None);
-        Assert.Equal(new[] { "THCS", "THPT" }, catalog.Select(l => l.EducationLevel).ToArray());
-        Assert.Single(catalog[0].Subjects);
-        Assert.Equal("Toán", catalog[0].Subjects[0].SubjectName);
-        Assert.Equal(1, catalog[0].Subjects[0].SubjectId);
-        Assert.Equal(2, catalog[0].Subjects[0].QuestionCount);
-        Assert.Single(catalog[1].Subjects);
-        Assert.Equal("Vật Lý", catalog[1].Subjects[0].SubjectName);
+        Assert.Equal(new[] { "Tiểu học", "THCS", "THPT" }, catalog.Select(l => l.EducationLevel).ToArray());
+        var thcs = catalog.Single(l => l.EducationLevel == "THCS");
+        var thpt = catalog.Single(l => l.EducationLevel == "THPT");
+        Assert.Equal(2, thcs.Subjects.Count);
+        var toanThcs = thcs.Subjects.Single(s => s.SubjectId == 1);
+        Assert.Equal(2, toanThcs.QuestionCount);
+        Assert.Equal(2, thpt.Subjects.Count);
+        var lyThpt = thpt.Subjects.Single(s => s.SubjectId == 3);
+        Assert.Equal(1, lyThpt.QuestionCount);
     }
 
     [Fact]
@@ -98,7 +107,7 @@ public class TutorTestServiceTests
         var q8 = await service.GetQuestionsAsync(1, 8, "Lớp 8", CancellationToken.None);
         Assert.True(q8.Success);
         Assert.Equal("Lớp 8", q8.Data!.GradeLevel);
-        Assert.Equal(new[] { 1, 2 }, q8.Data.Questions.Select(q => q.QuestionId).ToArray());
+        Assert.Equal(new[] { 1, 2 }, q8.Data.Questions.Select(q => q.QuestionId).OrderBy(id => id).ToArray());
         Assert.Equal("THCS", q8.Data.EducationLevel);
 
         // Case 3: THCS + Toán + Lớp 12 => tutor chưa đăng ký tổ hợp này (và không có bài test
@@ -110,7 +119,7 @@ public class TutorTestServiceTests
         // THPT + Toán + Lớp 12 không thể lấy nhầm Toán lớp 8 THCS.
         var highSchool = await service.GetQuestionsAsync(1, 9, "Lớp 12", CancellationToken.None);
         Assert.True(highSchool.Success);
-        Assert.Equal(new[] { 5, 6 }, highSchool.Data!.Questions.Select(q => q.QuestionId).ToArray());
+        Assert.Equal(new[] { 5, 6 }, highSchool.Data!.Questions.Select(q => q.QuestionId).OrderBy(id => id).ToArray());
         Assert.Equal("THPT", highSchool.Data.EducationLevel);
 
         // Case 4+5: chưa làm / chưa nộp => chưa được tính hoàn thành.
@@ -165,7 +174,11 @@ public class TutorTestServiceTests
         Assert.Equal(1, failed.Data.AttemptNumber);
         Assert.False(db.TutorSubjects.Any(ts => ts.TutorId == 1 && ts.SubjectId == 8 && ts.GradeLevel == "Lớp 9" && ts.IsVerified));
 
-        // Case 7: được làm lại.
+        // Case 7: được làm lại sau khi qua thời gian chờ.
+        var firstFailedAttempt = db.TutorTestAttempts.Single(a => a.TutorId == 1 && a.SubjectId == 8 && a.GradeLevel == "Lớp 9");
+        firstFailedAttempt.SubmittedAt = DateTime.UtcNow.AddDays(-8);
+        await db.SaveChangesAsync();
+
         var retry = await service.SubmitAsync(1, new SubmitTutorTestDto
         {
             SubjectId = 8,
