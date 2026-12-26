@@ -9,6 +9,8 @@ public partial class TutorPlatformDbContext
 
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
+        ConfigureSosChat(modelBuilder);
+
         modelBuilder.Entity<StudyGroupMessage>(entity =>
         {
             entity.HasKey(e => e.MessageId);

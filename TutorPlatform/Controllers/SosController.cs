@@ -159,6 +159,43 @@ public sealed class SosController : ControllerBase
         catch (UnauthorizedAccessException) { return Forbid(); }
     }
 
+    [HttpGet("sessions/{sessionId:int}/messages")]
+    public async Task<IActionResult> Messages(int sessionId, CancellationToken cancellationToken)
+    {
+        if (CurrentUserId is not int userId) return Unauthorized();
+        try { return Ok(await _sos.ListMessagesAsync(userId, sessionId, cancellationToken)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+    }
+
+    [HttpPost("sessions/{sessionId:int}/messages")]
+    public Task<IActionResult> SendMessage(
+        int sessionId,
+        [FromBody] SendSosMessageDto dto,
+        CancellationToken cancellationToken) =>
+        SendMessageCoreAsync(sessionId, dto.Content, null, cancellationToken);
+
+    [HttpPost("sessions/{sessionId:int}/messages/attachment")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(10_000_000)]
+    public Task<IActionResult> SendAttachment(
+        int sessionId,
+        [FromForm] string? content,
+        IFormFile file,
+        CancellationToken cancellationToken) =>
+        SendMessageCoreAsync(sessionId, content, file, cancellationToken);
+
+    private async Task<IActionResult> SendMessageCoreAsync(
+        int sessionId, string? content, IFormFile? file, CancellationToken cancellationToken)
+    {
+        if (CurrentUserId is not int userId) return Unauthorized();
+        try { return Ok(await _sos.SendMessageAsync(userId, sessionId, content, file, cancellationToken)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
     [HttpPost("sessions/{sessionId:int}/review")]
     [Authorize(Roles = "Student,Parent")]
     public async Task<IActionResult> ReviewSession(

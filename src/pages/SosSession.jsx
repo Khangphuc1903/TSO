@@ -5,12 +5,19 @@ import { QRCodeSVG } from "qrcode.react";
 import { ChatComposer, ChatMessageBody } from "../components/ChatMedia";
 import { getUser, isLoggedIn } from "../auth";
 import { createAppHub } from "../api/hub";
-import { getMessages, sendMessage, sendMessageAttachment } from "../api/study";
-import { endSosSession, getSosSession, reviewSosSession } from "../api/sos";
+import {
+  endSosSession,
+  getSosMessages,
+  getSosSession,
+  reviewSosSession,
+  sendSosAttachment,
+  sendSosMessage,
+} from "../api/sos";
 import { createPaymentIntent } from "../api/payment";
 import { API_ORIGIN } from "../api/axiosClient";
 import { fileHref, formatVnd } from "../utils/format";
 import MathText from "../components/MathText";
+import SosWhiteboard from "../components/SosWhiteboard";
 
 const RTC_CONFIG = {
   iceServers: [
@@ -20,6 +27,18 @@ const RTC_CONFIG = {
   ],
   iceCandidatePoolSize: 4,
 };
+
+const TABS = [
+  { id: "info", label: "Đề bài" },
+  { id: "board", label: "Bảng trắng" },
+  { id: "chat", label: "Chat" },
+];
+
+function mergeMessages(prev, incoming) {
+  const byId = new Map(prev.map((m) => [Number(m.sosMessageId), m]));
+  incoming.forEach((m) => byId.set(Number(m.sosMessageId), m));
+  return [...byId.values()].sort((a, b) => a.sosMessageId - b.sosMessageId);
+}
 
 function parseServerTime(value) {
   if (!value) return null;
@@ -58,13 +77,17 @@ export default function SosSession() {
   const [reviewing, setReviewing] = useState(false);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const [payment, setPayment] = useState(null);
+  // Chỉ dùng dưới 1024px; màn hình rộng hiện cả 3 cột.
+  const [tab, setTab] = useState("info");
+  const [unread, setUnread] = useState(false);
 
   const autoEndedRef = useRef(false);
-  const bottomRef = useRef(null);
+  const chatListRef = useRef(null);
+  const boardRef = useRef(null);
+  const tabRef = useRef("info");
   const hubRef = useRef(null);
   const hubJoinedRef = useRef(false);
   const joinPromiseRef = useRef(null);
-  const convRef = useRef(0);
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
@@ -75,7 +98,6 @@ export default function SosSession() {
 
   const endsAtMs = parseServerTime(session?.endsAt)?.getTime() || 0;
   const ended = Boolean(session?.endedAt) || (endsAtMs > 0 && endsAtMs <= now);
-  const conversationId = session?.conversationId;
 
   useEffect(() => {
     endedRef.current = ended;
@@ -85,17 +107,31 @@ export default function SosSession() {
   const load = useCallback(async () => {
     const data = await getSosSession(sessionId);
     setSession(data);
-    convRef.current = data?.conversationId || 0;
-    if (data?.conversationId) {
-      try {
-        const msgs = await getMessages(data.conversationId);
-        setMessages(Array.isArray(msgs) ? msgs : []);
-      } catch {
-        setError("Không tải được tin nhắn của phiên SOS.");
-      }
+    try {
+      const msgs = await getSosMessages(sessionId);
+      setMessages((prev) => mergeMessages(prev, Array.isArray(msgs) ? msgs : []));
+    } catch {
+      setError("Không tải được tin nhắn của phiên SOS.");
     }
     return data;
   }, [sessionId]);
+
+  const openTab = useCallback((id) => {
+    tabRef.current = id;
+    setTab(id);
+    if (id === "chat") setUnread(false);
+  }, []);
+
+  const sendBoardAction = useCallback(
+    (type, payload) => {
+      if (!hubRef.current || !hubJoinedRef.current) return;
+      // Lỗi mạng tạm thời được bù khi kết nối lại, vì hai bên đồng bộ toàn bộ bảng.
+      hubRef.current
+        .invoke("SosWhiteboardAction", Number(sessionId), type, JSON.stringify(payload))
+        .catch(() => {});
+    },
+    [sessionId]
+  );
 
   const cleanupMedia = useCallback(() => {
     if (pcRef.current) {
@@ -320,11 +356,19 @@ export default function SosSession() {
     hubRef.current = hub;
     hubJoinedRef.current = false;
 
-    hub.on("ReceiveMessage", (msg) => {
-      if (Number(msg?.conversationId) !== Number(convRef.current)) return;
-      setMessages((prev) =>
-        prev.some((m) => Number(m.messageId) === Number(msg.messageId)) ? prev : [...prev, msg]
-      );
+    hub.on("SosMessageReceived", (msg) => {
+      if (Number(msg?.sessionId) !== Number(sessionId)) return;
+      setMessages((prev) => mergeMessages(prev, [msg]));
+      if (Number(msg.senderId) !== myId && tabRef.current !== "chat") setUnread(true);
+    });
+
+    hub.on("SosWhiteboardAction", (msg) => {
+      if (Number(msg?.sessionId) !== Number(sessionId)) return;
+      try {
+        boardRef.current?.receive(msg.actionType, JSON.parse(msg.payloadJson));
+      } catch {
+        /* bỏ qua gói tin hỏng */
+      }
     });
 
     const closeForEveryone = () => {
@@ -370,6 +414,7 @@ export default function SosSession() {
         setIncoming(payload.payload);
         setCallState("incoming");
         setCallStatus("Có cuộc gọi đến...");
+        openTab("info");
       } else if (payload.type === "answer" && pcRef.current) {
         try {
           await pcRef.current.setRemoteDescription(new RTCSessionDescription(JSON.parse(payload.payload)));
@@ -400,19 +445,17 @@ export default function SosSession() {
     const joinRooms = async () => {
       await hub.invoke("JoinSosSession", Number(sessionId));
       hubJoinedRef.current = true;
-      const data = await getSosSession(sessionId);
-      setSession((prev) => prev || data);
-      if (data?.conversationId) {
-        convRef.current = data.conversationId;
-        await hub.invoke("JoinConversation", data.conversationId);
-      }
+      boardRef.current?.sync();
     };
 
     hub.onreconnected(() => {
       hubJoinedRef.current = false;
-      joinPromiseRef.current = joinRooms().finally(() => {
-        joinPromiseRef.current = null;
-      });
+      joinPromiseRef.current = joinRooms()
+        .then(() => load())
+        .catch(() => {})
+        .finally(() => {
+          joinPromiseRef.current = null;
+        });
     });
 
     joinPromiseRef.current = hub
@@ -431,7 +474,7 @@ export default function SosSession() {
       cleanupMedia();
       hub.stop();
     };
-  }, [sessionId, navigate, load, cleanupMedia, flushIceQueue]);
+  }, [sessionId, myId, navigate, load, openTab, cleanupMedia, flushIceQueue]);
 
   useEffect(() => {
     if (ended) return;
@@ -440,13 +483,10 @@ export default function SosSession() {
   }, [ended]);
 
   useEffect(() => {
-    if (!hubRef.current || !hubJoinedRef.current || !conversationId) return;
-    hubRef.current.invoke("JoinConversation", conversationId).catch(() => {});
-  }, [conversationId]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    // Chỉ cuộn khung chat, không cuộn cả trang khi đang vẽ.
+    const list = chatListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages, tab]);
 
   useEffect(() => {
     if (!session?.endsAt || session.endedAt) return;
@@ -473,14 +513,12 @@ export default function SosSession() {
   }, [now, session?.endsAt, session?.endedAt, sessionId, cleanupMedia]);
 
   const onSend = async ({ content, file }) => {
-    if (!conversationId || ended) return;
+    if (ended) return;
     try {
       const msg = file
-        ? await sendMessageAttachment(conversationId, { content, file })
-        : await sendMessage(conversationId, content);
-      setMessages((prev) =>
-        prev.some((m) => Number(m.messageId) === Number(msg.messageId)) ? prev : [...prev, msg]
-      );
+        ? await sendSosAttachment(sessionId, { content, file })
+        : await sendSosMessage(sessionId, content);
+      setMessages((prev) => mergeMessages(prev, [msg]));
     } catch (err) {
       setError(err.response?.data?.message || "Không gửi được tin.");
     }
@@ -568,12 +606,38 @@ export default function SosSession() {
   }, [ended, myId, session?.studentId, session?.paid, session?.bookingId]);
 
   const peerName = myId === session?.studentId ? session?.tutorName : session?.studentName;
+  const timeLabel = ended ? "00:00" : session?.endsAt ? remainLabel(session.endsAt) : "--:--";
   const qrValue = payment?.qrCode || payment?.checkoutUrl || "";
 
   return (
     <div className="min-h-screen bg-surface">
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 grid lg:grid-cols-[280px_1fr] gap-4">
-        <aside className="bg-white rounded-2xl border border-slate-100 shadow-lg p-4 space-y-3 h-fit">
+      <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-4 lg:py-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="lg:hidden flex items-center gap-2">
+          <div role="tablist" aria-label="Phòng SOS" className="flex flex-1 rounded-xl bg-slate-100 p-1">
+            {TABS.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => openTab(id)}
+                className={`flex-1 h-10 rounded-lg text-sm font-semibold whitespace-nowrap ${
+                  tab === id ? "bg-white text-brand-700 shadow-sm" : "text-slate-600"
+                }`}
+              >
+                {label}
+                {id === "chat" && unread && (
+                  <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-rose-600" aria-label="có tin nhắn mới" />
+                )}
+              </button>
+            ))}
+          </div>
+          <span className={`text-base font-bold tabular-nums ${ended ? "text-slate-400" : "text-rose-600"}`}>{timeLabel}</span>
+        </div>
+        {error && (
+          <div role="alert" className="lg:col-span-12 text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</div>
+        )}
+        <aside className={`${tab === "info" ? "" : "hidden"} lg:block lg:col-span-3 bg-white rounded-2xl border border-slate-100 shadow-lg p-4 space-y-3 h-fit`}>
           <div className="flex items-center justify-between gap-2">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full">
               <Siren size={14} /> SOS {session?.durationMinutes || 15} phút
@@ -587,7 +651,7 @@ export default function SosSession() {
           <h1 className="text-lg font-bold text-slate-900">{session?.subjectName || "Phiên cứu viện"}</h1>
           <p className="text-sm text-slate-500">Với {peerName || "đối phương"}</p>
           <p className={`text-3xl font-black tabular-nums ${ended ? "text-slate-400" : "text-rose-600"}`}>
-            {ended ? "00:00" : session?.endsAt ? remainLabel(session.endsAt) : "--:--"}
+            {timeLabel}
           </p>
           <p className="text-xs text-slate-500">
             Phí {formatVnd(session?.feeAmount)}
@@ -794,15 +858,33 @@ export default function SosSession() {
           </Link>
         </aside>
 
-        <section className="bg-white rounded-2xl border border-slate-100 shadow-lg flex flex-col min-h-[70vh]">
-          {error && <div className="mx-4 mt-3 text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</div>}
-          <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-surface/60">
+        {/* Luôn giữ bảng trong DOM để không mất nét vẽ khi đổi tab. */}
+        <div className={`${tab === "board" ? "" : "hidden"} lg:block lg:col-span-6 min-w-0`}>
+          <SosWhiteboard
+            ref={boardRef}
+            userId={myId}
+            imageUrl={fileHref(session?.imageUrl, API_ORIGIN)}
+            disabled={ended || !session}
+            onAction={sendBoardAction}
+          />
+        </div>
+
+        <section
+          aria-label="Chat SOS"
+          className={`${tab === "chat" ? "flex" : "hidden"} lg:flex lg:col-span-3 min-w-0 bg-white rounded-2xl border border-slate-100 shadow-lg flex-col h-[calc(100dvh-10rem)] min-h-[420px] lg:h-[calc(100dvh-8rem)] overflow-hidden`}
+        >
+          <div ref={chatListRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-surface/60">
+            {messages.length === 0 && (
+              <p className="text-center text-sm text-slate-500">
+                Chưa có tin nhắn. Tin nhắn ở đây chỉ thuộc phiên SOS này.
+              </p>
+            )}
             {messages.map((m) => {
               const mine = Number(m.senderId) === myId;
               return (
-                <div key={m.messageId} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div key={m.sosMessageId} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                   <div
-                    className={`max-w-[75%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
+                    className={`max-w-[85%] min-w-0 break-words rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
                       mine ? "bg-brand-600 text-white rounded-br-md" : "bg-white text-slate-800 border border-slate-100 rounded-bl-md"
                     }`}
                   >
@@ -817,7 +899,6 @@ export default function SosSession() {
                 </div>
               );
             })}
-            <div ref={bottomRef} />
           </div>
           <ChatComposer
             onSend={onSend}
