@@ -764,7 +764,7 @@ export default function MyBookings() {
             >
               {inlineBusyId === b.bookingId ? "Đang hủy..." : "Hủy yêu cầu nghỉ"}
             </button>
-          ) : Number(b.tutorId) !== Number(user?.userId) ? (
+          ) : (
             <>
               <button
                 type="button"
@@ -797,10 +797,6 @@ export default function MyBookings() {
                 Từ chối nghỉ
               </button>
             </>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-200 px-2.5 py-1 text-[11px] font-semibold text-violet-700">
-              Học viên đã gửi yêu cầu nghỉ
-            </span>
           )
         )}
 

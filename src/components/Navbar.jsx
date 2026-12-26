@@ -249,6 +249,18 @@ export default function Navbar() {
             ...(loggedIn ? [{ label: "Báo cáo học tập", to: "/learning-reports" }] : []),
           ];
 
+  const accountLinks = !loggedIn
+    ? [
+        { label: "Đăng nhập", to: "/login" },
+        { label: "Đăng ký", to: "/register" },
+      ]
+    : [
+        { label: "Trang cá nhân", to: "/profile" },
+        ...(!isTutor && !isAdmin ? [{ label: "Yêu thích", to: "/wishlist" }] : []),
+        ...(isTutor && tutorReady ? [{ label: "Ví tiền & Rút tiền", to: "/wallet" }] : []),
+        ...(!isAdmin && (!isTutor || tutorReady) ? [{ label: "Lịch sử thanh toán", to: "/payments" }] : []),
+      ].filter((link) => !navLinks.some((nav) => nav.to === link.to));
+
   const handleLogout = async () => {
     const refreshToken = getRefreshToken();
     try {
@@ -259,6 +271,7 @@ export default function Navbar() {
     invalidateTutorGate();
     logout();
     setMenuOpen(false);
+    setMobileNavOpen(false);
     navigate("/");
   };
 
@@ -325,7 +338,7 @@ export default function Navbar() {
               <Link
                 to="/wishlist"
                 aria-label="Yêu thích"
-                className="flex h-9 w-9 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-rose-200"
+                className="hidden h-9 w-9 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-rose-200 sm:flex"
               >
                 <Heart size={20} />
               </Link>
@@ -346,7 +359,7 @@ export default function Navbar() {
               </Link>
             )}
 
-            <div className="relative">
+            <div className="relative hidden sm:block">
               <button
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
@@ -450,13 +463,13 @@ export default function Navbar() {
           <div className="flex items-center gap-2 sm:gap-3">
             <Link
               to="/login"
-              className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-white/85 transition hover:bg-white/10 sm:inline-flex focus-ring"
+              className="inline-flex whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold text-white ring-1 ring-white/30 transition hover:bg-white/10 sm:text-white/85 sm:ring-0 focus-ring"
             >
               Đăng nhập
             </Link>
             <Link
               to="/register"
-              className="rounded-xl bg-[#0D9488] px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-[#0F766E] focus-ring"
+              className="hidden whitespace-nowrap rounded-xl bg-[#0D9488] px-4 py-2 text-sm font-semibold text-white shadow-md sm:inline-flex transition hover:bg-[#0F766E] focus-ring"
             >
               Đăng ký
             </Link>
@@ -473,7 +486,7 @@ export default function Navbar() {
           </button>
         </div>
         {mobileNavOpen && (
-          <nav className="absolute inset-x-0 top-full z-50 border-b border-white/10 bg-[#0F294A] px-4 pb-4 pt-2 shadow-pop animate-scale-in lg:hidden">
+          <nav className="absolute inset-x-0 top-full z-50 max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-b border-white/10 bg-[#0F294A] px-4 pb-4 pt-2 shadow-pop animate-scale-in lg:hidden">
             {navLinks.map((link) => (
               <Link
                 key={`m-${link.to}`}
@@ -488,6 +501,29 @@ export default function Navbar() {
                 {link.label}
               </Link>
             ))}
+            {/* Dưới 640px các mục tài khoản nằm ở đây thay cho ảnh đại diện trên header */}
+            <div className="mt-2 border-t border-white/10 pt-2 sm:hidden">
+              {accountLinks.map((link) => (
+                <Link
+                  key={`a-${link.to}`}
+                  to={link.to}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="block rounded-xl px-3 py-2.5 text-sm font-semibold text-white/80 transition hover:bg-white/10 hover:text-white"
+                >
+                  {link.label}
+                </Link>
+              ))}
+              {loggedIn && (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-200 transition hover:bg-white/10"
+                >
+                  <LogOut size={16} />
+                  Đăng xuất
+                </button>
+              )}
+            </div>
           </nav>
         )}
       </div>

@@ -43,8 +43,6 @@ public class WishlistController : ControllerBase
             {
                 TutorId = tp.TutorId,
                 FullName = tp.Tutor?.FullName,
-                Email = tp.Tutor?.Email,
-                PhoneNumber = tp.Tutor?.PhoneNumber,
                 City = tp.Tutor?.City,
                 District = tp.Tutor?.District,
                 AvatarUrl = tp.Tutor?.AvatarUrl,

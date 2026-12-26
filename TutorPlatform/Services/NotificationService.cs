@@ -55,6 +55,22 @@ public class NotificationService
         }, cancellationToken);
     }
 
+    public async Task NotifyAdminsAsync(
+        string type,
+        string title,
+        string? content,
+        string? relatedType = null,
+        int? relatedId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var adminIds = await _db.Users
+            .Where(u => u.Role.RoleName == "Admin" && u.Status == "Active")
+            .Select(u => u.UserId)
+            .ToListAsync(cancellationToken);
+        foreach (var adminId in adminIds)
+            await NotifyAsync(adminId, type, title, content, relatedType, relatedId, cancellationToken);
+    }
+
     public Task<int> CountUnreadAsync(int userId, CancellationToken cancellationToken = default)
         => _db.Notifications.AsNoTracking().CountAsync(n => n.UserId == userId && !n.IsRead, cancellationToken);
 

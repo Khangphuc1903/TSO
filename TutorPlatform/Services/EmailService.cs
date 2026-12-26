@@ -14,7 +14,7 @@ namespace TutorPlatform.Services
             var username = smtp["Username"] ?? "";
             var password = smtp["Password"] ?? "";
 
-            if (string.IsNullOrWhiteSpace(username) || username.Contains("DÁN_"))
+            if (string.IsNullOrWhiteSpace(username) || username.Contains("DÁN_") || string.IsNullOrWhiteSpace(password))
             {
                 Console.WriteLine($"[EMAIL SKIPPED] To={toEmail} Subject={subject}\n{htmlBody}");
                 return;

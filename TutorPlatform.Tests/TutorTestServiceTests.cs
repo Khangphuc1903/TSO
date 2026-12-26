@@ -415,6 +415,17 @@ public class TutorTestServiceTests
         Assert.True(pedagogicalPassed.Success);
         Assert.True(pedagogicalPassed.Data!.IsPassed);
 
+        // Đạt mọi bài test nhưng CCCD chưa được duyệt => vẫn không được công bố, không tự thành Verified.
+        ok = await workspace.UpdateProfileAsync(1, PublishDto(), CancellationToken.None);
+        Assert.False(ok.Success);
+        Assert.Contains("CCCD", ok.Message);
+        Assert.Equal("Pending", db.TutorProfiles.Single(p => p.TutorId == 1).VerificationStatus);
+        Assert.False(db.TutorProfiles.Single(p => p.TutorId == 1).IsPublished);
+
+        db.IdentityDocuments.Add(new IdentityDocument { TutorId = 1, IdCardFrontUrl = "", IdCardBackUrl = "", Status = "Approved" });
+        db.TutorProfiles.Single(p => p.TutorId == 1).VerificationStatus = "Verified";
+        await db.SaveChangesAsync();
+
         ok = await workspace.UpdateProfileAsync(1, PublishDto(), CancellationToken.None);
         Assert.True(ok.Success);
         Assert.True(db.TutorProfiles.Single(p => p.TutorId == 1).IsPublished);

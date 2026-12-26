@@ -190,7 +190,9 @@ public class WalletService
 
             var subjectName = s.Request?.Subject?.SubjectName ?? "SOS";
             var studentName = s.Student?.FullName ?? "Học viên";
-            var isPaidDirectly = s.TutorPaidAt != null || s.PayoutStatus == "Paid";
+            // Chỉ TutorPaidAt chứng minh admin đã chuyển tiền. Dữ liệu cũ ghi PayoutStatus = "Paid"
+            // ngay khi gia sư nhận ca, nên không dùng cột đó để tính tiền.
+            var isPaidDirectly = s.TutorPaidAt != null;
             var isDone = s.EndedAt != null || s.EndsAt <= nowUtc;
 
             if (isPaidDirectly)

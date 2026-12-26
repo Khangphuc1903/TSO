@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import {
   CheckCircle2,
@@ -22,6 +22,67 @@ import { getMyBookings, openConversation } from "../api/study";
 import { avatarUrl } from "../auth";
 import { useCart } from "../context/CartContext";
 
+const POLL_MS = 4000;
+const MAX_WAIT_MS = 2 * 60 * 1000;
+
+/** Kết quả chỉ dựa trên dữ liệu server: success | refund | closed | failed | waiting. */
+function resolveOutcome(payment, bookings, expectedCount) {
+  const isPaid = (b) => b.status === "Confirmed" || b.status === "Completed" || b.paymentStatus === "Success";
+  const isRefunded = (status) => status === "Refunded" || status === "PartiallyRefunded";
+  const isClosed = (b) => ["Cancelled", "Rejected", "Excused"].includes(b.status);
+
+  if (isRefunded(payment?.status) || bookings.some((b) => isRefunded(b.paymentStatus))) return "refund";
+  if (expectedCount > 1) {
+    if (bookings.length === expectedCount && bookings.every(isPaid)) return "success";
+  } else if (payment?.status === "Success" || (bookings.length > 0 && bookings.every(isPaid))) {
+    return "success";
+  }
+  if (bookings.some(isClosed)) return "closed";
+  if (payment?.status === "Failed") return "failed";
+  return "waiting";
+}
+
+const NOTICES = {
+  waiting: {
+    tone: "wait",
+    title: "Đang chờ ngân hàng xác nhận",
+    text: "Hệ thống tự kiểm tra lại sau mỗi vài giây. Nếu bạn đã chuyển khoản, vui lòng không chuyển thêm lần nữa.",
+  },
+  slow: {
+    tone: "wait",
+    title: "Chưa nhận được xác nhận từ ngân hàng",
+    text: "Nếu bạn đã chuyển khoản, đừng chuyển lại. Hãy kiểm tra lại sau ít phút hoặc xem trong Lịch sử thanh toán.",
+    canRecheck: true,
+  },
+  userCancelled: {
+    tone: "error",
+    title: "Bạn đã hủy thanh toán",
+    text: "Chưa có khoản tiền nào được ghi nhận. Bạn vẫn có thể thanh toán lại trước hạn.",
+    canPay: true,
+  },
+  failed: {
+    tone: "error",
+    title: "Thanh toán không thành công",
+    text: "Giao dịch chưa hoàn tất. Bạn có thể mở lại trang thanh toán để tạo mã mới.",
+    canPay: true,
+  },
+  refund: {
+    tone: "error",
+    title: "Khoản thanh toán được hoàn lại",
+    text: "Hệ thống đã nhận tiền nhưng buổi học đã hủy hoặc đã được thanh toán trước đó. Hãy lưu tài khoản ngân hàng trong hồ sơ để nhận tiền hoàn.",
+  },
+  closed: {
+    tone: "error",
+    title: "Buổi học đã bị hủy",
+    text: "Buổi học này không còn thanh toán được. Vui lòng đặt lịch khác.",
+  },
+  missing: {
+    tone: "error",
+    title: "Không tìm thấy giao dịch",
+    text: "Đường dẫn thiếu mã buổi học. Hãy xem trong Lịch sử thanh toán.",
+  },
+};
+
 export default function PaymentResult() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -29,51 +90,79 @@ export default function PaymentResult() {
 
   const bookingId = searchParams.get("bookingId");
   const idsParam = searchParams.get("ids") || "";
-  const packageIds = idsParam
-    .split(",")
-    .map((x) => Number(x.trim()))
-    .filter((n) => Number.isInteger(n) && n > 0);
+  const packageIds = useMemo(
+    () => idsParam.split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0),
+    [idsParam]
+  );
   const orderCode = searchParams.get("orderCode");
-  const queryStatus = searchParams.get("status");
+  // Người dùng bấm hủy ở trang PayOS. Tham số "status" trên URL không bao giờ được dùng để báo thành công.
+  const userCancelled = searchParams.get("cancel") === "true";
 
   const [payment, setPayment] = useState(null);
   const [booking, setBooking] = useState(null);
   const [packageBookings, setPackageBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [waitedTooLong, setWaitedTooLong] = useState(false);
+  const [checkRound, setCheckRound] = useState(0);
+
+  const loadResult = useCallback(async () => {
+    const [payRes, bookings] = await Promise.all([
+      getPaymentByBooking(bookingId).catch(() => null),
+      getMyBookings().catch(() => null),
+    ]);
+    const found = bookings?.find((b) => b.bookingId === Number(bookingId)) ?? null;
+    const pkg = packageIds.length > 1
+      ? (bookings || []).filter((b) => packageIds.includes(b.bookingId))
+      : (found ? [found] : []);
+    return { payRes, found, pkg, outcome: resolveOutcome(payRes, pkg, packageIds.length) };
+  }, [bookingId, packageIds]);
 
   useEffect(() => {
-    async function loadResult() {
-      if (!bookingId) {
-        setLoading(false);
+    if (!bookingId) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    let timer = null;
+    const startedAt = Date.now();
+    setWaitedTooLong(false);
+
+    const check = async () => {
+      const result = await loadResult();
+      if (cancelled) return;
+      setPayment(result.payRes);
+      setBooking(result.found);
+      setPackageBookings(result.pkg);
+      setLoading(false);
+      if (result.outcome !== "waiting") {
+        refreshCart()?.catch?.(() => {});
         return;
       }
-      try {
-        setLoading(true);
-        const [payRes, bookings] = await Promise.all([
-          getPaymentByBooking(bookingId).catch(() => null),
-          getMyBookings().catch(() => [])
-        ]);
+      if (userCancelled) return;
+      if (Date.now() - startedAt >= MAX_WAIT_MS) setWaitedTooLong(true);
+      else timer = setTimeout(check, POLL_MS);
+    };
+    check();
 
-        setPayment(payRes);
-        const found = bookings.find((b) => b.bookingId === Number(bookingId));
-        setBooking(found);
-        const pkg = packageIds.length > 1
-          ? bookings.filter((b) => packageIds.includes(b.bookingId))
-          : (found ? [found] : []);
-        setPackageBookings(pkg);
-        await refreshCart().catch(() => {});
-      } catch (err) {
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadResult();
-  }, [bookingId]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // refreshCart đổi tham chiếu sau mỗi lần tải giỏ hàng nên không đưa vào danh sách phụ thuộc.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookingId, loadResult, userCancelled, checkRound]);
 
-  const isSuccess =
-    queryStatus === "success" ||
-    payment?.status === "Success" ||
-    booking?.status === "Confirmed";
+  const outcome = resolveOutcome(payment, packageBookings, packageIds.length);
+  const isSuccess = outcome === "success";
+  const notice = !bookingId
+    ? NOTICES.missing
+    : outcome !== "waiting"
+      ? NOTICES[outcome]
+      : userCancelled
+        ? NOTICES.userCancelled
+        : waitedTooLong
+          ? NOTICES.slow
+          : NOTICES.waiting;
 
   const handleOpenChat = async () => {
     if (booking?.tutorId) {
@@ -118,19 +207,19 @@ export default function PaymentResult() {
 
             {/* Step 2 */}
             <div className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded-xl bg-emerald-500 text-white flex items-center justify-center text-xs font-bold shadow-2xs">
-                <Check size={15} strokeWidth={2.5} />
+              <span className={`w-7 h-7 rounded-xl text-white flex items-center justify-center text-xs font-bold shadow-2xs ${isSuccess ? "bg-emerald-500" : "bg-brand-600"}`}>
+                {isSuccess ? <Check size={15} strokeWidth={2.5} /> : "2"}
               </span>
               <span className="text-xs font-semibold text-slate-700 hidden sm:inline">Thanh toán</span>
             </div>
-            <div className="flex-1 h-0.5 mx-3 bg-emerald-500" />
+            <div className={`flex-1 h-0.5 mx-3 ${isSuccess ? "bg-emerald-500" : "bg-slate-200"}`} />
 
             {/* Step 3 */}
             <div className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded-xl bg-brand-600 text-white flex items-center justify-center text-xs font-bold shadow-md shadow-brand-600/30 ring-4 ring-brand-100">
+              <span className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold ${isSuccess ? "bg-brand-600 text-white shadow-md shadow-brand-600/30 ring-4 ring-brand-100" : "bg-slate-100 text-slate-500 border border-slate-200"}`}>
                 3
               </span>
-              <span className="text-xs font-bold text-brand-600">Xác nhận &amp; Vào học</span>
+              <span className={`text-xs font-bold ${isSuccess ? "text-brand-600" : "text-slate-500"}`}>Xác nhận &amp; Vào học</span>
             </div>
           </div>
         </div>
@@ -256,24 +345,38 @@ export default function PaymentResult() {
             </>
           ) : (
             <>
-              <div className="w-20 h-20 bg-red-50 text-red-500 rounded-3xl flex items-center justify-center mx-auto mb-4 border-2 border-red-200">
-                <XCircle size={44} />
+              <div className={`w-20 h-20 rounded-3xl flex items-center justify-center mx-auto mb-4 border-2 ${
+                notice.tone === "wait" ? "bg-amber-50 text-amber-600 border-amber-200" : "bg-red-50 text-red-500 border-red-200"
+              }`}>
+                {notice.tone === "wait" ? <Clock size={44} /> : <XCircle size={44} />}
               </div>
-              <h1 className="text-2xl font-extrabold text-slate-900 mb-2">
-                Giao dịch chưa hoàn tất
+              <h1 className="text-2xl font-extrabold text-slate-900 mb-2" aria-live="polite">
+                {notice.title}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto mb-8 leading-relaxed">
-                Hệ thống chưa nhận được khoản chuyển từ ngân hàng hoặc giao dịch đã hết hạn. Bạn có thể mở lại trang thanh toán để quét mã VietQR.
+              <p className="text-sm text-slate-600 max-w-md mx-auto mb-8 leading-relaxed">
+                {notice.text}
               </p>
 
               <div className="flex flex-col sm:flex-row gap-3">
+                {(notice.canPay || notice.canRecheck) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (notice.canRecheck) setCheckRound((n) => n + 1);
+                      else navigate(`/checkout/${bookingId}${packageIds.length > 1 ? `?ids=${packageIds.join(",")}` : ""}`);
+                    }}
+                    className="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-3.5 px-5 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-2 shadow-md shadow-brand-600/25 cursor-pointer"
+                  >
+                    <RefreshCw size={16} />
+                    {notice.canRecheck ? "Kiểm tra lại" : "Thanh toán lại"}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => navigate(`/checkout/${bookingId}`)}
-                  className="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-bold py-3.5 px-5 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-2 shadow-md shadow-brand-600/25 cursor-pointer"
+                  onClick={() => navigate("/payments")}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3.5 px-5 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-2 border border-slate-200 cursor-pointer"
                 >
-                  <RefreshCw size={16} />
-                  Thử thanh toán lại
+                  Lịch sử thanh toán
                 </button>
 
                 <button

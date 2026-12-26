@@ -29,10 +29,11 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import CancelRefundModal from "../components/CancelRefundModal";
 import { getMyBookings } from "../api/study";
-import { createPaymentIntent, getPaymentByBooking, getRefundPreview, simulatePaymentSuccess } from "../api/payment";
+import { createPaymentIntent, getPaymentByBooking, getRefundPreview } from "../api/payment";
 import { createAppHub } from "../api/hub";
 import { isLoggedIn, avatarUrl } from "../auth";
 import { useCart } from "../context/CartContext";
+import { parseUtcDate } from "../utils/notificationRoute";
 
 const BANK_MAP = {
   "970422": "MB Bank (Ngân hàng Quân Đội)",
@@ -103,8 +104,16 @@ export default function Checkout() {
   const [couponError, setCouponError] = useState("");
   const [couponSuccess, setCouponSuccess] = useState("");
 
-  // 15-minute countdown timer
-  const [timeLeft, setTimeLeft] = useState(15 * 60);
+  // Hạn thanh toán thật do server trả về; gói nhiều buổi lấy hạn sớm nhất.
+  const [now, setNow] = useState(() => Date.now());
+  const deadline = useMemo(() => {
+    const times = (packageBookings.length > 0 ? packageBookings : [booking])
+      .map((b) => parseUtcDate(b?.paymentDeadlineAt)?.getTime())
+      .filter(Boolean);
+    return times.length > 0 ? Math.min(...times) : null;
+  }, [packageBookings, booking]);
+  const secondsLeft = deadline == null ? null : Math.max(0, Math.floor((deadline - now) / 1000));
+  const isExpired = secondsLeft === 0;
 
   const paymentRequest = useRef(0);
 
@@ -153,7 +162,7 @@ export default function Checkout() {
           if (!found) {
             setError("Không tìm thấy thông tin đơn đặt lịch này.");
           } else if (found.status === "Confirmed" || found.paymentStatus === "Success") {
-            navigate(`/payment/result?bookingId=${bookingId}&status=success`);
+            navigate(`/payment/result?bookingId=${bookingId}`);
             return;
           } else if (found.status === "AwaitingTutor") {
             setError("Yêu cầu đặt lịch theo giờ riêng này đang chờ gia sư xác nhận. Bạn chưa thể thanh toán cho đến khi gia sư đồng ý.");
@@ -184,22 +193,18 @@ export default function Checkout() {
     };
   }, [bookingId, navigate, initPayment]);
 
-  // Countdown timer effect
   useEffect(() => {
-    if (timeLeft <= 0) return;
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
+    if (deadline == null || isExpired) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [timeLeft]);
+  }, [deadline, isExpired]);
 
   const formatTimer = (seconds) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+    const pad = (n) => String(n).padStart(2, "0");
+    const days = Math.floor(seconds / 86400);
+    const clock = `${pad(Math.floor((seconds % 86400) / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`;
+    return days > 0 ? `${days} ngày ${clock}` : clock;
   };
-
-  const timerPercentage = Math.max(0, Math.min(100, (timeLeft / (15 * 60)) * 100));
 
   // SignalR & Polling for Realtime Payment Confirmation
   useEffect(() => {
@@ -211,7 +216,7 @@ export default function Checkout() {
       const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
       hub.on("PaymentSucceeded", (data) => {
         if (Number(data.bookingId) === Number(bookingId) || packageBookingIds.includes(Number(data.bookingId))) {
-          navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
+          navigate(`/payment/result?bookingId=${bookingId}${idsSuffix}`);
         }
       });
       hub.start().catch(() => {});
@@ -224,7 +229,7 @@ export default function Checkout() {
         try {
           const res = await getPaymentByBooking(bookingId);
           if (res && res.status === "Success") {
-            navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
+            navigate(`/payment/result?bookingId=${bookingId}${idsSuffix}`);
           }
         } catch {}
       }, 3500);
@@ -299,7 +304,7 @@ export default function Checkout() {
       const res = await getPaymentByBooking(bookingId);
       if (res && res.status === "Success") {
         const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
-        navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
+        navigate(`/payment/result?bookingId=${bookingId}${idsSuffix}`);
       } else {
         setStatusMessage("Hệ thống chưa ghi nhận tiền về tài khoản. Nếu bạn vừa chuyển tiền xong, vui lòng chờ 3-5 giây để cổng PayOS và ngân hàng đồng bộ dữ liệu.");
         setTimeout(() => setStatusMessage(""), 7000);
@@ -307,20 +312,6 @@ export default function Checkout() {
     } catch {
       setStatusMessage("Chưa tìm thấy giao dịch khớp lệnh. Vui lòng kiểm tra lại số tiền và chính xác nội dung chuyển khoản.");
       setTimeout(() => setStatusMessage(""), 6000);
-    } finally {
-      setCheckingStatus(false);
-    }
-  };
-
-  const handleSimulatePayment = async () => {
-    try {
-      setCheckingStatus(true);
-      await simulatePaymentSuccess(bookingId);
-      const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
-      navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
-    } catch {
-      const idsSuffix = packageBookingIds.length > 1 ? `&ids=${packageBookingIds.join(",")}` : "";
-      navigate(`/payment/result?bookingId=${bookingId}&status=success${idsSuffix}`);
     } finally {
       setCheckingStatus(false);
     }
@@ -507,23 +498,21 @@ export default function Checkout() {
               </div>
             </div>
 
-            {/* Countdown pill widget */}
-            <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center shrink-0 min-w-[210px] text-center shadow-inner">
-              <div className="flex items-center gap-2 mb-1.5">
-                <Clock size={16} className="text-amber-300 animate-spin-slow" />
-                <span className="text-[11px] uppercase font-bold tracking-wider text-white/80">Thời gian giữ chỗ</span>
+            {/* Thời gian còn lại tới hạn thanh toán */}
+            {secondsLeft != null && (
+              <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center shrink-0 min-w-[210px] text-center shadow-inner">
+                <div className="flex items-center gap-2 mb-1.5">
+                  <Clock size={16} className="text-amber-300" />
+                  <span className="text-xs font-bold text-white/80">Thời gian còn lại để thanh toán</span>
+                </div>
+                <div className="text-2xl sm:text-3xl font-mono font-black text-amber-300">
+                  {isExpired ? "Đã hết hạn" : formatTimer(secondsLeft)}
+                </div>
+                <p className="text-xs text-white/80 mt-1.5">
+                  Hạn: {new Date(deadline).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" })}. Quá hạn, lịch học sẽ tự động hủy.
+                </p>
               </div>
-              <div className="text-3xl sm:text-4xl font-mono font-black text-amber-300 tracking-wider">
-                {formatTimer(timeLeft)}
-              </div>
-              <div className="w-full bg-white/20 rounded-full h-1.5 mt-3 overflow-hidden">
-                <div
-                  className="bg-amber-400 h-full rounded-full transition-all duration-1000"
-                  style={{ width: `${timerPercentage}%` }}
-                />
-              </div>
-              <p className="text-[10px] text-white/60 mt-1.5">Lịch học sẽ được giải phóng khi hết giờ</p>
-            </div>
+            )}
           </div>
         </div>
 
@@ -792,7 +781,17 @@ export default function Checkout() {
               </div>
 
               {/* KHU VỰC HIỂN THỊ VIETQR PAYOS */}
-              {!paymentData ? (
+              {isExpired ? (
+                <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 space-y-3">
+                  <p className="font-semibold">
+                    Đã quá hạn thanh toán. Vui lòng không chuyển khoản vào mã cũ; hãy đặt lại lịch học.
+                  </p>
+                  <p>
+                    Nếu bạn vừa chuyển tiền, xem kết quả ở{" "}
+                    <Link to="/payments" className="font-semibold underline">Lịch sử thanh toán</Link>.
+                  </p>
+                </div>
+              ) : !paymentData ? (
                 <div className="space-y-2.5">
                   <button
                     onClick={handleStartPayment}

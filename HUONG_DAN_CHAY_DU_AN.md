@@ -79,6 +79,23 @@ Bạn có thể chọn 1 trong 2 cách:
 
 ---
 
+### Về khóa bí mật
+Chạy trên máy dev **không cần nhập khóa nào**:
+
+* **JWT**: backend tự sinh một khóa riêng cho máy ở lần chạy đầu, lưu ngoài thư mục dự án.
+* **Email**: không gửi thật. Nội dung email, gồm mã OTP, in ra cửa sổ đang chạy backend.
+* **PayOS**: không tạo được mã QR, trang thanh toán sẽ báo rõ. Hãy thử thanh toán trên bản đã deploy.
+
+Bản deploy trên Azure cần các biến môi trường: `Jwt__Key` (tối thiểu 32 ký tự), `PayOS__ClientId`, `PayOS__ApiKey`, `PayOS__ChecksumKey`, `Smtp__Password`. Thiếu `Jwt__Key` thì backend không khởi động.
+
+Muốn thử PayOS hoặc email thật trên máy mình (không bắt buộc):
+```powershell
+dotnet user-secrets set "PayOS:ApiKey" "gia-tri-that" --project TutorPlatform
+```
+Làm tương tự với `PayOS:ClientId`, `PayOS:ChecksumKey`, `Smtp:Password`. Không ghi giá trị thật vào file nào được git theo dõi.
+
+---
+
 ## 4. DANH SÁCH TÀI KHOẢN MẪU & CÁCH TEST MÃ QR THANH TOÁN
 
 Mật khẩu mặc định cho **TẤT CẢ** các tài khoản dưới đây là: **`Password123!`** (hoặc `123456` với các tài khoản cũ).
@@ -91,6 +108,8 @@ Mật khẩu mặc định cho **TẤT CẢ** các tài khoản dưới đây l�
 | **`admin@tutor.com`** | **Admin** | Quản trị nền tảng, duyệt hồ sơ gia sư, quản lý Payout. |
 
 ### Cách kiểm tra tạo mã VietQR tức thì:
+> Phần này cần khóa PayOS. Máy chưa có khóa thì thử trên bản đã deploy.
+
 1. Truy cập `http://localhost:5173/login`.
 2. Đăng nhập bằng:
    * **Email**: `student@tutor.com`

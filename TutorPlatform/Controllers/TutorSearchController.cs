@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using TutorPlatform.DTOs;
 using TutorPlatform.Services;
@@ -76,7 +77,9 @@ namespace TutorPlatform.Controllers
         {
             try
             {
-                var item = await _tutorSearchService.GetDetailAsync(tutorId, cancellationToken);
+                int? viewerId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+                var item = await _tutorSearchService.GetDetailAsync(
+                    tutorId, cancellationToken, viewerId, User.IsInRole("Admin"));
                 if (item == null)
                     return NotFound(new { message = "Không tìm thấy gia sư." });
                 return Ok(item);

@@ -215,8 +215,13 @@ public sealed class SosService
         var request = await _db.SosRequests
             .Include(r => r.Subject)
             .SingleOrDefaultAsync(r => r.RequestId == requestId, cancellationToken);
-        if (request == null || request.PaymentStatus == "Paid")
+        if (request == null || request.PaymentStatus is "Paid" or "Refunded")
             return;
+        if (request.Status is "Cancelled" or "Expired")
+        {
+            await RefundLatePaymentAsync(request, gatewayRef, cancellationToken);
+            return;
+        }
         if (request.Status is not ("AwaitingPayment" or "Open"))
             return;
 
@@ -262,6 +267,32 @@ public sealed class SosService
         {
             _logger.LogWarning(ex, "Unable to push SosPaymentSucceeded for SOS request {RequestId}", request.RequestId);
         }
+    }
+
+    /// <summary>Tiền về khi yêu cầu SOS đã hủy/hết hạn: đưa vào danh sách chờ hoàn 100% của admin.</summary>
+    private async Task RefundLatePaymentAsync(SosRequest request, string? gatewayRef, CancellationToken cancellationToken)
+    {
+        request.PaymentStatus = "Refunded";
+        request.PaidAt = DateTime.UtcNow;
+        if (!string.IsNullOrWhiteSpace(gatewayRef))
+            request.GatewayTransactionId = TrimTo(gatewayRef, 100);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        await _notifications.NotifyAsync(
+            request.StudentId,
+            "SosRefundPending",
+            "Đã nhận tiền SOS nhưng yêu cầu đã đóng",
+            $"Hệ thống nhận {request.FeeAmount:N0} ₫ cho yêu cầu SOS #{request.RequestId} sau khi yêu cầu đã hủy hoặc hết hạn. Khoản tiền đang chờ hoàn 100%.",
+            "SosRequest",
+            request.RequestId,
+            cancellationToken);
+        await _notifications.NotifyAdminsAsync(
+            "SosRefundPending",
+            "Có phí SOS cần hoàn cho học viên",
+            $"Nhận {request.FeeAmount:N0} ₫ cho yêu cầu SOS #{request.RequestId} sau khi yêu cầu đã đóng. Cần hoàn 100%.",
+            "SosRequest",
+            request.RequestId,
+            cancellationToken);
     }
 
     public async Task<SosRequestDto> CancelRequestAsync(
@@ -477,7 +508,8 @@ public sealed class SosService
             EndsAt = sessionEndsAt,
             DurationMinutes = duration,
             FeeAmount = claimed.FeeAmount,
-            PayoutStatus = "Paid",
+            // Trạng thái trả tiền cho gia sư, không phải trạng thái học viên thanh toán.
+            PayoutStatus = "Pending",
             GatewayTransactionId = TrimTo(claimed.GatewayTransactionId, 100)
         };
         _db.SosSessions.Add(session);
@@ -698,8 +730,7 @@ public sealed class SosService
             throw new UnauthorizedAccessException();
         if (session.EndedAt == null && (session.EndsAt == null || session.EndsAt > DateTime.UtcNow))
             throw new InvalidOperationException("Hãy đợi phiên kết thúc rồi mới đánh giá.");
-        var paid = session.PayoutStatus == "Paid"
-            || session.Request?.PaymentStatus == "Paid"
+        var paid = session.Request?.PaymentStatus == "Paid"
             || (session.BookingId != null && await _db.Payments.AnyAsync(
                 p => p.BookingId == session.BookingId && p.Status == "Success", cancellationToken));
         if (!paid)
@@ -971,19 +1002,11 @@ public sealed class SosService
             .Select(r => (byte?)r.Rating)
             .FirstOrDefaultAsync(cancellationToken);
         var ended = session.EndedAt != null || (session.EndsAt != null && session.EndsAt <= DateTime.UtcNow);
-        var paid = session.PayoutStatus == "Paid" || session.Request?.PaymentStatus == "Paid";
+        var paid = session.Request?.PaymentStatus == "Paid";
         if (!paid && session.BookingId != null)
         {
             paid = await _db.Payments.AnyAsync(
                 p => p.BookingId == session.BookingId && p.Status == "Success", cancellationToken);
-        }
-        if (paid && session.PayoutStatus != "Paid")
-        {
-            await _db.SosSessions
-                .Where(s => s.SessionId == session.SessionId && s.PayoutStatus != "Paid")
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.PayoutStatus, "Paid"), cancellationToken);
-            session.PayoutStatus = "Paid";
-            dto.PayoutStatus = "Paid";
         }
         dto.BookingId = session.BookingId;
         dto.Paid = paid;
