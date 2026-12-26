@@ -18,12 +18,12 @@ public sealed class BookingPaymentExpiryService : BackgroundService
             try
             {
                 using var scope = _scopeFactory.CreateScope();
-                var cancelled = await scope.ServiceProvider
-                    .GetRequiredService<BookingService>()
-                    .CancelExpiredUnpaidBookingsAsync(stoppingToken);
+                var bookings = scope.ServiceProvider.GetRequiredService<BookingService>();
+                await bookings.RemindUpcomingPaymentDeadlinesAsync(stoppingToken);
+                var cancelled = await bookings.CancelExpiredUnpaidBookingsAsync(stoppingToken);
                 if (cancelled > 0)
                 {
-                    _logger.LogInformation("Auto-cancelled {Count} unpaid bookings past 12h deadline.", cancelled);
+                    _logger.LogInformation("Auto-cancelled {Count} unpaid bookings past their payment deadline.", cancelled);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

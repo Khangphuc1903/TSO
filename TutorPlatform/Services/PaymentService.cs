@@ -24,6 +24,7 @@ public class PaymentService
     private readonly CloudinaryStorageService? _storage;
     private readonly SosService? _sosService;
     private readonly GoogleCalendarMeetService? _googleMeet;
+    private readonly IHostEnvironment? _env;
 
     private static readonly HashSet<string> AllowedQrExt = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -39,7 +40,8 @@ public class PaymentService
         ILogger<PaymentService> logger,
         CloudinaryStorageService? storage = null,
         SosService? sosService = null,
-        GoogleCalendarMeetService? googleMeet = null)
+        GoogleCalendarMeetService? googleMeet = null,
+        IHostEnvironment? env = null)
     {
         _db = db;
         _payOS = payOS;
@@ -50,6 +52,7 @@ public class PaymentService
         _storage = storage;
         _sosService = sosService;
         _googleMeet = googleMeet;
+        _env = env;
     }
 
     public async Task<(bool Success, int StatusCode, string Message, PaymentIntentResponse? Data)> CreatePaymentIntentAsync(
@@ -101,7 +104,7 @@ public class PaymentService
                 {
                     b.Status = "Cancelled";
                     b.CancelledAt = DateTime.UtcNow;
-                    b.CancellationReason = "Tự động hủy do học viên không thanh toán trong vòng 12 giờ.";
+                    b.CancellationReason = "Tự động hủy do học viên không thanh toán đúng hạn.";
                     if (b.SlotId is int slotId)
                     {
                         var slot = await _db.AvailabilitySlots.FirstOrDefaultAsync(s => s.SlotId == slotId, ct);
@@ -109,7 +112,7 @@ public class PaymentService
                             slot.IsBooked = false;
                     }
                     await _db.SaveChangesAsync(ct);
-                    return (false, StatusCodes.Status400BadRequest, $"Đơn đặt lịch #{b.BookingId} đã quá hạn thanh toán 12 giờ và đã tự động bị hủy.", null);
+                    return (false, StatusCodes.Status400BadRequest, $"Đơn đặt lịch #{b.BookingId} đã quá hạn thanh toán và đã tự động bị hủy.", null);
                 }
             }
         }
@@ -247,6 +250,10 @@ public class PaymentService
             ReturnUrl = $"{returnUrl}?orderCode={orderCode}&bookingId={booking.BookingId}{idsQuery}"
         };
 
+        if (_env?.IsDevelopment() == true && string.IsNullOrWhiteSpace(_config?["PayOS:ApiKey"]))
+            return (false, StatusCodes.Status503ServiceUnavailable,
+                "Máy này chưa có khóa PayOS nên không tạo được mã QR. Hãy thử thanh toán trên bản đã deploy.", null);
+
         CreatePaymentLinkResponse result;
         try
         {
@@ -369,8 +376,9 @@ public class PaymentService
             return (true, "Đã nhận webhook nhưng không tìm thấy mã đơn nội bộ");
         }
 
-        // Idempotency: Nếu đã thành công trước đó thì bỏ qua, không xử lý trùng
-        if (matchingPayments.All(p => p.Status == "Success"))
+        // Idempotency: khoản đã ghi nhận (kể cả đã hoàn) thì bỏ qua, không xử lý trùng
+        var unsettledPayments = matchingPayments.Where(p => !IsSettled(p.Status)).ToList();
+        if (unsettledPayments.Count == 0)
         {
             return (true, "Giao dịch đã được ghi nhận thành công trước đó.");
         }
@@ -378,8 +386,8 @@ public class PaymentService
         if (webhookBody.Code == "00") // Thanh toán thành công
         {
             using var tx = await _db.Database.BeginTransactionAsync(ct);
-            var notificationsPending = new List<(Payment P, int? SosId)>();
-            foreach (var p in matchingPayments.Where(x => x.Status != "Success"))
+            var notificationsPending = new List<(Payment P, PaidOutcome Outcome)>();
+            foreach (var p in unsettledPayments)
             {
                 p.Status = "Success";
                 p.PaidAt = DateTime.UtcNow;
@@ -387,19 +395,18 @@ public class PaymentService
                 p.GatewayTransactionId = verifiedData.Reference;
                 p.GatewayResponseCode = webhookBody.Code;
 
-                var sosSessionId = await ApplyPaidBookingUpdateAsync(p.Booking, ct);
-                notificationsPending.Add((p, sosSessionId));
+                notificationsPending.Add((p, await ApplyPaidPaymentAsync(p, p.Booking, ct)));
             }
 
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
-            foreach (var (p, sosSessionId) in notificationsPending)
-                await NotifyPaymentSucceededAsync(p, p.Booking, sosSessionId, verifiedData.OrderCode.ToString(), ct);
+            foreach (var (p, outcome) in notificationsPending)
+                await NotifyPaymentSettledAsync(p, p.Booking, outcome, verifiedData.OrderCode.ToString(), ct);
         }
         else
         {
-            foreach (var p in matchingPayments)
+            foreach (var p in unsettledPayments.Where(x => x.Status == "Pending"))
             {
                 p.Status = "Failed";
                 p.GatewayResponseCode = webhookBody.Code;
@@ -445,19 +452,18 @@ public class PaymentService
                 if (payOsInfo != null && (payOsInfo.Status == PaymentLinkStatus.Paid || payOsInfo.AmountPaid >= expectedTotal))
                 {
                     _logger.LogInformation("Khớp lệnh tự động từ PayOS thành công cho booking #{BookingId}, orderCode={OrderCode}", bookingId, orderCode);
-                    var notificationsPending = new List<(Payment P, int? SosId)>();
+                    var notificationsPending = new List<(Payment P, PaidOutcome Outcome)>();
                     foreach (var sp in siblingPayments)
                     {
                         sp.Status = "Success";
                         sp.PaidAt = DateTime.UtcNow;
                         sp.CallbackReceivedAt = DateTime.UtcNow;
-                        var sosSessionId = await ApplyPaidBookingUpdateAsync(sp.Booking, ct);
-                        notificationsPending.Add((sp, sosSessionId));
+                        notificationsPending.Add((sp, await ApplyPaidPaymentAsync(sp, sp.Booking, ct)));
                     }
                     await _db.SaveChangesAsync(ct);
 
-                    foreach (var (sp, sosSessionId) in notificationsPending)
-                        await NotifyPaymentSucceededAsync(sp, sp.Booking, sosSessionId, orderCode.ToString(), ct);
+                    foreach (var (sp, outcome) in notificationsPending)
+                        await NotifyPaymentSettledAsync(sp, sp.Booking, outcome, orderCode.ToString(), ct);
                 }
             }
             catch (Exception ex)
@@ -477,6 +483,65 @@ public class PaymentService
             PaidAt = payment.PaidAt,
             CreatedAt = payment.CreatedAt
         };
+    }
+
+    private sealed record PaidOutcome(int? SosSessionId, bool Refunded);
+
+    private static bool IsSettled(string? status) =>
+        status is "Success" or "Refunded" or "PartiallyRefunded";
+
+    private static bool IsSosBooking(Booking booking) =>
+        booking.Location != null && booking.Location.StartsWith("SOS:", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Xử lý một khoản tiền vừa về. Nếu buổi học đã hủy, hoặc đã được trả bằng giao dịch khác,
+    /// thì tạo khoản hoàn 100% thay vì giữ tiền của học viên.
+    /// </summary>
+    private async Task<PaidOutcome> ApplyPaidPaymentAsync(Payment payment, Booking? booking, CancellationToken ct)
+    {
+        if (booking != null && !IsSosBooking(booking))
+        {
+            var closed = booking.Status is "Cancelled" or "Rejected" or "Excused";
+            var paidTwice = !closed && await _db.Payments.AnyAsync(p =>
+                p.BookingId == booking.BookingId &&
+                p.PaymentId != payment.PaymentId &&
+                p.Status == "Success", ct);
+            if (closed || paidTwice)
+            {
+                _db.Refunds.Add(RefundFactory.Create(payment, payment.Amount, 100m, closed
+                    ? "Tiền về sau khi buổi học đã hủy"
+                    : "Buổi học đã được thanh toán bằng giao dịch khác"));
+                return new PaidOutcome(null, true);
+            }
+        }
+
+        return new PaidOutcome(await ApplyPaidBookingUpdateAsync(booking, ct), false);
+    }
+
+    private async Task NotifyPaymentSettledAsync(
+        Payment payment, Booking? booking, PaidOutcome outcome, string? orderCode, CancellationToken ct)
+    {
+        if (!outcome.Refunded)
+        {
+            await NotifyPaymentSucceededAsync(payment, booking, outcome.SosSessionId, orderCode, ct);
+            return;
+        }
+
+        await _notifications.NotifyAsync(
+            payment.PayerUserId,
+            "PaymentRefundPending",
+            "Đã nhận tiền nhưng không thể xác nhận buổi học",
+            $"Hệ thống nhận {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId}, nhưng buổi này đã hủy hoặc đã được thanh toán. Khoản tiền đang chờ hoàn 100%. Hãy kiểm tra tài khoản ngân hàng nhận tiền trong hồ sơ của bạn.",
+            "Booking",
+            payment.BookingId,
+            ct);
+        await _notifications.NotifyAdminsAsync(
+            "RefundPending",
+            "Có khoản tiền cần hoàn cho học viên",
+            $"Nhận {payment.Amount:N0} ₫ cho buổi học #{payment.BookingId} khi buổi đã hủy hoặc đã được thanh toán. Cần hoàn 100%.",
+            "Booking",
+            payment.BookingId,
+            ct);
     }
 
     private async Task<int?> ApplyPaidBookingUpdateAsync(Booking? booking, CancellationToken ct)
@@ -587,7 +652,7 @@ public class PaymentService
 
     private async Task<int?> MarkSosPaidAsync(Booking? booking, CancellationToken ct)
     {
-        if (booking?.Location == null || !booking.Location.StartsWith("SOS:", StringComparison.Ordinal))
+        if (booking?.Location == null || !IsSosBooking(booking))
             return null;
         booking.Status = "Completed";
         booking.CompletedAt ??= DateTime.UtcNow;
@@ -595,7 +660,6 @@ public class PaymentService
         if (session == null && int.TryParse(booking.Location["SOS:".Length..], out var sessionId))
             session = await _db.SosSessions.FirstOrDefaultAsync(s => s.SessionId == sessionId, ct);
         if (session == null) return null;
-        session.PayoutStatus = "Paid";
         session.BookingId ??= booking.BookingId;
         return session.SessionId;
     }
@@ -738,20 +802,8 @@ public class PaymentService
         var successPayment = booking.Payments.FirstOrDefault(p => p.Status == "Success");
         if (successPayment != null)
         {
-            var refund = new Refund
-            {
-                PaymentId = successPayment.PaymentId,
-                BookingId = booking.BookingId,
-                Amount = preview.RefundAmount,
-                RefundPercent = preview.RefundPercentage,
-                Reason = booking.CancellationReason,
-                Status = "Processed",
-                ProcessedAt = DateTime.UtcNow,
-                CreatedAt = DateTime.UtcNow
-            };
-            _db.Refunds.Add(refund);
-
-            successPayment.Status = (preview.RefundPercentage >= 100m) ? "Refunded" : "PartiallyRefunded";
+            _db.Refunds.Add(RefundFactory.Create(
+                successPayment, preview.RefundAmount, preview.RefundPercentage, booking.CancellationReason));
         }
         else
         {
@@ -807,8 +859,16 @@ public class PaymentService
         return res?.WebhookUrl ?? webhookUrl;
     }
 
+    /// <summary>Chỉ dùng khi phát triển: cần môi trường Development và Payment:AllowSimulation = true.</summary>
+    private bool IsSimulationAllowed =>
+        _env?.IsDevelopment() == true &&
+        bool.TryParse(_config?["Payment:AllowSimulation"], out var allowed) && allowed;
+
     public async Task<(bool Success, int StatusCode, string Message)> SimulateSuccessAsync(int bookingId, int userId, CancellationToken ct = default)
     {
+        if (!IsSimulationAllowed)
+            return (false, StatusCodes.Status404NotFound, "Không tìm thấy.");
+
         var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.BookingId == bookingId, ct);
         if (booking == null || (booking.StudentId != userId && booking.TutorId != userId))
             return (false, StatusCodes.Status404NotFound, "Không tìm thấy buổi học.");
@@ -823,6 +883,8 @@ public class PaymentService
 
         if (payment == null)
             return (false, StatusCodes.Status404NotFound, "Không tìm thấy thông tin thanh toán.");
+        if (IsSettled(payment.Status))
+            return (true, StatusCodes.Status200OK, "Giao dịch đã được ghi nhận trước đó.");
 
         var orderCodeStr = payment.TransactionCode;
         var siblingPayments = !string.IsNullOrWhiteSpace(orderCodeStr)
@@ -831,21 +893,20 @@ public class PaymentService
         if (siblingPayments.Count == 0)
             siblingPayments.Add(payment);
 
-        var notificationsPending = new List<(Payment P, int? SosId)>();
+        var notificationsPending = new List<(Payment P, PaidOutcome Outcome)>();
         foreach (var sp in siblingPayments)
         {
             sp.Status = "Success";
             sp.PaidAt = DateTime.UtcNow;
             sp.CallbackReceivedAt = DateTime.UtcNow;
             sp.GatewayResponseCode = "00";
-            var sosSessionId = await ApplyPaidBookingUpdateAsync(sp.Booking ?? booking, ct);
-            notificationsPending.Add((sp, sosSessionId));
+            notificationsPending.Add((sp, await ApplyPaidPaymentAsync(sp, sp.Booking ?? booking, ct)));
         }
 
         await _db.SaveChangesAsync(ct);
 
-        foreach (var (sp, sosSessionId) in notificationsPending)
-            await NotifyPaymentSucceededAsync(sp, sp.Booking ?? booking, sosSessionId, sp.TransactionCode, ct);
+        foreach (var (sp, outcome) in notificationsPending)
+            await NotifyPaymentSettledAsync(sp, sp.Booking ?? booking, outcome, sp.TransactionCode, ct);
 
         return (true, StatusCodes.Status200OK, "Thanh toán thành công!");
     }

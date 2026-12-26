@@ -22,10 +22,6 @@ export const adminApi = {
     formData.append("file", file);
     return axiosClient.post("/admin/payouts/upload-proof", formData).then((r) => r.data);
   },
-  confirmPayout: (paymentId, proofUrl) =>
-    axiosClient.post(`/admin/payouts/${paymentId}/confirm`, { proofUrl }).then((r) => r.data),
-  confirmSosPayout: (sessionId, proofUrl) =>
-    axiosClient.post(`/admin/payouts/sos-sessions/${sessionId}/confirm`, { proofUrl }).then((r) => r.data),
   confirmBookingRefund: (refundId, proofUrl) =>
     axiosClient.post(`/admin/payouts/refunds/${refundId}/confirm`, { proofUrl }).then((r) => r.data),
   confirmSosRefund: (requestId, proofUrl) =>

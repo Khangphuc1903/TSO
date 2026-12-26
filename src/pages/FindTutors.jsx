@@ -255,7 +255,7 @@ export default function FindTutors() {
         </div>
       </section>
 
-      <main className="relative z-20 max-w-[1440px] mx-auto px-4 sm:px-8 -mt-8 pb-16 grid lg:grid-cols-[290px_1fr] gap-6 items-start">
+      <main className="relative z-20 max-w-[1440px] mx-auto px-4 sm:px-8 -mt-8 pb-16 grid grid-cols-1 lg:grid-cols-[290px_1fr] gap-6 items-start">
         {/* ASIDE BỘ LỌC CỔ ĐIỂN */}
         <aside className="space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
           <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-lg shadow-slate-200/50">
@@ -562,7 +562,7 @@ export default function FindTutors() {
           )}
 
           {loading ? (
-            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
               {Array.from({ length: 6 }).map((_, i) => (
                 <SkeletonTutorCard key={i} />
               ))}
@@ -580,7 +580,7 @@ export default function FindTutors() {
             </div>
           ) : (
             <>
-              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
                 {paginateItems(tutors, page, 9).items.map((tutor) => (
                 <div key={tutor.id} className="relative">
                   <TutorResultCard

@@ -1781,9 +1781,9 @@ export default function AdminDashboard() {
             },
             {
               id: "tutor",
-              label: "1. Chi trả gia sư (Buổi dạy & SOS)",
+              label: "1. Thu nhập gia sư theo buổi",
               total: tutorList.length,
-              pending: tutorList.filter((x) => !x.tutorPaidAt && Number(x.tutorShare) > 0).length,
+              pending: 0,
             },
             {
               id: "bookingRefund",
@@ -1978,23 +1978,15 @@ export default function AdminDashboard() {
               {payoutSubTab === "tutor" && (
                 <div className="space-y-3">
                   <p className="text-sm text-slate-500">
-                    Chi trả trực tiếp 80% học phí theo từng buổi/SOS đã thanh toán (đã trừ 20% phí nền tảng). Với các yêu cầu gia sư tự rút từ Ví, vui lòng duyệt tại tab <strong>0. Yêu cầu rút tiền từ Ví gia sư</strong> để tự động trừ số dư ví.
+                    Danh sách để đối chiếu. Phần 80% của gia sư tự vào ví khi buổi học hoàn thành; chỉ chuyển tiền tại tab <strong>0. Yêu cầu rút tiền từ Ví gia sư</strong> để không trả hai lần.
                   </p>
                   {tutorList.length === 0 ? (
-                    <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có khoản chi trả gia sư nào.</div>
+                    <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có khoản thu nhập nào.</div>
                   ) : (
                     <>
                       {paginateItems(tutorList, getTabPage("payoutTutor"), 6).items.map((row) => {
                     const isSos = row.kind === "sos";
                     const itemKey = isSos ? `sos-session-${row.sessionId}` : `booking-${row.paymentId}`;
-                    const qrSrc = recipientQr({
-                      bankCode: row.tutorBankCode,
-                      accountNumber: row.tutorAccountNumber,
-                      accountName: row.tutorAccountName,
-                      qrCodeUrl: row.tutorQrCodeUrl,
-                      amount: row.tutorShare,
-                      label: isSos ? `TSG SOS ${row.sessionId}` : `TSG ${row.bookingId}`,
-                    });
                     return (
                       <article key={itemKey} className="bg-white rounded-2xl border p-4 text-sm">
                         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2010,7 +2002,7 @@ export default function AdminDashboard() {
                             <p className="text-slate-500 mt-1">{row.studentName} thanh toán cho {row.tutorName}</p>
                           </div>
                           <div className="text-right">
-                            <p className="text-xs text-slate-500">Chuyển cho gia sư</p>
+                            <p className="text-xs text-slate-500">Phần của gia sư</p>
                             <p className="font-extrabold text-brand-700">{vnd(row.tutorShare)}</p>
                           </div>
                         </div>
@@ -2020,36 +2012,14 @@ export default function AdminDashboard() {
                           <p>Khấu trừ web 20%: <span className="font-bold">{vnd(row.platformFee)}</span></p>
                           <p>Gia sư nhận: <span className="font-bold">{vnd(row.tutorShare)}</span></p>
                         </div>
-                        <div className="mt-4 flex flex-wrap items-start gap-4">
-                          {qrSrc ? (
-                            <img src={qrSrc} alt="Mã QR của gia sư" className="w-44 rounded-xl border bg-white" />
-                          ) : (
-                            <p className="text-sm text-amber-700">Gia sư chưa lưu QR hoặc số tài khoản.</p>
-                          )}
-                          <div className="flex-1 min-w-[240px]">
-                            <p className="text-xs text-slate-500">Số tiền cần chuyển</p>
-                            <p className="text-2xl font-extrabold text-brand-700">{vnd(row.tutorShare)}</p>
-                            <p className="mt-1 text-sm text-slate-600">
-                              Trạng thái: {BOOKING_STATUS[row.bookingStatus] || row.bookingStatus || "—"}
-                            </p>
-                            <p className="mt-1 text-sm text-slate-700">
-                              {row.tutorBankName && row.tutorAccountNumber
-                                ? `${row.tutorBankName} · ${row.tutorAccountNumber} · ${row.tutorAccountName}`
-                                : "Gia sư chưa lưu số tài khoản."}
-                            </p>
-                            {renderProofBlock({
-                              itemKey,
-                              confirmedAt: row.tutorPaidAt,
-                              confirmedProofUrl: row.payoutProofUrl,
-                              amount: row.tutorShare,
-                              onConfirm: (proofUrl) => run(() =>
-                                isSos
-                                  ? adminApi.confirmSosPayout(row.sessionId, proofUrl)
-                                  : adminApi.confirmPayout(row.paymentId, proofUrl)
-                              ),
-                            })}
-                          </div>
-                        </div>
+                        <p className="mt-3 text-sm text-slate-600">
+                          Trạng thái: {BOOKING_STATUS[row.bookingStatus] || row.bookingStatus || "—"}
+                          {row.tutorPaidAt ? "" : " · Chi trả qua ví"}
+                        </p>
+                        {row.tutorPaidAt && renderProofBlock({
+                          confirmedAt: row.tutorPaidAt,
+                          confirmedProofUrl: row.payoutProofUrl,
+                        })}
                       </article>
                     );
                   })}
@@ -2058,7 +2028,7 @@ export default function AdminDashboard() {
                         totalItems={tutorList.length}
                         pageSize={6}
                         onPageChange={(p) => setTabPage("payoutTutor", p)}
-                        itemLabel="khoản chi trả"
+                        itemLabel="khoản thu nhập"
                       />
                     </>
                   )}

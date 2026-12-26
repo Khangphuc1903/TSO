@@ -74,8 +74,7 @@ public class AppHub : Hub
             if (ended)
                 throw new HubException("Phiên SOS đã kết thúc, không thể gọi thoại.");
 
-            var isPaid = session.PayoutStatus == "Paid"
-                || session.Request.PaymentStatus == "Paid"
+            var isPaid = session.Request.PaymentStatus == "Paid"
                 || (session.BookingId != null && await _db.Payments.AnyAsync(
                     p => p.BookingId == session.BookingId && p.Status == "Success"));
             if (!isPaid)

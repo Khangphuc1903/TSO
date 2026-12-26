@@ -107,7 +107,23 @@ builder.Services.AddCors(options =>
     });
 });
 
-var jwtKey = builder.Configuration["Jwt:Key"]!;
+// Máy dev không cần nhập khóa: tự sinh một khóa riêng cho máy, nằm ngoài thư mục git.
+// Môi trường khác bắt buộc phải có Jwt__Key.
+if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Jwt:Key"]))
+{
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        ["Jwt:Key"] = DevJwtKey.GetOrCreate()
+    });
+}
+
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
+{
+    throw new InvalidOperationException(
+        "Thiếu cấu hình Jwt:Key (tối thiểu 32 ký tự). " +
+        "Khi deploy: đặt biến môi trường Jwt__Key.");
+}
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {

@@ -227,7 +227,15 @@ public class TutorWorkspaceService
                     "Không có quyền công bố hồ sơ: hoàn thành bài kiểm tra chuyên môn bắt buộc trước cho: " + string.Join(", ", descriptions) + ".",
                     null);
             }
-            profile.VerificationStatus = "Verified";
+
+            // Trạng thái "Verified" chỉ do quy trình duyệt CCCD đặt, công bố hồ sơ không được tự đặt.
+            var identityApproved = profile.VerificationStatus == "Verified"
+                && await _db.IdentityDocuments.AnyAsync(
+                    d => d.TutorId == tutorId && d.Status == "Approved", cancellationToken);
+            if (!identityApproved)
+                return (false, 400,
+                    "Không có quyền công bố hồ sơ: CCCD của bạn chưa được duyệt. Hãy hoàn tất xác thực danh tính trước.",
+                    null);
         }
 
         profile.IsPublished = dto.IsPublished;

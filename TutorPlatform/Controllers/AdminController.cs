@@ -376,7 +376,6 @@ public class AdminController : ControllerBase
             var platformFee = s.FeeAmount - tutorShare;
             var tutorBank = PickBank(banks, s.TutorId);
             var isDone = s.EndedAt != null || s.EndsAt <= DateTime.UtcNow;
-            var isPaid = s.TutorPaidAt != null || s.PayoutStatus == "Paid";
             return new
             {
                 kind = "sos",
@@ -398,7 +397,7 @@ public class AdminController : ControllerBase
                 status = s.PayoutStatus,
                 paidAt = (DateTime?)(s.Request?.PaidAt ?? s.StartedAt),
                 bookingStatus = isDone ? "SosCompleted" : "SosActive",
-                tutorPaidAt = isPaid ? (s.TutorPaidAt ?? s.EndedAt ?? s.StartedAt) : (DateTime?)null,
+                tutorPaidAt = s.TutorPaidAt,
                 payoutProofUrl = s.PayoutProofUrl,
                 tutorBankCode = tutorBank?.BankCode,
                 tutorBankName = tutorBank?.BankName,
@@ -477,103 +476,6 @@ public class AdminController : ControllerBase
             bookingRefunds = bookingRefundRows,
             sosRefunds = sosRefundRows
         });
-    }
-
-    [HttpPost("payouts/{paymentId:int}/confirm")]
-    public async Task<IActionResult> ConfirmPayout(int paymentId, [FromBody] ConfirmTransferProofDto? dto, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(dto?.ProofUrl))
-            return BadRequest(new { message = "Vui lòng tải ảnh minh chứng chuyển khoản trước khi xác nhận." });
-
-        var payment = await _db.Payments
-            .Include(p => p.Booking)
-            .FirstOrDefaultAsync(p => p.PaymentId == paymentId, cancellationToken);
-        if (payment == null)
-            return NotFound(new { message = "Không tìm thấy khoản thanh toán." });
-        if (payment.Status != "Success")
-            return BadRequest(new { message = "Chỉ xác nhận chuyển tiền khi học viên đã thanh toán thành công." });
-        if (payment.TutorPaidAt != null)
-            return Ok(new { message = "Khoản này đã được xác nhận chuyển trước đó." });
-
-        payment.TutorPaidAt = DateTime.UtcNow;
-        payment.PayoutProofUrl = dto.ProofUrl.Trim();
-        var booking = payment.Booking;
-        if (booking.Status is not ("Cancelled" or "Rejected"))
-        {
-            booking.Status = "Completed";
-            booking.CompletedAt ??= DateTime.UtcNow;
-        }
-
-        if (CurrentUserId > 0)
-        {
-            _db.AdminActionLogs.Add(new AdminActionLog
-            {
-                AdminId = CurrentUserId,
-                ActionType = "ConfirmTutorPayout",
-                TargetEntityType = "Payment",
-                TargetEntityId = payment.PaymentId,
-                Description = $"Đã chuyển tiền gia sư cho buổi #{booking.BookingId} (có ảnh minh chứng).",
-                CreatedAt = DateTime.UtcNow
-            });
-        }
-
-        await _db.SaveChangesAsync(cancellationToken);
-        await _notifications.NotifyAsync(
-            booking.TutorId,
-            "TutorPayout",
-            "Đã nhận học phí",
-            $"Quản trị đã chuyển học phí buổi học #{booking.BookingId}. Đơn được ghi hoàn thành.",
-            "Booking",
-            booking.BookingId,
-            cancellationToken);
-
-        return Ok(new { message = $"Đã xác nhận chuyển tiền. Buổi học #{booking.BookingId} được ghi hoàn thành." });
-    }
-
-    [HttpPost("payouts/sos-sessions/{sessionId:int}/confirm")]
-    public async Task<IActionResult> ConfirmSosPayout(int sessionId, [FromBody] ConfirmTransferProofDto? dto, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(dto?.ProofUrl))
-            return BadRequest(new { message = "Vui lòng tải ảnh minh chứng chuyển khoản trước khi xác nhận." });
-
-        var session = await _db.SosSessions
-            .Include(s => s.Request)
-            .FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken);
-        if (session == null)
-            return NotFound(new { message = "Không tìm thấy phiên cứu viện SOS." });
-        if (session.Request?.PaymentStatus != "Paid")
-            return BadRequest(new { message = "Phiên SOS này chưa được học viên thanh toán." });
-        if (session.TutorPaidAt != null)
-            return Ok(new { message = "Khoản chi trả SOS này đã được xác nhận trước đó." });
-
-        session.PayoutStatus = "Paid";
-        session.TutorPaidAt = DateTime.UtcNow;
-        session.PayoutProofUrl = dto.ProofUrl.Trim();
-
-        if (CurrentUserId > 0)
-        {
-            _db.AdminActionLogs.Add(new AdminActionLog
-            {
-                AdminId = CurrentUserId,
-                ActionType = "ConfirmSosTutorPayout",
-                TargetEntityType = "SosSession",
-                TargetEntityId = session.SessionId,
-                Description = $"Đã chuyển thù lao cứu viện SOS #{session.SessionId} cho gia sư.",
-                CreatedAt = DateTime.UtcNow
-            });
-        }
-
-        await _db.SaveChangesAsync(cancellationToken);
-        await _notifications.NotifyAsync(
-            session.TutorId,
-            "TutorPayout",
-            "Đã nhận thù lao cứu viện SOS",
-            $"Quản trị đã chuyển thù lao phiên cứu viện SOS #{session.SessionId} cho bạn.",
-            "SosSession",
-            session.SessionId,
-            cancellationToken);
-
-        return Ok(new { message = $"Đã xác nhận chuyển thù lao cứu viện SOS #{session.SessionId} cho gia sư." });
     }
 
     [HttpGet("withdrawals")]
@@ -824,7 +726,10 @@ public class AdminController : ControllerBase
         var paidPayments = await _db.Payments.CountAsync(p => p.Status == "Success" || p.Status == "Paid" || p.Status == "Completed", cancellationToken);
         var testsPassed = await _db.TutorTestAttempts.CountAsync(a => a.IsPassed, cancellationToken);
 
-        var settledPayments = await LoadSettledPaymentsAsync(cancellationToken);
+        // Phiên SOS được tính riêng ở settledSos bên dưới, nên bỏ khoản thanh toán SOS ở đây để không cộng hai lần.
+        var settledPayments = (await LoadSettledPaymentsAsync(cancellationToken))
+            .Where(p => !(p.Booking.Location != null && p.Booking.Location.StartsWith("SOS:", StringComparison.Ordinal)))
+            .ToList();
         var settledSos = await _db.SosSessions
             .AsNoTracking()
             .Include(s => s.Request)
@@ -851,9 +756,9 @@ public class AdminController : ControllerBase
             var tutorShare = Math.Round(s.FeeAmount * 0.80m, 0, MidpointRounding.AwayFromZero);
             totalGrossRevenue += s.FeeAmount;
             platformFeeRevenue += s.FeeAmount - tutorShare;
-            if (s.TutorPaidAt == null && s.PayoutStatus != "Paid" && s.EndedAt == null && s.EndsAt > DateTime.UtcNow)
+            if (s.TutorPaidAt == null && s.EndedAt == null && s.EndsAt > DateTime.UtcNow)
                 escrowHeldAmount += tutorShare;
-            if (s.TutorPaidAt != null || s.PayoutStatus == "Paid")
+            if (s.TutorPaidAt != null)
                 directPaidOut += tutorShare;
         }
 

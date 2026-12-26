@@ -184,7 +184,7 @@ public class PaymentEscrowTests
         var preview = await service.GetRefundPreviewAsync(1, 1);
 
         Assert.NotNull(preview);
-        Assert.Equal(0m, preview.RefundPercentage);
-        Assert.Equal(0m, preview.RefundAmount);
+        Assert.Equal(20m, preview.RefundPercentage);
+        Assert.Equal(60000m, preview.RefundAmount);
     }
 }

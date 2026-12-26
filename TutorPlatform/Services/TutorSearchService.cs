@@ -9,8 +9,6 @@ namespace TutorPlatform.Services
     {
         public int TutorId { get; set; }
         public string? FullName { get; set; }
-        public string? Email { get; set; }
-        public string? PhoneNumber { get; set; }
         public string? City { get; set; }
         public string? District { get; set; }
         public string? AvatarUrl { get; set; }
@@ -306,8 +304,6 @@ namespace TutorPlatform.Services
                 {
                     TutorId = tp.TutorId,
                     FullName = tp.Tutor?.FullName,
-                    Email = tp.Tutor?.Email,
-                    PhoneNumber = tp.Tutor?.PhoneNumber,
                     City = tp.Tutor?.City,
                     District = tp.Tutor?.District,
                     AvatarUrl = tp.Tutor?.AvatarUrl,
@@ -333,7 +329,15 @@ namespace TutorPlatform.Services
             }).ToList();
         }
 
-        public async Task<TutorDetailDto?> GetDetailAsync(int tutorId, CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Chi tiết gia sư cho trang công khai. Không bao giờ trả email và địa chỉ nhà.
+        /// Số điện thoại chỉ trả cho chính gia sư, admin, hoặc học viên đã có buổi học được xác nhận với gia sư.
+        /// </summary>
+        public async Task<TutorDetailDto?> GetDetailAsync(
+            int tutorId,
+            CancellationToken cancellationToken = default,
+            int? viewerId = null,
+            bool viewerIsAdmin = false)
         {
             var tp = await _db.TutorProfiles
                 .AsNoTracking()
@@ -344,6 +348,13 @@ namespace TutorPlatform.Services
                 .FirstOrDefaultAsync(x => x.TutorId == tutorId, cancellationToken);
 
             if (tp == null) return null;
+
+            var canSeePhone = viewerIsAdmin
+                || viewerId == tutorId
+                || (viewerId is int studentId && await _db.Bookings.AsNoTracking().AnyAsync(b =>
+                    b.TutorId == tutorId
+                    && b.StudentId == studentId
+                    && (b.Status == "Confirmed" || b.Status == "Completed"), cancellationToken));
 
             var nowVn = DateTime.UtcNow.AddHours(7);
             var today = DateOnly.FromDateTime(nowVn);
@@ -409,11 +420,9 @@ namespace TutorPlatform.Services
             {
                 TutorId = tp.TutorId,
                 FullName = tp.Tutor?.FullName,
-                Email = tp.Tutor?.Email,
-                PhoneNumber = tp.Tutor?.PhoneNumber,
+                PhoneNumber = canSeePhone ? tp.Tutor?.PhoneNumber : null,
                 City = tp.Tutor?.City,
                 District = tp.Tutor?.District,
-                Address = tp.Tutor?.Address,
                 AvatarUrl = tp.Tutor?.AvatarUrl,
                 Bio = tp.Bio,
                 University = tp.University,

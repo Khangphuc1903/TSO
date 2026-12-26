@@ -344,7 +344,7 @@ export default function Cart() {
                             </p>
                           ) : item.paymentDeadlineAt ? (
                             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2 mb-3">
-                              Hạn thanh toán (trong vòng 12h):{" "}
+                              Hạn thanh toán:{" "}
                               <strong>{new Date(item.paymentDeadlineAt).toLocaleString("vi-VN")}</strong> — quá hạn lịch sẽ tự động hủy.
                             </p>
                           ) : null}

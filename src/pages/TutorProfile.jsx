@@ -1336,7 +1336,7 @@ export default function TutorProfile() {
   const total = summary?.totalReviews ?? tutor?.reviews ?? 0;
   const reviews = Array.isArray(summary?.reviews) ? summary.reviews : [];
   const certificates = Array.isArray(tutor?.certificates) ? tutor.certificates : [];
-  const locationText = [tutor?.address, tutor?.district, tutor?.city].filter(Boolean).join(", ");
+  const locationText = [tutor?.district, tutor?.city].filter(Boolean).join(", ");
   const hourlyRate = Number(tutor?.hourlyRate ?? tutor?.hourlyRateMin ?? tutor?.hourlyRateMax ?? tutor?.price ?? 0);
   const totalHours = isRecurringPackage
     ? recurringOccurrences.reduce((sum, occ) => sum + occ.hours, 0)
@@ -1402,7 +1402,7 @@ export default function TutorProfile() {
                   alt={tutor.name}
                   className="h-24 w-24 rounded-full object-cover ring-4 ring-brand-50"
                 />
-                <div className="flex-1">
+                <div className="w-full min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h1 className="text-2xl font-bold text-slate-900">{tutor.name}</h1>
                     {tutor.tier && (
@@ -1415,12 +1415,12 @@ export default function TutorProfile() {
                   <p className="text-sm text-slate-500 mt-1">
                     {[tutor.university, tutor.degree].filter(Boolean).join(" • ") || "Hồ sơ gia sư"}
                   </p>
-                  <div className="flex items-center gap-3 mt-3">
+                  <div className="flex flex-wrap items-center gap-3 mt-3">
                     <StarRating value={average} readOnly />
                     <span className="text-sm font-semibold text-slate-800">{average.toFixed(2)}</span>
                     <span className="text-sm text-slate-400">{total} đánh giá</span>
                     {!isOwnProfile && (
-                      <div className="ml-auto flex items-center gap-3">
+                      <div className="flex items-center gap-3 whitespace-nowrap sm:ml-auto">
                       <WishlistButton tutorId={Number(tutorId)} saved={savedWishlist} onChange={setSavedWishlist} />
                       <button
                         type="button"
