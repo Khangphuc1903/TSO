@@ -27,6 +27,8 @@ public class WalletLedgerItemDto
     public string Direction { get; set; } = "In"; // In, Hold, Out
     public string Status { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
+    /// <summary>Lúc học viên thanh toán (UTC); null với yêu cầu rút tiền.</summary>
+    public DateTime? PaidAt { get; set; }
     public string? ProofUrl { get; set; }
 }
 
@@ -144,6 +146,7 @@ public class WalletService
                     Direction = "Out",
                     Status = "Paid",
                     CreatedAt = p.TutorPaidAt.Value,
+                    PaidAt = p.PaidAt,
                     ProofUrl = p.PayoutProofUrl
                 });
             }
@@ -160,7 +163,8 @@ public class WalletService
                     NetAmount = tutorShare,
                     Direction = "In",
                     Status = "Unlocked",
-                    CreatedAt = p.Booking.CompletedAt ?? p.PaidAt ?? p.CreatedAt
+                    CreatedAt = p.Booking.CompletedAt ?? p.PaidAt ?? p.CreatedAt,
+                    PaidAt = p.PaidAt
                 });
             }
             else if (p.Booking.Status is not ("Cancelled" or "Rejected"))
@@ -176,7 +180,8 @@ public class WalletService
                     NetAmount = tutorShare,
                     Direction = "Hold",
                     Status = "Escrow",
-                    CreatedAt = p.PaidAt ?? p.CreatedAt
+                    CreatedAt = p.PaidAt ?? p.CreatedAt,
+                    PaidAt = p.PaidAt
                 });
             }
         }
@@ -209,6 +214,7 @@ public class WalletService
                     Direction = "Out",
                     Status = "Paid",
                     CreatedAt = s.TutorPaidAt ?? s.EndedAt ?? s.StartedAt,
+                    PaidAt = s.Request?.PaidAt,
                     ProofUrl = s.PayoutProofUrl
                 });
             }
@@ -225,7 +231,8 @@ public class WalletService
                     NetAmount = tutorShare,
                     Direction = "In",
                     Status = "Unlocked",
-                    CreatedAt = s.EndedAt ?? s.StartedAt
+                    CreatedAt = s.EndedAt ?? s.EndsAt ?? s.StartedAt,
+                    PaidAt = s.Request?.PaidAt
                 });
             }
             else
@@ -241,7 +248,8 @@ public class WalletService
                     NetAmount = tutorShare,
                     Direction = "Hold",
                     Status = "Escrow",
-                    CreatedAt = s.StartedAt
+                    CreatedAt = s.StartedAt,
+                    PaidAt = s.Request?.PaidAt
                 });
             }
         }

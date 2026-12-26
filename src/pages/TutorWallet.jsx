@@ -18,7 +18,7 @@ import {
 import { walletApi } from "../api/wallet";
 import { getBankAccount } from "../api/payment";
 import { API_ORIGIN } from "../api/axiosClient";
-import { fileHref, formatVnd } from "../utils/format";
+import { fileHref, formatDateTimeVN, formatVnd } from "../utils/format";
 import BankAccountManager from "../components/BankAccountManager";
 import StarfieldCanvas from "../components/StarfieldCanvas";
 import { Spinner } from "../components/ui/Spinner";
@@ -37,6 +37,16 @@ function statusBadge(status) {
     default:
       return { cls: "bg-amber-50 text-amber-700 border-amber-200", label: "Chờ Admin duyệt" };
   }
+}
+
+/** Tiền vào ví khi buổi học hoàn thành, nên lúc cộng ví khác lúc học viên thanh toán. */
+function ledgerTime(item) {
+  const at = formatDateTimeVN(item.createdAt);
+  if (item.kind === "Withdrawal") return at;
+  const paid = item.paidAt ? `Học viên thanh toán lúc ${formatDateTimeVN(item.paidAt)}` : "";
+  if (item.direction === "Hold") return paid || at;
+  const label = item.kind === "DirectPayout" ? "Chuyển khoản lúc" : "Cộng ví lúc";
+  return [paid, `${label} ${at}`].filter(Boolean).join(" · ");
 }
 
 export default function TutorWallet() {
@@ -388,8 +398,8 @@ export default function TutorWallet() {
                                   Ngân hàng: {w.bankCode} · {w.accountNumber} · {w.accountHolderName}
                                 </p>
                                 <p className="text-[11px] text-slate-400">
-                                  Tạo lúc: {new Date(w.createdAt).toLocaleString("vi-VN")}
-                                  {w.processedAt ? ` · Xử lý lúc: ${new Date(w.processedAt).toLocaleString("vi-VN")}` : ""}
+                                  Tạo lúc: {formatDateTimeVN(w.createdAt)}
+                                  {w.processedAt ? ` · Xử lý lúc: ${formatDateTimeVN(w.processedAt)}` : ""}
                                 </p>
                                 {w.note && <p className="text-xs text-slate-500 italic">Ghi chú: {w.note}</p>}
                               </div>
@@ -442,7 +452,7 @@ export default function TutorWallet() {
                                   <p className="text-sm font-semibold text-slate-900">{item.title}</p>
                                   <p className="text-xs text-slate-500">{item.description}</p>
                                   <p className="text-[11px] text-slate-400 mt-0.5">
-                                    {new Date(item.CreatedAt || item.createdAt).toLocaleString("vi-VN")}
+                                    {ledgerTime(item)}
                                     {item.platformFee > 0 ? ` · Học viên trả ${formatVnd(item.grossAmount)} (Phí sàn 20%: ${formatVnd(item.platformFee)})` : ""}
                                   </p>
                                 </div>

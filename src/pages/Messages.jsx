@@ -8,6 +8,7 @@ import { createAppHub } from "../api/hub";
 import { getConversations, getMessages, sendMessage, sendMessageAttachment } from "../api/study";
 import { getMyStudyGroupChats } from "../api/studyGroups";
 import StarfieldCanvas from "../components/StarfieldCanvas";
+import { formatTimeVN } from "../utils/format";
 
 export default function Messages() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -379,10 +380,7 @@ export default function Messages() {
                               <ChatMessageBody m={m} mine={mine} />
                               {m.sentAt && (
                                 <p className={`text-[10px] mt-1 ${mine ? "text-white/70" : "text-slate-400"}`}>
-                                  {new Date(m.sentAt).toLocaleTimeString("vi-VN", {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  })}
+                                  {formatTimeVN(m.sentAt)}
                                 </p>
                               )}
                             </div>

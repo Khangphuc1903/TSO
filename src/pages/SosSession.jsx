@@ -15,9 +15,10 @@ import {
 } from "../api/sos";
 import { createPaymentIntent } from "../api/payment";
 import { API_ORIGIN } from "../api/axiosClient";
-import { fileHref, formatVnd } from "../utils/format";
+import { fileHref, formatVnd, formatTimeVN } from "../utils/format";
 import MathText from "../components/MathText";
 import SosWhiteboard from "../components/SosWhiteboard";
+import PaneResizer from "../components/PaneResizer";
 
 const RTC_CONFIG = {
   iceServers: [
@@ -33,6 +34,22 @@ const TABS = [
   { id: "board", label: "Bảng trắng" },
   { id: "chat", label: "Chat" },
 ];
+
+const LAYOUT_KEY = "sosLayout";
+const MIN_INFO = 220;
+const MIN_CHAT = 260;
+const MIN_BOARD = 420;
+const MIN_CHAT_HEIGHT = 360;
+
+function readLayout() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {};
+    const size = (v) => (Number.isFinite(v) ? v : null);
+    return { info: size(saved.info), chat: size(saved.chat), chatHeight: size(saved.chatHeight) };
+  } catch {
+    return { info: null, chat: null, chatHeight: null };
+  }
+}
 
 function mergeMessages(prev, incoming) {
   const byId = new Map(prev.map((m) => [Number(m.sosMessageId), m]));
@@ -80,6 +97,12 @@ export default function SosSession() {
   // Chỉ dùng dưới 1024px; màn hình rộng hiện cả 3 cột.
   const [tab, setTab] = useState("info");
   const [unread, setUnread] = useState(false);
+
+  // Kích cỡ do người dùng kéo (px); null là mặc định.
+  const [layout, setLayout] = useState(readLayout);
+  const infoPaneRef = useRef(null);
+  const boardPaneRef = useRef(null);
+  const chatPaneRef = useRef(null);
 
   const autoEndedRef = useRef(false);
   const chatListRef = useRef(null);
@@ -605,13 +628,30 @@ export default function SosSession() {
     };
   }, [ended, myId, session?.studentId, session?.paid, session?.bookingId]);
 
+  const resize = (key, value) => {
+    const next = { ...layout, [key]: value };
+    setLayout(next);
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(next));
+  };
+  // Một cột chỉ rộng thêm tới khi bảng trắng còn đúng mức tối thiểu.
+  const widthLimit = (paneRef) =>
+    paneRef.current.offsetWidth + Math.max(0, boardPaneRef.current.offsetWidth - MIN_BOARD);
+  const column = (value, min) => `minmax(${min}px, ${value == null ? "24%" : `${value}px`})`;
+  const layoutStyle = {
+    "--sos-cols": `${column(layout.info, MIN_INFO)} 16px minmax(${MIN_BOARD}px, 1fr) 16px ${column(layout.chat, MIN_CHAT)}`,
+    "--sos-chat-height": layout.chatHeight == null ? "calc(100dvh - 8rem)" : `${layout.chatHeight}px`,
+  };
+
   const peerName = myId === session?.studentId ? session?.tutorName : session?.studentName;
   const timeLabel = ended ? "00:00" : session?.endsAt ? remainLabel(session.endsAt) : "--:--";
   const qrValue = payment?.qrCode || payment?.checkoutUrl || "";
 
   return (
     <div className="min-h-screen bg-surface">
-      <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-4 lg:py-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <main
+        style={layoutStyle}
+        className="max-w-[1600px] mx-auto px-4 sm:px-6 py-4 lg:py-6 grid grid-cols-1 lg:grid-cols-(--sos-cols) gap-4 lg:gap-x-0 items-start"
+      >
         <div className="lg:hidden flex items-center gap-2">
           <div role="tablist" aria-label="Phòng SOS" className="flex flex-1 rounded-xl bg-slate-100 p-1">
             {TABS.map(({ id, label }) => (
@@ -635,9 +675,9 @@ export default function SosSession() {
           <span className={`text-base font-bold tabular-nums ${ended ? "text-slate-400" : "text-rose-600"}`}>{timeLabel}</span>
         </div>
         {error && (
-          <div role="alert" className="lg:col-span-12 text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</div>
+          <div role="alert" className="lg:col-span-full text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</div>
         )}
-        <aside className={`${tab === "info" ? "" : "hidden"} lg:block lg:col-span-3 bg-white rounded-2xl border border-slate-100 shadow-lg p-4 space-y-3 h-fit`}>
+        <aside ref={infoPaneRef} className={`${tab === "info" ? "" : "hidden"} lg:block min-w-0 bg-white rounded-2xl border border-slate-100 shadow-lg p-4 space-y-3 h-fit`}>
           <div className="flex items-center justify-between gap-2">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full">
               <Siren size={14} /> SOS {session?.durationMinutes || 15} phút
@@ -858,8 +898,18 @@ export default function SosSession() {
           </Link>
         </aside>
 
+        <PaneResizer
+          label="Đổi độ rộng cột đề bài"
+          className="hidden lg:flex"
+          getSize={() => infoPaneRef.current.offsetWidth}
+          min={MIN_INFO}
+          getMax={() => widthLimit(infoPaneRef)}
+          onResize={(v) => resize("info", v)}
+          onReset={() => resize("info", null)}
+        />
+
         {/* Luôn giữ bảng trong DOM để không mất nét vẽ khi đổi tab. */}
-        <div className={`${tab === "board" ? "" : "hidden"} lg:block lg:col-span-6 min-w-0`}>
+        <div ref={boardPaneRef} className={`${tab === "board" ? "" : "hidden"} lg:block min-w-0`}>
           <SosWhiteboard
             ref={boardRef}
             userId={myId}
@@ -869,44 +919,68 @@ export default function SosSession() {
           />
         </div>
 
-        <section
-          aria-label="Chat SOS"
-          className={`${tab === "chat" ? "flex" : "hidden"} lg:flex lg:col-span-3 min-w-0 bg-white rounded-2xl border border-slate-100 shadow-lg flex-col h-[calc(100dvh-10rem)] min-h-[420px] lg:h-[calc(100dvh-8rem)] overflow-hidden`}
-        >
-          <div ref={chatListRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-surface/60">
-            {messages.length === 0 && (
-              <p className="text-center text-sm text-slate-500">
-                Chưa có tin nhắn. Tin nhắn ở đây chỉ thuộc phiên SOS này.
-              </p>
-            )}
-            {messages.map((m) => {
-              const mine = Number(m.senderId) === myId;
-              return (
-                <div key={m.sosMessageId} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                  <div
-                    className={`max-w-[85%] min-w-0 break-words rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
-                      mine ? "bg-brand-600 text-white rounded-br-md" : "bg-white text-slate-800 border border-slate-100 rounded-bl-md"
-                    }`}
-                  >
-                    {!mine && <p className="text-[11px] font-medium text-brand-600 mb-0.5">{m.senderName}</p>}
-                    <ChatMessageBody m={m} mine={mine} />
-                    {m.sentAt && (
-                      <p className={`text-[10px] mt-1 ${mine ? "text-white/70" : "text-slate-400"}`}>
-                        {new Date(m.sentAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
-                      </p>
-                    )}
+        <PaneResizer
+          label="Đổi độ rộng khung chat"
+          className="hidden lg:flex"
+          reverse
+          getSize={() => chatPaneRef.current.offsetWidth}
+          min={MIN_CHAT}
+          getMax={() => widthLimit(chatPaneRef)}
+          onResize={(v) => resize("chat", v)}
+          onReset={() => resize("chat", null)}
+        />
+
+        <div className={`${tab === "chat" ? "" : "hidden"} lg:block min-w-0`}>
+          <section
+            ref={chatPaneRef}
+            aria-label="Chat SOS"
+            className="flex min-w-0 bg-white rounded-2xl border border-slate-100 shadow-lg flex-col h-[calc(100dvh-10rem)] min-h-[360px] lg:h-(--sos-chat-height) overflow-hidden"
+          >
+            <div ref={chatListRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-surface/60">
+              {messages.length === 0 && (
+                <p className="text-center text-sm text-slate-500">
+                  Chưa có tin nhắn. Tin nhắn ở đây chỉ thuộc phiên SOS này.
+                </p>
+              )}
+              {messages.map((m) => {
+                const mine = Number(m.senderId) === myId;
+                return (
+                  <div key={m.sosMessageId} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                    <div
+                      className={`max-w-[85%] min-w-0 break-words rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
+                        mine ? "bg-brand-600 text-white rounded-br-md" : "bg-white text-slate-800 border border-slate-100 rounded-bl-md"
+                      }`}
+                    >
+                      {!mine && <p className="text-[11px] font-medium text-brand-600 mb-0.5">{m.senderName}</p>}
+                      <ChatMessageBody m={m} mine={mine} />
+                      {m.sentAt && (
+                        <p className={`text-[10px] mt-1 ${mine ? "text-white/70" : "text-slate-400"}`}>
+                          {formatTimeVN(m.sentAt)}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-          <ChatComposer
-            onSend={onSend}
-            disabled={ended}
-            mathMode
-            placeholder={ended ? "Phiên đã hết" : "Nhắn, gửi ảnh hoặc file hướng dẫn..."}
+                );
+              })}
+            </div>
+            <ChatComposer
+              onSend={onSend}
+              disabled={ended}
+              mathMode
+              placeholder={ended ? "Phiên đã hết" : "Nhắn, gửi ảnh hoặc file hướng dẫn..."}
+            />
+          </section>
+          <PaneResizer
+            label="Đổi chiều cao khung chat"
+            className="hidden lg:flex"
+            horizontal
+            getSize={() => chatPaneRef.current.offsetHeight}
+            min={MIN_CHAT_HEIGHT}
+            getMax={() => 1400}
+            onResize={(v) => resize("chatHeight", v)}
+            onReset={() => resize("chatHeight", null)}
           />
-        </section>
+        </div>
       </main>
     </div>
   );
