@@ -68,6 +68,30 @@ body {
   background: #94A3B8;
 }
 
+/* Whiteboard viewport scrollbars: clearly visible in both directions */
+.wb-scroll {
+  scrollbar-width: auto;
+  scrollbar-color: #94A3B8 #E2E8F0;
+}
+.wb-scroll::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+.wb-scroll::-webkit-scrollbar-track {
+  background: #E2E8F0;
+}
+.wb-scroll::-webkit-scrollbar-thumb {
+  background: #94A3B8;
+  border-radius: 9999px;
+  border: 2px solid #E2E8F0;
+}
+.wb-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748B;
+}
+.wb-scroll::-webkit-scrollbar-corner {
+  background: #E2E8F0;
+}
+
 /* ── Motion ─────────────────────────────────────────────── */
 @keyframes fade-up {
   from {
