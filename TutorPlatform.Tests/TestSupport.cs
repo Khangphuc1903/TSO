@@ -101,7 +101,24 @@ internal static class TestSupport
 
     public static BookingService Bookings(TutorPlatformDbContext db) => new(db, Notifications(db), null!);
 
-    public static WalletService Wallet(TutorPlatformDbContext db) => new(db, Notifications(db));
+    /// <param name="payouts">Bỏ trống thì mọi lệnh rút chờ Admin chuyển tay.</param>
+    public static WalletService Wallet(TutorPlatformDbContext db, WithdrawalPayoutService? payouts = null) =>
+        new(db, Notifications(db), payouts);
+
+    public static WithdrawalPayoutService Payouts(TutorPlatformDbContext db, IPayoutGateway gateway, FakeHub? hub = null) =>
+        new(db, gateway, Notifications(db), hub ?? new FakeHub(),
+            new EmailService(new ConfigurationBuilder().Build()), NullLogger<WithdrawalPayoutService>.Instance);
+
+    /// <summary>Tài khoản ngân hàng của gia sư 20.</summary>
+    public static void AddBank(TutorPlatformDbContext db)
+    {
+        db.UserBankAccounts.Add(new UserBankAccount
+        {
+            Id = 1, UserId = 20, BankCode = "MB", BankName = "MB Bank", AccountNumber = "0909123456",
+            AccountHolderName = "GIA SU", IsDefault = true
+        });
+        db.SaveChanges();
+    }
 
     public static SosService Sos(TutorPlatformDbContext db) =>
         new(db, new FakeHub(), Notifications(db), null!, NullLogger<SosService>.Instance);
@@ -126,8 +143,11 @@ internal static class TestSupport
         public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
-    private sealed class FakeHub : IHubContext<AppHub>, IHubClients, IClientProxy, IGroupManager
+    /// <summary>Hub giả, ghi lại sự kiện đã gửi cho từng người dùng.</summary>
+    internal sealed class FakeHub : IHubContext<AppHub>, IHubClients, IClientProxy, IGroupManager
     {
+        public List<(string UserId, string Method, object? Payload)> SentToUsers { get; } = new();
+
         public IHubClients Clients => this;
         public IGroupManager Groups => this;
         public IClientProxy All => this;
@@ -137,10 +157,19 @@ internal static class TestSupport
         public IClientProxy Group(string groupName) => this;
         public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => this;
         IClientProxy IHubClients<IClientProxy>.Groups(IReadOnlyList<string> groupNames) => this;
-        public IClientProxy User(string userId) => this;
+        public IClientProxy User(string userId) => new UserProxy(this, userId);
         public IClientProxy Users(IReadOnlyList<string> userIds) => this;
         public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        private sealed class UserProxy(FakeHub hub, string userId) : IClientProxy
+        {
+            public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
+            {
+                hub.SentToUsers.Add((userId, method, args.FirstOrDefault()));
+                return Task.CompletedTask;
+            }
+        }
     }
 }

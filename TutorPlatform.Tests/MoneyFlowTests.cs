@@ -128,13 +128,14 @@ public class MoneyFlowTests
     public async Task Wallet_FinishedSosSession_CanBeWithdrawnOnce(string payoutStatus)
     {
         using var db = CreateDb();
-        AddFinishedSos(db, payoutStatus, null);
+        AddFinishedSos(db, payoutStatus, null, fee: 200000m);
         AddBank(db);
         var wallet = Wallet(db);
 
-        Assert.Equal(80000m, (await wallet.GetTutorWalletAsync(20)).AvailableBalance);
-        Assert.True((await wallet.CreateWithdrawalRequestAsync(20, new() { Amount = 80000m })).Success);
-        Assert.False((await wallet.CreateWithdrawalRequestAsync(20, new() { Amount = 80000m })).Success);
+        // Ca SOS không thuộc kỳ tháng nào nên vào ví ngay khi kết thúc.
+        Assert.Equal(160000m, (await wallet.GetTutorWalletAsync(20)).AvailableBalance);
+        Assert.True((await wallet.CreateWithdrawalRequestAsync(20, new() { Amount = 160000m })).Success);
+        Assert.False((await wallet.CreateWithdrawalRequestAsync(20, new() { Amount = 160000m })).Success);
     }
 
     [Fact]
@@ -227,27 +228,18 @@ public class MoneyFlowTests
         };
     }
 
-    private static void AddFinishedSos(TutorPlatformDbContext db, string payoutStatus, DateTime? tutorPaidAt)
+    private static void AddFinishedSos(TutorPlatformDbContext db, string payoutStatus, DateTime? tutorPaidAt, decimal fee = 100000m)
     {
         db.SosRequests.Add(new SosRequest
         {
-            RequestId = 1, StudentId = 10, SubjectId = 1, ImageUrl = "x", FeeAmount = 100000m,
+            RequestId = 1, StudentId = 10, SubjectId = 1, ImageUrl = "x", FeeAmount = fee,
             Status = "Claimed", PaymentStatus = "Paid", ClaimedByTutorId = 20
         });
         db.SosSessions.Add(new SosSession
         {
-            SessionId = 1, RequestId = 1, StudentId = 10, TutorId = 20, FeeAmount = 100000m, DurationMinutes = 15,
+            SessionId = 1, RequestId = 1, StudentId = 10, TutorId = 20, FeeAmount = fee, DurationMinutes = 15,
             StartedAt = DateTime.UtcNow.AddHours(-2), EndedAt = DateTime.UtcNow.AddHours(-1),
             PayoutStatus = payoutStatus, TutorPaidAt = tutorPaidAt
-        });
-        db.SaveChanges();
-    }
-
-    private static void AddBank(TutorPlatformDbContext db)
-    {
-        db.UserBankAccounts.Add(new UserBankAccount
-        {
-            Id = 1, UserId = 20, BankCode = "MB", BankName = "MB", AccountNumber = "1", AccountHolderName = "GS", IsDefault = true
         });
         db.SaveChanges();
     }

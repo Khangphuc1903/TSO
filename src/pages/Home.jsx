@@ -593,7 +593,7 @@ export default function Home() {
             step="02"
             icon={<Lock size={24} />}
             title="Thanh toán Escrow"
-            desc="Học phí được giữ an toàn trong quỹ ký quỹ. Gia sư chỉ nhận tiền sau khi buổi học hoàn thành tốt."
+            desc="Học phí được giữ an toàn trong quỹ ký quỹ. Gia sư chỉ nhận tiền sau khi dạy xong trọn kỳ học 1 tháng."
             color="emerald"
           />
           <StepCard
@@ -641,7 +641,7 @@ export default function Home() {
               iconBg="bg-amber-50"
               iconColor="text-amber-600"
               title="Thanh toán bảo đảm"
-              desc="Mọi giao dịch đều qua hệ thống Escrow ký quỹ. Học phí chỉ được giải ngân khi buổi học hoàn thành đạt yêu cầu."
+              desc="Mọi giao dịch đều qua hệ thống Escrow ký quỹ. Học phí chỉ được giải ngân khi gia sư dạy xong trọn kỳ học 1 tháng."
             />
           </div>
         </div>

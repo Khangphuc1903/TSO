@@ -37,4 +37,14 @@ public class WalletController : ControllerBase
             ? StatusCode(res.StatusCode, new { message = res.Message, data = res.Data })
             : StatusCode(res.StatusCode, new { message = res.Message });
     }
+
+    [HttpPost("withdrawals/{id:int}/sync")]
+    public async Task<IActionResult> SyncWithdrawal(int id, CancellationToken ct)
+    {
+        if (CurrentUserId <= 0) return Unauthorized();
+        var res = await _wallet.SyncWithdrawalAsync(CurrentUserId, id, ct);
+        return res.Success
+            ? StatusCode(res.StatusCode, new { message = res.Message, data = res.Data })
+            : StatusCode(res.StatusCode, new { message = res.Message });
+    }
 }

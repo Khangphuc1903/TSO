@@ -497,6 +497,52 @@ public class AdminController : ControllerBase
             : StatusCode(res.StatusCode, new { message = res.Message });
     }
 
+    /// <summary>Duyệt và để payOS tự chuyển tiền cho gia sư.</summary>
+    [HttpPost("withdrawals/{id:int}/approve-auto")]
+    public async Task<IActionResult> ApproveAutoWithdrawal(int id, CancellationToken cancellationToken)
+    {
+        var res = await _wallet.ApproveAutoWithdrawalAsync(CurrentUserId, id, cancellationToken);
+        return StatusCode(res.StatusCode, new { message = res.Message });
+    }
+
+    /// <summary>Số dư quỹ chi hộ. Lỗi payOS trả về trong message để trang Chi trả vẫn mở được.</summary>
+    [HttpGet("payouts/balance")]
+    public async Task<IActionResult> PayoutBalance([FromServices] IPayoutGateway gateway, CancellationToken cancellationToken)
+    {
+        var isSandbox = gateway is SandboxDelayPayoutGateway;
+        if (!gateway.IsReady)
+            return Ok(new { ready = false, isSandbox, message = "Chưa cấu hình kênh chi hộ payOS (PayOSPayout). Lệnh rút phải chuyển khoản tay." });
+
+        try
+        {
+            var fund = await gateway.GetBalanceAsync(cancellationToken);
+            return Ok(new
+            {
+                ready = true,
+                isSandbox,
+                balance = decimal.Parse(fund.Balance, CultureInfo.InvariantCulture),
+                accountNumber = fund.AccountNumber,
+                accountName = fund.AccountName
+            });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return Ok(new { ready = true, isSandbox, message = $"Chưa lấy được số dư quỹ chi hộ. {WithdrawalPayoutService.DescribeError(ex)}." });
+        }
+    }
+
+    /// <summary>Các kỳ học 1 tháng bị đóng băng vì gia sư tự hủy buổi giữa kỳ.</summary>
+    [HttpGet("payouts/cycles/frozen")]
+    public async Task<IActionResult> ListFrozenCycles(CancellationToken cancellationToken) =>
+        Ok(await _wallet.ListFrozenCyclesAsync(cancellationToken));
+
+    [HttpPost("payouts/cycles/release-frozen")]
+    public async Task<IActionResult> ReleaseFrozenCycle([FromBody] ReleaseFrozenCycleDto dto, CancellationToken cancellationToken)
+    {
+        var res = await _wallet.ReleaseFrozenCycleAsync(CurrentUserId, dto.BookingId, dto.Reason, cancellationToken);
+        return StatusCode(res.StatusCode, new { message = res.Message });
+    }
+
     [HttpPost("withdrawals/{withdrawalId:int}/reject")]
     public async Task<IActionResult> RejectWithdrawal(
         int withdrawalId,
@@ -736,9 +782,16 @@ public class AdminController : ControllerBase
             .Where(s => s.Request.PaymentStatus == "Paid")
             .ToListAsync(cancellationToken);
 
+        // Ký quỹ tính theo kỳ 1 tháng như ví gia sư, nên cần cả buổi chưa thanh toán và đã hủy.
+        var lessons = await _db.Bookings
+            .AsNoTracking()
+            .Include(b => b.Payments).ThenInclude(p => p.Refunds)
+            .Where(b => b.Location == null || !b.Location.StartsWith("SOS:"))
+            .ToListAsync(cancellationToken);
+
         decimal totalGrossRevenue = 0m;
         decimal platformFeeRevenue = 0m;
-        decimal escrowHeldAmount = 0m;
+        decimal escrowHeldAmount = MonthlyEscrow.Group(lessons).Sum(MonthlyEscrow.HeldShareOf);
         decimal directPaidOut = 0m;
 
         foreach (var p in settledPayments)
@@ -746,8 +799,6 @@ public class AdminController : ControllerBase
             var split = SplitPayment(p);
             totalGrossRevenue += split.Net;
             platformFeeRevenue += split.PlatformFee;
-            if (p.TutorPaidAt == null && p.Booking.Status is "Confirmed" or "Pending")
-                escrowHeldAmount += split.TutorShare;
             if (p.TutorPaidAt != null)
                 directPaidOut += split.TutorShare;
         }

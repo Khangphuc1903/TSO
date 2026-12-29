@@ -11,21 +11,30 @@ namespace TutorPlatform.Tests;
 public class WalletServiceTests
 {
     [Fact]
-    public async Task Wallet_SeparatesEscrowAndAvailable_AndHandlesWithdrawalLifecycle()
+    public async Task Wallet_HoldsWholeMonthInEscrow_ThenHandlesWithdrawalLifecycle()
     {
         await using var db = CreateDb();
         SeedWalletScenario(db);
         var service = new WalletService(db, new NotificationService(db, new TestHubContext()));
 
         var initial = await service.GetTutorWalletAsync(20);
-        // Booking 101 Completed (200,000 * 80% = 160,000 available; 40,000 fee)
-        // Booking 102 Confirmed (100,000 * 80% = 80,000 escrow; 20,000 fee)
-        Assert.Equal(160000m, initial.AvailableBalance);
-        Assert.Equal(80000m, initial.EscrowBalance);
+        // Booking 101 Completed (200,000 * 80% = 160,000) and 102 Confirmed (100,000 * 80% = 80,000) share one month.
+        // One lesson is still open, so both stay in escrow.
+        Assert.Equal(0m, initial.AvailableBalance);
+        Assert.Equal(240000m, initial.EscrowBalance);
         Assert.Equal(60000m, initial.TotalPlatformFee);
+        var tooEarly = await service.CreateWithdrawalRequestAsync(20, new CreateWithdrawalRequestDto { Amount = 100000m });
+        Assert.False(tooEarly.Success);
+
+        // Finishing the last lesson unlocks the whole month
+        db.Bookings.Single(b => b.BookingId == 102).Status = "Completed";
+        await db.SaveChangesAsync();
+        var unlocked = await service.GetTutorWalletAsync(20);
+        Assert.Equal(240000m, unlocked.AvailableBalance);
+        Assert.Equal(0m, unlocked.EscrowBalance);
 
         // Request exceeding available balance must fail
-        var tooHigh = await service.CreateWithdrawalRequestAsync(20, new CreateWithdrawalRequestDto { Amount = 170000m });
+        var tooHigh = await service.CreateWithdrawalRequestAsync(20, new CreateWithdrawalRequestDto { Amount = 250000m });
         Assert.False(tooHigh.Success);
 
         // Valid request (100,000) moves to pending
@@ -34,7 +43,7 @@ public class WalletServiceTests
         Assert.NotNull(created.Data);
 
         var afterRequest = await service.GetTutorWalletAsync(20);
-        Assert.Equal(60000m, afterRequest.AvailableBalance);
+        Assert.Equal(140000m, afterRequest.AvailableBalance);
         Assert.Equal(100000m, afterRequest.PendingWithdrawalAmount);
 
         // Rejecting restores available balance
@@ -42,7 +51,7 @@ public class WalletServiceTests
         Assert.True(rejected.Success);
 
         var afterReject = await service.GetTutorWalletAsync(20);
-        Assert.Equal(160000m, afterReject.AvailableBalance);
+        Assert.Equal(240000m, afterReject.AvailableBalance);
         Assert.Equal(0m, afterReject.PendingWithdrawalAmount);
 
         // Second request approved moves to TotalWithdrawn
@@ -52,7 +61,7 @@ public class WalletServiceTests
         Assert.True(approved.Success);
 
         var afterApprove = await service.GetTutorWalletAsync(20);
-        Assert.Equal(40000m, afterApprove.AvailableBalance);
+        Assert.Equal(120000m, afterApprove.AvailableBalance);
         Assert.Equal(0m, afterApprove.PendingWithdrawalAmount);
         Assert.Equal(120000m, afterApprove.TotalWithdrawn);
     }

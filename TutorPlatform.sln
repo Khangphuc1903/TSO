@@ -5,6 +5,8 @@ VisualStudioVersion = 17.14.36408.4 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TutorPlatform", "TutorPlatform\TutorPlatform.csproj", "{8316D16B-EC9E-472A-B9A3-E9BF13319996}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TutorPlatform.Tests", "TutorPlatform.Tests\TutorPlatform.Tests.csproj", "{D3136E1B-AF3F-4C47-8301-1190E38EC126}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -15,6 +17,10 @@ Global
 		{8316D16B-EC9E-472A-B9A3-E9BF13319996}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8316D16B-EC9E-472A-B9A3-E9BF13319996}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8316D16B-EC9E-472A-B9A3-E9BF13319996}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D3136E1B-AF3F-4C47-8301-1190E38EC126}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D3136E1B-AF3F-4C47-8301-1190E38EC126}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D3136E1B-AF3F-4C47-8301-1190E38EC126}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D3136E1B-AF3F-4C47-8301-1190E38EC126}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

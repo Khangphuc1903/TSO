@@ -478,7 +478,7 @@ export default function Checkout() {
                 Thanh toán tạm giữ an toàn qua Quỹ TSG Escrow
               </h1>
               <p className="text-xs sm:text-sm text-white/80 mt-2 leading-relaxed">
-                Khoản học phí của bạn được ký quỹ an toàn tại ngân hàng và <strong>chưa chuyển cho gia sư</strong>. Gia sư chỉ được giải ngân sau khi buổi học diễn ra trọn vẹn và đạt yêu cầu. Bạn được hoàn trả 100% nếu gia sư từ chối hoặc bận lịch.
+                Khoản học phí của bạn được ký quỹ an toàn tại ngân hàng và <strong>chưa chuyển cho gia sư</strong>. Gia sư chỉ nhận được tiền sau khi dạy xong trọn vẹn kỳ học 1 tháng. Bạn được hoàn trả 100% nếu gia sư từ chối hoặc bận lịch.
               </p>
 
               {/* 3 mini assurance highlights */}
@@ -772,7 +772,7 @@ export default function Checkout() {
                 <div className="pt-3 border-t border-slate-200 flex justify-between items-baseline">
                   <div>
                     <span className="text-sm sm:text-base font-extrabold text-slate-900">Tổng thanh toán:</span>
-                    <p className="text-[10px] text-slate-400">Tiền được tạm giữ đến khi hoàn thành buổi học. Gia sư nhận 80%, nền tảng giữ 20%.</p>
+                    <p className="text-[10px] text-slate-400">Tiền được tạm giữ đến khi dạy xong trọn kỳ 1 tháng. Gia sư nhận 80%, nền tảng giữ 20%.</p>
                   </div>
                   <span className="text-2xl sm:text-3xl font-black text-brand-600 tracking-tight">
                     {finalPrice.toLocaleString("vi-VN")} ₫

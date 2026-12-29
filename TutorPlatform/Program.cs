@@ -189,6 +189,7 @@ builder.Services.AddHostedService<IdentityImagePurgeService>();
 builder.Services.AddScoped<AiMatchmakerService>();
 builder.Services.AddScoped<GoogleCalendarMeetService>();
 builder.Services.AddScoped<WalletService>();
+builder.Services.AddScoped<WithdrawalPayoutService>();
 
 var payOsSection = builder.Configuration.GetSection("PayOS");
 builder.Services.AddSingleton(new PayOS.PayOSClient(
@@ -197,9 +198,26 @@ builder.Services.AddSingleton(new PayOS.PayOSClient(
     payOsSection["ChecksumKey"] ?? ""
 ));
 
+// Kênh chi hộ (rút ví gia sư) dùng bộ khóa riêng với kênh thu học phí ở trên.
+var payoutSection = builder.Configuration.GetSection("PayOSPayout");
+var usePayoutSandbox = string.Equals(payoutSection["Provider"], "SandboxDelay", StringComparison.OrdinalIgnoreCase);
+if (usePayoutSandbox && builder.Environment.IsDevelopment())
+{
+    builder.Services.AddSingleton<IPayoutGateway, SandboxDelayPayoutGateway>();
+}
+else
+{
+    // Ngoài máy dev không bao giờ giả lập: báo "đã rút thành công" khi chưa có tiền nào được chuyển là sai sự thật.
+    // Để trống khóa thì mọi lệnh rút chờ Admin chuyển tay.
+    builder.Services.AddSingleton<IPayoutGateway>(usePayoutSandbox
+        ? new PayOSPayoutGateway(null, null, null)
+        : new PayOSPayoutGateway(payoutSection["ClientId"], payoutSection["ApiKey"], payoutSection["ChecksumKey"]));
+}
+
 builder.Services.AddHostedService<LessonReminderService>();
 builder.Services.AddHostedService<BookingPaymentExpiryService>();
 builder.Services.AddHostedService<SosSessionExpiryService>();
+builder.Services.AddHostedService<PayoutStatusSyncService>();
 builder.Services.AddHostedService<TutorTestRunExpiryService>();
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
 {
@@ -219,7 +237,17 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
-
+// Chạy trước mọi truy vấn Bookings / TutorWithdrawalRequests (kể cả --seed-demo), vì EF đọc cả các cột mới.
+try
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<TutorPlatformDbContext>().EnsurePayoutSchemaAsync();
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(ex,
+        "Không tự cập nhật được bảng, cột cho ký quỹ theo tháng và chi hộ payOS. Hãy chạy tay file SQL trong TutorPlatform/Database.");
+}
 
 if (args.Contains("--seed-demo"))
 {
@@ -235,20 +263,6 @@ try
     if (db.Database.IsSqlServer())
     {
         await db.Database.ExecuteSqlRawAsync(@"
-        IF OBJECT_ID(N'dbo.Payments', N'U') IS NOT NULL AND COL_LENGTH('dbo.Payments', 'PayoutProofUrl') IS NULL
-            ALTER TABLE dbo.Payments ADD PayoutProofUrl NVARCHAR(500) NULL;
-        IF OBJECT_ID(N'dbo.Refunds', N'U') IS NOT NULL AND COL_LENGTH('dbo.Refunds', 'RefundProofUrl') IS NULL
-            ALTER TABLE dbo.Refunds ADD RefundProofUrl NVARCHAR(500) NULL;
-        IF OBJECT_ID(N'dbo.Refunds', N'U') IS NOT NULL AND COL_LENGTH('dbo.Refunds', 'AdminConfirmedAt') IS NULL
-            ALTER TABLE dbo.Refunds ADD AdminConfirmedAt DATETIME2 NULL;
-        IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosRequests', 'RefundProofUrl') IS NULL
-            ALTER TABLE dbo.SosRequests ADD RefundProofUrl NVARCHAR(500) NULL;
-        IF OBJECT_ID(N'dbo.SosRequests', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosRequests', 'RefundConfirmedAt') IS NULL
-            ALTER TABLE dbo.SosRequests ADD RefundConfirmedAt DATETIME2 NULL;
-        IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosSessions', 'TutorPaidAt') IS NULL
-            ALTER TABLE dbo.SosSessions ADD TutorPaidAt DATETIME2 NULL;
-        IF OBJECT_ID(N'dbo.SosSessions', N'U') IS NOT NULL AND COL_LENGTH('dbo.SosSessions', 'PayoutProofUrl') IS NULL
-            ALTER TABLE dbo.SosSessions ADD PayoutProofUrl NVARCHAR(500) NULL;
         IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'PaymentDeadlineAt') IS NULL
             ALTER TABLE dbo.Bookings ADD PaymentDeadlineAt DATETIME2 NULL;
         IF OBJECT_ID(N'dbo.Bookings', N'U') IS NOT NULL AND COL_LENGTH('dbo.Bookings', 'MeetingUrl') IS NULL
@@ -275,27 +289,6 @@ try
             WHERE TABLE_NAME = 'BookingReschedules' AND COLUMN_NAME = 'Reason' AND CHARACTER_MAXIMUM_LENGTH <> -1
         )
             ALTER TABLE dbo.BookingReschedules ALTER COLUMN Reason NVARCHAR(MAX) NULL;
-        IF OBJECT_ID(N'dbo.TutorWithdrawalRequests', N'U') IS NULL AND OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL
-        BEGIN
-            CREATE TABLE dbo.TutorWithdrawalRequests (
-                WithdrawalId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-                TutorId INT NOT NULL,
-                Amount DECIMAL(12, 0) NOT NULL,
-                BankCode NVARCHAR(30) NOT NULL,
-                BankName NVARCHAR(150) NOT NULL,
-                AccountNumber NVARCHAR(50) NOT NULL,
-                AccountHolderName NVARCHAR(150) NOT NULL,
-                QrCodeUrl NVARCHAR(500) NULL,
-                Status NVARCHAR(20) NOT NULL CONSTRAINT DF_TWR_Status DEFAULT N'Pending',
-                Note NVARCHAR(500) NULL,
-                ProofUrl NVARCHAR(500) NULL,
-                ProcessedByAdminId INT NULL,
-                ProcessedAt DATETIME2 NULL,
-                CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_TWR_CreatedAt DEFAULT (GETUTCDATE()),
-                CONSTRAINT FK_TWR_Tutor FOREIGN KEY (TutorId) REFERENCES dbo.Users(UserId)
-            );
-            CREATE INDEX IX_TWR_Tutor_Created ON dbo.TutorWithdrawalRequests(TutorId, CreatedAt DESC);
-        END
     ");
     }
 }

@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
   Banknote,
-  CheckCircle2,
+  CalendarRange,
   Clock3,
   ExternalLink,
   Landmark,
@@ -13,39 +13,113 @@ import {
   RefreshCw,
   ShieldCheck,
   Wallet,
-  XCircle,
 } from "lucide-react";
 import { walletApi } from "../api/wallet";
 import { getBankAccount } from "../api/payment";
 import { API_ORIGIN } from "../api/axiosClient";
+import { listenAppHub } from "../api/hub";
 import { fileHref, formatDateTimeVN, formatVnd } from "../utils/format";
+import { WITHDRAWAL_EVENT, WITHDRAWAL_STATUS, upsertWithdrawal } from "../utils/withdrawal";
 import BankAccountManager from "../components/BankAccountManager";
 import StarfieldCanvas from "../components/StarfieldCanvas";
+import WithdrawalProgressStepper from "../components/WithdrawalProgressStepper";
+import Pagination, { paginateItems } from "../components/ui/Pagination";
 import { Spinner } from "../components/ui/Spinner";
 
-function statusBadge(status) {
-  switch (status) {
-    case "Approved":
-    case "Paid":
-      return { cls: "bg-emerald-50 text-emerald-700 border-emerald-200", label: "Đã chuyển khoản" };
-    case "Rejected":
-      return { cls: "bg-red-50 text-red-700 border-red-200", label: "Từ chối (Hoàn ví)" };
-    case "Unlocked":
-      return { cls: "bg-brand-50 text-brand-700 border-brand-200", label: "Đã cộng vào ví" };
-    case "Escrow":
-      return { cls: "bg-amber-50 text-amber-700 border-amber-200", label: "Đang ký quỹ" };
-    default:
-      return { cls: "bg-amber-50 text-amber-700 border-amber-200", label: "Chờ Admin duyệt" };
+const CYCLES_PER_PAGE = 6;
+
+const LEDGER_STATUS = {
+  ...WITHDRAWAL_STATUS,
+  Paid: { label: "Đã chuyển khoản", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  Unlocked: { label: "Đã cộng vào ví", tone: "bg-brand-50 text-brand-700 border-brand-200" },
+  MonthlyEscrow: { label: "Ký quỹ theo kỳ tháng", tone: "bg-amber-50 text-amber-800 border-amber-200" },
+  FrozenDropout: { label: "Đóng băng chờ đối soát", tone: "bg-red-50 text-red-700 border-red-200" },
+  Escrow: { label: "Đang ký quỹ", tone: "bg-amber-50 text-amber-800 border-amber-200" },
+};
+
+const CYCLE_STATUS = {
+  InProgress: { label: "Đang ký quỹ", tone: "bg-amber-50 text-amber-800 border-amber-200", bar: "bg-amber-500" },
+  Unlocked: { label: "Đã mở khóa", tone: "bg-emerald-50 text-emerald-700 border-emerald-200", bar: "bg-emerald-600" },
+  FrozenByTutorCancel: { label: "Bị đóng băng", tone: "bg-red-50 text-red-700 border-red-200", bar: "bg-red-500" },
+};
+
+function cycleProgress(c) {
+  const taught = `Đã dạy ${c.completedSessions}/${c.totalEffectiveSessions} buổi`;
+  const money = formatVnd(c.lockedOrUnlockedNetAmount);
+  if (c.cycleStatus === "Unlocked") return `${taught} — ${money} đã vào ví`;
+  if (c.cycleStatus === "FrozenByTutorCancel") {
+    return `${taught} — ${money} bị đóng băng vì bạn hủy ${c.tutorCancelledSessions} buổi giữa kỳ, chờ Admin đối soát`;
   }
+  return `${taught} — Mở khóa toàn bộ ${money} khi hoàn thành đủ kỳ tháng`;
 }
 
-/** Tiền vào ví khi buổi học hoàn thành, nên lúc cộng ví khác lúc học viên thanh toán. */
+function MonthlyCyclesTable({ cycles }) {
+  const [page, setPage] = useState(1);
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-1 flex items-center gap-2">
+        <CalendarRange size={18} className="text-brand-600" />
+        <h2 className="text-sm font-bold text-slate-900">Tiến độ Kỳ học 1 Tháng</h2>
+      </div>
+      <p className="mb-3 text-xs text-slate-600">
+        Học phí của một kỳ vào ví cùng lúc, khi bạn dạy xong mọi buổi trong kỳ. Học viên hủy hoặc nghỉ phép không ảnh hưởng tới các buổi bạn đã dạy.
+      </p>
+      {cycles.length === 0 ? (
+        <p className="py-4 text-center text-sm text-slate-500">Chưa có kỳ học nào được thanh toán.</p>
+      ) : (
+        // Màn hình hẹp: mỗi kỳ xếp dọc để thấy ngay tiến độ mà không phải kéo ngang.
+        <table className="block w-full text-left text-sm md:table">
+          <thead className="hidden border-b border-slate-100 text-xs text-slate-500 md:table-header-group">
+            <tr>
+              <th scope="col" className="py-2 pr-4 font-semibold">Môn và học viên</th>
+              <th scope="col" className="py-2 pr-4 font-semibold">Kỳ học</th>
+              <th scope="col" className="py-2 pr-4 font-semibold">Tiến độ</th>
+              <th scope="col" className="py-2 font-semibold">Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody className="block divide-y divide-slate-100 md:table-row-group">
+            {paginateItems(cycles, page, CYCLES_PER_PAGE).items.map((c) => {
+              const status = CYCLE_STATUS[c.cycleStatus] || CYCLE_STATUS.InProgress;
+              const total = c.totalEffectiveSessions || 1;
+              return (
+                <tr key={c.bookingId} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 py-3 align-top md:table-row">
+                  <td className="md:py-3 md:pr-4">
+                    <p className="font-semibold text-slate-900">{c.subjectName}</p>
+                    <p className="text-xs text-slate-500">{c.studentName}</p>
+                  </td>
+                  <td className="order-3 col-span-2 text-xs text-slate-700 md:py-3 md:pr-4">{c.cycleLabel}</td>
+                  <td className="order-4 col-span-2 md:py-3 md:pr-4">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 md:max-w-xs" aria-hidden="true">
+                      <div
+                        className={`h-full rounded-full ${status.bar}`}
+                        style={{ width: `${Math.round((c.completedSessions / total) * 100)}%` }}
+                      />
+                    </div>
+                    <p className="mt-1.5 text-xs text-slate-700">{cycleProgress(c)}</p>
+                  </td>
+                  <td className="order-2 md:py-3">
+                    <span className={`inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${status.tone}`}>
+                      {status.label}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <Pagination page={page} totalItems={cycles.length} pageSize={CYCLES_PER_PAGE} onPageChange={setPage} itemLabel="kỳ học" />
+    </section>
+  );
+}
+
+/** Tiền vào ví khi dạy xong trọn kỳ, nên lúc cộng ví khác lúc học viên thanh toán. */
 function ledgerTime(item) {
   const at = formatDateTimeVN(item.createdAt);
   if (item.kind === "Withdrawal") return at;
   const paid = item.paidAt ? `Học viên thanh toán lúc ${formatDateTimeVN(item.paidAt)}` : "";
   if (item.direction === "Hold") return paid || at;
-  const label = item.kind === "DirectPayout" ? "Chuyển khoản lúc" : "Cộng ví lúc";
+  const label = item.kind === "DirectPayout" ? "Chuyển khoản lúc" : item.kind === "BookingCompleted" ? "Dạy xong lúc" : "Cộng ví lúc";
   return [paid, `${label} ${at}`].filter(Boolean).join(" · ");
 }
 
@@ -59,9 +133,15 @@ export default function TutorWallet() {
   const [submitting, setSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState("withdrawals"); // "withdrawals" | "ledger" | "bank"
 
-  const loadWallet = async () => {
+  const [syncingId, setSyncingId] = useState(null);
+
+  const minimum = wallet?.minimumWithdrawal || 100000;
+  const autoLimit = formatVnd(wallet?.autoDisbursementDailyLimit || 0);
+  const available = Number(wallet?.availableBalance || 0);
+  const outOfTurns = !!wallet && wallet.withdrawalsToday >= wallet.maximumWithdrawalsPerDay;
+
+  const loadWallet = useCallback(async () => {
     setLoading(true);
-    setError("");
     try {
       const [data, fallbackBank] = await Promise.all([
         walletApi.getMyWallet(),
@@ -76,22 +156,43 @@ export default function TutorWallet() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadWallet();
-  }, []);
+    const onProgress = (w) => {
+      setWallet((prev) => prev && { ...prev, withdrawals: upsertWithdrawal(prev.withdrawals, w) });
+      if (w.status === "Approved") setInfo(`${formatVnd(w.amount)} đã vào tài khoản ${w.bankCode} ${w.accountNumber}.`);
+      else if (w.status === "Rejected") setInfo("");
+      loadWallet();
+    };
+    return listenAppHub(WITHDRAWAL_EVENT, onProgress, loadWallet);
+  }, [loadWallet]);
+
+  const handleSync = async (withdrawalId) => {
+    setSyncingId(withdrawalId);
+    setError("");
+    try {
+      const res = await walletApi.syncWithdrawal(withdrawalId);
+      setInfo(res.message);
+      await loadWallet();
+    } catch (err) {
+      setError(err.response?.data?.message || "Chưa kiểm tra được lệnh rút. Vui lòng thử lại.");
+    } finally {
+      setSyncingId(null);
+    }
+  };
 
   const handleWithdraw = async (e) => {
     e.preventDefault();
     setError("");
     setInfo("");
     const num = Number(amount);
-    if (!num || num < (wallet?.minimumWithdrawal || 50000)) {
-      setError(`Số tiền rút tối thiểu là ${formatVnd(wallet?.minimumWithdrawal || 50000)}.`);
+    if (!Number.isInteger(num) || num < minimum) {
+      setError(`Số tiền rút phải là số nguyên, tối thiểu ${formatVnd(minimum)}.`);
       return;
     }
-    if (num > Number(wallet?.availableBalance || 0)) {
+    if (num > available) {
       setError("Số tiền rút vượt quá số dư khả dụng trong ví.");
       return;
     }
@@ -99,14 +200,15 @@ export default function TutorWallet() {
     setSubmitting(true);
     try {
       const res = await walletApi.requestWithdrawal(num, note.trim());
-      setInfo(res.message || "Đã gửi yêu cầu rút tiền thành công.");
+      setInfo(res.message || "Đã gửi yêu cầu rút tiền.");
       setAmount("");
       setNote("");
-      await loadWallet();
+      setActiveTab("withdrawals");
     } catch (err) {
       setError(err.response?.data?.message || "Không thể gửi yêu cầu rút tiền.");
     } finally {
       setSubmitting(false);
+      loadWallet();
     }
   };
 
@@ -132,7 +234,10 @@ export default function TutorWallet() {
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 type="button"
-                onClick={loadWallet}
+                onClick={() => {
+                  setError("");
+                  loadWallet();
+                }}
                 className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20 cursor-pointer"
               >
                 <RefreshCw size={15} />
@@ -181,7 +286,7 @@ export default function TutorWallet() {
                     <p className="mt-2 text-3xl font-extrabold text-slate-900">
                       {formatVnd(wallet?.escrowBalance || 0)}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">Mở khóa sau khi hoàn thành buổi học</p>
+                    <p className="mt-1 text-xs text-slate-500">Mở khóa khi dạy xong trọn kỳ 1 tháng</p>
                   </div>
                   <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
                     <Lock size={20} />
@@ -192,11 +297,11 @@ export default function TutorWallet() {
               <div className="rounded-2xl border border-brand-200 bg-white p-5 shadow-sm">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">Đang chờ duyệt rút</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">Lệnh rút đang xử lý</p>
                     <p className="mt-2 text-3xl font-extrabold text-slate-900">
                       {formatVnd(wallet?.pendingWithdrawalAmount || 0)}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">Admin đang xử lý chuyển khoản</p>
+                    <p className="mt-1 text-xs text-slate-500">Chờ duyệt hoặc đang chuyển về ngân hàng</p>
                   </div>
                   <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
                     <Clock3 size={20} />
@@ -235,18 +340,24 @@ export default function TutorWallet() {
                 </div>
                 <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-3">
                   <p className="font-bold text-amber-900">2. Ký quỹ TSG Escrow</p>
-                  <p className="mt-1 text-amber-800/80">Hệ thống tạm giữ để bảo vệ cả học viên và gia sư đến khi học xong.</p>
+                  <p className="mt-1 text-amber-800/80">Hệ thống giữ học phí của cả kỳ 1 tháng cho tới khi dạy xong mọi buổi trong kỳ.</p>
                 </div>
                 <div className="rounded-xl border border-brand-100 bg-brand-50/50 p-3">
                   <p className="font-bold text-brand-900">3. Mở khóa Ví (80% / 20%)</p>
-                  <p className="mt-1 text-brand-800/80">Hoàn tất buổi học: cộng 80% vào Ví gia sư, 20% phí vận hành nền tảng.</p>
+                  <p className="mt-1 text-brand-800/80">Dạy xong trọn kỳ: cộng 80% học phí cả kỳ vào Ví, 20% phí nền tảng. Ca SOS cộng ngay khi kết thúc.</p>
                 </div>
                 <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
                   <p className="font-bold text-emerald-900">4. Rút về Ngân hàng</p>
-                  <p className="mt-1 text-emerald-800/80">Gia sư tạo lệnh rút (tối thiểu 50.000 ₫), Admin chuyển khoản &amp; đính ảnh đối soát.</p>
+                  <p className="mt-1 text-emerald-800/80">
+                    {wallet?.autoDisbursementEnabled
+                      ? `Tới ${autoLimit}/ngày hệ thống tự chuyển qua Napas 247. Trên mức đó chuyển ngay sau khi Admin duyệt.`
+                      : "Gia sư tạo lệnh rút, tiền được chuyển sau khi Admin duyệt."}
+                  </p>
                 </div>
               </div>
             </section>
+
+            <MonthlyCyclesTable cycles={wallet?.monthlyCycles || []} />
 
             {error && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -297,18 +408,18 @@ export default function TutorWallet() {
                     <div className="mt-1 flex gap-2">
                       <input
                         type="number"
-                        min={wallet?.minimumWithdrawal || 50000}
-                        max={wallet?.availableBalance || 0}
-                        step="1000"
+                        min={minimum}
+                        max={available}
+                        step="1"
                         value={amount}
                         onChange={(e) => setAmount(e.target.value)}
-                        placeholder={`Tối thiểu ${formatVnd(wallet?.minimumWithdrawal || 50000)}`}
+                        placeholder={`Tối thiểu ${formatVnd(minimum)}`}
                         className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
                       />
                       <button
                         type="button"
-                        onClick={() => setAmount(String(Math.floor(wallet?.availableBalance || 0)))}
-                        disabled={!wallet?.availableBalance}
+                        onClick={() => setAmount(String(Math.floor(available)))}
+                        disabled={!available}
                         className="rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-40"
                       >
                         Rút hết
@@ -328,17 +439,27 @@ export default function TutorWallet() {
                     />
                   </label>
 
-                  {Number(wallet?.availableBalance || 0) < (wallet?.minimumWithdrawal || 50000) && (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-                      Số dư khả dụng hiện tại là <strong>{formatVnd(wallet?.availableBalance || 0)}</strong> (cần tối thiểu{" "}
-                      <strong>{formatVnd(wallet?.minimumWithdrawal || 50000)}</strong>). Nếu học viên đã thanh toán nhưng tiền đang ở mục{" "}
-                      <strong>Đang ký quỹ</strong>, hãy hoàn thành buổi học để mở khóa 80% vào số dư khả dụng.
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    Tối thiểu {formatVnd(minimum)} · Tối đa bằng số dư khả dụng · Tối đa {wallet?.maximumWithdrawalsPerDay} lần/ngày ·{" "}
+                    {wallet?.autoDisbursementEnabled
+                      ? `Tự động chuyển tới ${autoLimit}/ngày, trên ${autoLimit} tự động chuyển ngay sau khi Admin duyệt`
+                      : "Tiền được chuyển sau khi Admin duyệt"}
+                  </p>
+
+                  {outOfTurns ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+                      Bạn đã rút {wallet.withdrawalsToday}/{wallet.maximumWithdrawalsPerDay} lần hôm nay. Hãy quay lại vào ngày mai.
                     </div>
-                  )}
+                  ) : available < minimum ? (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+                      Số dư khả dụng hiện tại là <strong>{formatVnd(available)}</strong>, chưa đủ mức tối thiểu để rút. Tiền ở mục{" "}
+                      <strong>Đang ký quỹ</strong> vào ví khi bạn dạy xong trọn kỳ 1 tháng.
+                    </div>
+                  ) : null}
 
                   <button
                     type="submit"
-                    disabled={submitting || !wallet?.linkedBank || Number(wallet?.availableBalance || 0) < (wallet?.minimumWithdrawal || 50000)}
+                    disabled={submitting || !wallet?.linkedBank || outOfTurns || available < minimum}
                     className="w-full rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed py-3 text-sm font-bold text-white shadow-sm transition cursor-pointer"
                   >
                     {submitting ? "Đang gửi yêu cầu..." : "Gửi yêu cầu rút tiền"}
@@ -377,42 +498,58 @@ export default function TutorWallet() {
                           Bạn chưa gửi yêu cầu rút tiền nào.
                         </p>
                       ) : (
-                        wallet.withdrawals.map((w) => {
-                          const badge = statusBadge(w.status);
+                        wallet.withdrawals.map((w, index) => {
+                          const badge = WITHDRAWAL_STATUS[w.status] || WITHDRAWAL_STATUS.Pending;
                           const proof = w.proofUrl ? fileHref(w.proofUrl, API_ORIGIN) : "";
+                          const inProgress = w.status === "Pending" || w.status === "Disbursing";
                           return (
-                            <div
-                              key={w.withdrawalId}
-                              className="rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                            >
-                              <div className="space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-bold text-slate-900">
-                                    Lệnh rút #{w.withdrawalId} — {formatVnd(w.amount)}
-                                  </span>
-                                  <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badge.cls}`}>
-                                    {badge.label}
-                                  </span>
+                            <div key={w.withdrawalId} className="rounded-xl border border-slate-200 p-4 space-y-3">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-bold text-slate-900">
+                                      Lệnh rút #{w.withdrawalId} — {formatVnd(w.amount)}
+                                    </span>
+                                    <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${badge.tone}`}>
+                                      {badge.label}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-600">
+                                    Ngân hàng: {w.bankCode} · {w.accountNumber} · {w.verifiedAccountName || w.accountHolderName}
+                                  </p>
+                                  {w.bankReferenceId && (
+                                    <p className="text-xs text-slate-600">
+                                      Mã Napas: <span className="font-mono">{w.bankReferenceId}</span>
+                                    </p>
+                                  )}
+                                  <p className="text-[11px] text-slate-500">
+                                    Tạo lúc: {formatDateTimeVN(w.createdAt)}
+                                    {w.processedAt ? ` · ${w.status === "Approved" ? "Hoàn tất" : "Xử lý"} lúc: ${formatDateTimeVN(w.processedAt)}` : ""}
+                                  </p>
+                                  {w.note && <p className="text-xs text-slate-500 italic">Ghi chú: {w.note}</p>}
                                 </div>
-                                <p className="text-xs text-slate-600">
-                                  Ngân hàng: {w.bankCode} · {w.accountNumber} · {w.accountHolderName}
-                                </p>
-                                <p className="text-[11px] text-slate-400">
-                                  Tạo lúc: {formatDateTimeVN(w.createdAt)}
-                                  {w.processedAt ? ` · Xử lý lúc: ${formatDateTimeVN(w.processedAt)}` : ""}
-                                </p>
-                                {w.note && <p className="text-xs text-slate-500 italic">Ghi chú: {w.note}</p>}
+                                {proof && (
+                                  <a
+                                    href={proof}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 shrink-0"
+                                  >
+                                    Xem minh chứng CK <ExternalLink size={12} />
+                                  </a>
+                                )}
+                                {w.status === "Disbursing" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSync(w.withdrawalId)}
+                                    disabled={syncingId === w.withdrawalId}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0 cursor-pointer"
+                                  >
+                                    <RefreshCw size={12} className={syncingId === w.withdrawalId ? "animate-spin" : ""} /> Kiểm tra lại
+                                  </button>
+                                )}
                               </div>
-                              {proof && (
-                                <a
-                                  href={proof}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 shrink-0"
-                                >
-                                  Xem minh chứng CK <ExternalLink size={12} />
-                                </a>
-                              )}
+                              {(inProgress || index === 0) && <WithdrawalProgressStepper withdrawal={w} />}
                             </div>
                           );
                         })
@@ -428,7 +565,7 @@ export default function TutorWallet() {
                         </p>
                       ) : (
                         wallet.ledger.map((item, idx) => {
-                          const badge = statusBadge(item.status);
+                          const badge = LEDGER_STATUS[item.status] || LEDGER_STATUS.Escrow;
                           const isOut = item.direction === "Out";
                           const isHold = item.direction === "Hold";
                           return (
@@ -466,7 +603,7 @@ export default function TutorWallet() {
                                   {isOut ? "-" : isHold ? "" : "+"}
                                   {formatVnd(item.netAmount)}
                                 </p>
-                                <span className={`inline-block mt-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}`}>
+                                <span className={`inline-block mt-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.tone}`}>
                                   {badge.label}
                                 </span>
                               </div>

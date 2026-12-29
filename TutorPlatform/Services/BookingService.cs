@@ -455,6 +455,7 @@ public class BookingService
                 bookings.Add(recurringBooking);
             }
 
+            await AssignSeriesAsync(bookings, bookingDateVn, cancellationToken);
             await _db.SaveChangesAsync(cancellationToken);
             await recurringTx.CommitAsync(cancellationToken);
 
@@ -546,6 +547,11 @@ public class BookingService
             PaymentDeadlineAt = paymentDeadline,
             CreatedAt = nowUtc
         };
+
+        // Buổi đặt lẻ để trống SeriesId và được gom kỳ theo cửa sổ 1 tháng, trừ khi kỳ đó đã mở khóa hoặc bị đóng băng.
+        var sameCourse = await LoadCourseBookingsAsync(booking, cancellationToken);
+        if (MonthlyEscrow.WouldJoinClosedCycle(sameCourse, booking))
+            await AssignSeriesAsync(new[] { booking }, MonthlyEscrow.VnDate(nowUtc), cancellationToken);
 
         _db.Bookings.Add(booking);
 
@@ -1099,6 +1105,7 @@ public class BookingService
                         oldSlot.IsBooked = false;
                 }
 
+                await PinLooseCyclesAsync(booking, cancellationToken);
                 booking.ScheduledDate = request.NewDate;
                 booking.StartTime = request.NewStartTime;
                 booking.EndTime = request.NewEndTime;
@@ -1823,6 +1830,57 @@ public class BookingService
         }
         return sent;
     }
+
+    /// <summary>
+    /// Gắn SeriesId và BillingCycleIndex cho đợt đặt lịch vừa tạo. Trang đặt lịch gửi mỗi thứ trong tuần một request,
+    /// nên các buổi cùng học viên, gia sư, môn đặt trong cùng ngày mà chưa buổi nào học hoặc hủy được tính là một đợt
+    /// (giống ResolvePaymentDeadlineAsync và src/utils/billingCycle.js).
+    /// </summary>
+    private async Task AssignSeriesAsync(IReadOnlyList<Booking> created, DateOnly bookingDateVn, CancellationToken cancellationToken)
+    {
+        var sameBatch = (await LoadCourseBookingsAsync(created[0], cancellationToken))
+            .Where(b => !string.IsNullOrEmpty(b.SeriesId))
+            .GroupBy(b => b.SeriesId!)
+            .Where(g => g.All(b => EscrowCycle.IsOpen(b) && MonthlyEscrow.VnDate(b.CreatedAt) == bookingDateVn))
+            .MaxBy(g => g.Max(b => b.BookingId));
+
+        var seriesId = sameBatch?.Key ?? Guid.NewGuid().ToString("N");
+        var batch = created.Concat(sameBatch ?? Enumerable.Empty<Booking>()).ToList();
+        var dates = batch.Select(b => b.ScheduledDate).Distinct().ToList();
+        foreach (var booking in batch)
+        {
+            booking.SeriesId = seriesId;
+            booking.BillingCycleIndex = BillingCycle.IndexOf(booking.ScheduledDate, bookingDateVn, dates);
+        }
+    }
+
+    /// <summary>
+    /// Buổi đặt lẻ được gom kỳ theo ngày học, nên đổi ngày một buổi có thể khóa lại tiền đã mở hoặc mở sớm tiền của kỳ.
+    /// Chốt kỳ hiện tại bằng SeriesId trước khi đổi lịch để buổi đó vẫn thuộc kỳ cũ, giống buổi đặt theo đợt.
+    /// </summary>
+    private async Task PinLooseCyclesAsync(Booking booking, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrEmpty(booking.SeriesId))
+            return;
+
+        var loose = (await LoadCourseBookingsAsync(booking, cancellationToken)).Where(b => string.IsNullOrEmpty(b.SeriesId));
+        var seriesId = Guid.NewGuid().ToString("N");
+        foreach (var cycle in MonthlyEscrow.Group(loose))
+        foreach (var b in cycle.Bookings)
+        {
+            b.SeriesId = seriesId;
+            b.BillingCycleIndex = cycle.Index;
+        }
+    }
+
+    /// <summary>Các buổi đã có của cùng học viên, gia sư và môn (không gồm ca SOS).</summary>
+    private Task<List<Booking>> LoadCourseBookingsAsync(Booking booking, CancellationToken cancellationToken) =>
+        _db.Bookings
+            .Where(b => b.StudentId == booking.StudentId
+                && b.TutorId == booking.TutorId
+                && b.SubjectId == booking.SubjectId
+                && (b.Location == null || !b.Location.StartsWith("SOS:")))
+            .ToListAsync(cancellationToken);
 
     private async Task LockTutorProfileAsync(int tutorId, CancellationToken cancellationToken)
     {

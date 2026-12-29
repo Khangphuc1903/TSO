@@ -1,3 +1,5 @@
+using TutorPlatform.Services;
+
 namespace TutorPlatform.DTOs;
 
 public class CreatePaymentIntentRequest
@@ -77,17 +79,29 @@ public class SaveUserBankAccountRequest
 
 public class UserPaymentHistoryDto
 {
-    public int PaymentId { get; set; }
-    public int BookingId { get; set; }
+    /// <summary>Payment (học phí), Withdrawal (gia sư rút ví), BookingRefund hoặc SosRefund (hoàn tiền cho học viên).</summary>
+    public string Kind { get; set; } = "Payment";
+    /// <summary>Mã của khoản này trong loại của nó; ghép với Kind mới là duy nhất.</summary>
+    public int Id { get; set; }
+    public int? BookingId { get; set; }
     public string? SubjectName { get; set; }
     public string? TutorName { get; set; }
     public decimal Amount { get; set; }
+    /// <summary>Trạng thái của thanh toán hoặc lệnh rút. Với hoàn tiền: Pending (chờ Admin chuyển khoản), Processed (đã chuyển).</summary>
     public string Status { get; set; } = "Pending";
     public string PaymentMethod { get; set; } = "PayOS";
+    /// <summary>Mã giao dịch payOS, hoặc mã Napas với lệnh rút.</summary>
     public string? TransactionCode { get; set; }
     public DateTime CreatedAt { get; set; }
+    /// <summary>Lúc học viên thanh toán.</summary>
     public DateTime? PaidAt { get; set; }
+    /// <summary>Lúc tiền hoàn hoặc tiền rút được chuyển đi.</summary>
+    public DateTime? ProcessedAt { get; set; }
     /// <summary>Ngày học theo giờ Việt Nam, dạng yyyy-MM-dd.</summary>
     public DateOnly? ScheduledDate { get; set; }
     public TimeOnly? StartTime { get; set; }
+    public decimal? RefundPercent { get; set; }
+    public string? Reason { get; set; }
+    /// <summary>Tài khoản nhận và tiến trình chuyển tiền, chỉ có với lệnh rút.</summary>
+    public TutorWithdrawalDto? Withdrawal { get; set; }
 }

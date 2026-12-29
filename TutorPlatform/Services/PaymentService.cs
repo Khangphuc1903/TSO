@@ -688,7 +688,8 @@ public class PaymentService
         {
             refundPercentage = 100m;
             policyType = "Gia sư hủy buổi học (Hoàn 100%)";
-            description = "Gia sư hủy buổi học: Hệ thống sẽ hoàn trả 100% số tiền học viên đã thanh toán.";
+            description = "Gia sư hủy buổi học: Hệ thống sẽ hoàn trả 100% số tiền học viên đã thanh toán. "
+                + "Học phí các buổi khác trong cùng kỳ tháng, kể cả buổi đã dạy, sẽ bị đóng băng trong ký quỹ cho tới khi Admin đối soát.";
         }
         else if (booking.Status is "Pending" or "AwaitingTutor")
         {
@@ -791,6 +792,7 @@ public class PaymentService
         booking.CancellationReason = string.IsNullOrWhiteSpace(reason)
             ? (isTutor ? "Gia sư chủ động hủy buổi học" : "Học viên chủ động hủy")
             : reason.Trim();
+        booking.EscrowDisputeFrozen = isTutor;
 
         // Giải phóng slot nếu slot riêng lẻ
         if (booking.Slot != null && !booking.Slot.IsRecurring)
@@ -831,9 +833,11 @@ public class PaymentService
                 booking.BookingId,
                 ct);
 
-            return (true, StatusCodes.Status200OK, successPayment != null
+            var frozenAmount = await NotifyCycleFrozenAsync(booking, ct);
+            return (true, StatusCodes.Status200OK, (successPayment != null
                 ? $"Đã hủy buổi học. Học viên được hoàn 100% ({preview.RefundAmount:N0} ₫)."
-                : "Đã hủy buổi học thành công.");
+                : "Đã hủy buổi học thành công.")
+                + (frozenAmount > 0 ? $" {frozenAmount:N0} ₫ học phí của kỳ tháng này bị đóng băng chờ Admin đối soát." : ""));
         }
 
         // Thông báo cho gia sư khi học viên hủy
@@ -851,6 +855,29 @@ public class PaymentService
             : "Đã hủy buổi học. Bạn chưa chuyển khoản nên không phát sinh khoản hoàn.";
 
         return (true, StatusCodes.Status200OK, message);
+    }
+
+    /// <summary>Báo Admin đối soát khi gia sư hủy buổi làm đóng băng tiền của kỳ. Trả về số tiền bị đóng băng.</summary>
+    private async Task<decimal> NotifyCycleFrozenAsync(Booking booking, CancellationToken ct)
+    {
+        var cycle = await MonthlyEscrow.FindCycleAsync(_db, booking.BookingId, ct);
+        var frozenAmount = cycle is { IsFrozen: true } ? MonthlyEscrow.TutorShareOf(cycle) : 0m;
+        if (frozenAmount <= 0)
+            return 0m;
+
+        // Hủy nhiều buổi trong cùng kỳ thì chỉ báo Admin một lần cho tới khi đối soát xong.
+        var unsettled = cycle!.TutorCancellations.Select(b => (int?)b.BookingId).ToList();
+        if (!await _db.Notifications.AnyAsync(n => n.Type == "EscrowCycleFrozen" && unsettled.Contains(n.RelatedEntityId), ct))
+        {
+            await _notifications.NotifyAdminsAsync(
+                "EscrowCycleFrozen",
+                "Kỳ học bị đóng băng chờ đối soát",
+                $"Gia sư #{booking.TutorId} hủy buổi #{booking.BookingId} giữa kỳ tháng (đã dạy {cycle.CompletedSessions} buổi). {frozenAmount:N0} ₫ đang bị đóng băng. Lý do hủy: {booking.CancellationReason}",
+                "EscrowCycle",
+                booking.BookingId,
+                ct);
+        }
+        return frozenAmount;
     }
 
     public async Task<string> ConfirmWebhookAsync(string webhookUrl)
@@ -911,21 +938,41 @@ public class PaymentService
         return (true, StatusCodes.Status200OK, "Thanh toán thành công!");
     }
 
+    /// <summary>Lịch sử thanh toán hợp nhất: học phí, lệnh rút ví của gia sư và tiền hoàn cho học viên.</summary>
     public async Task<List<UserPaymentHistoryDto>> GetMyPaymentsAsync(int userId, CancellationToken ct = default)
     {
         var payments = await _db.Payments
+            .AsNoTracking()
             .Include(p => p.Booking)
                 .ThenInclude(b => b.Subject)
             .Include(p => p.Booking)
                 .ThenInclude(b => b.Tutor)
                     .ThenInclude(t => t.Tutor)
             .Where(p => p.PayerUserId == userId || p.Booking.TutorId == userId)
-            .OrderByDescending(p => p.CreatedAt)
             .ToListAsync(ct);
 
-        return payments.Select(p => new UserPaymentHistoryDto
+        var withdrawals = await _db.TutorWithdrawalRequests
+            .AsNoTracking()
+            .Where(w => w.TutorId == userId)
+            .ToListAsync(ct);
+
+        var refunds = await _db.Refunds
+            .AsNoTracking()
+            .Include(r => r.Booking).ThenInclude(b => b.Subject)
+            .Include(r => r.Booking).ThenInclude(b => b.Tutor).ThenInclude(t => t.Tutor)
+            .Where(r => r.Amount > 0 && (r.Booking.StudentId == userId || r.Payment.PayerUserId == userId))
+            .ToListAsync(ct);
+
+        var sosRefunds = await _db.SosRequests
+            .AsNoTracking()
+            .Include(r => r.Subject)
+            .Where(r => r.StudentId == userId && r.PaymentStatus == "Refunded" && r.FeeAmount > 0)
+            .ToListAsync(ct);
+
+        var history = payments.Select(p => new UserPaymentHistoryDto
         {
-            PaymentId = p.PaymentId,
+            Kind = "Payment",
+            Id = p.PaymentId,
             BookingId = p.BookingId,
             SubjectName = p.Booking?.Subject?.SubjectName ?? "Môn học",
             TutorName = p.Booking?.Tutor?.Tutor?.FullName ?? "Gia sư",
@@ -933,13 +980,63 @@ public class PaymentService
             Status = p.Status,
             PaymentMethod = p.PaymentMethod,
             TransactionCode = p.TransactionCode,
-            // DB lưu UTC nhưng EF đọc lên không kèm Kind; gắn lại để JSON có hậu tố Z.
-            CreatedAt = DateTime.SpecifyKind(p.CreatedAt, DateTimeKind.Utc),
-            PaidAt = p.PaidAt is DateTime paidAt ? DateTime.SpecifyKind(paidAt, DateTimeKind.Utc) : null,
+            CreatedAt = AsUtc(p.CreatedAt),
+            PaidAt = AsUtc(p.PaidAt),
             ScheduledDate = p.Booking?.ScheduledDate,
             StartTime = p.Booking?.StartTime
-        }).ToList();
+        })
+        .Concat(withdrawals.Select(w => new UserPaymentHistoryDto
+        {
+            Kind = "Withdrawal",
+            Id = w.WithdrawalId,
+            Amount = w.Amount,
+            Status = w.Status,
+            PaymentMethod = w.DisbursementMode == "Manual" ? "Chuyển khoản" : "Napas 247",
+            TransactionCode = w.BankReferenceId,
+            CreatedAt = AsUtc(w.CreatedAt),
+            ProcessedAt = AsUtc(w.ProcessedAt),
+            Withdrawal = TutorWithdrawalDto.ForTutor(w)
+        }))
+        .Concat(refunds.Select(r => new UserPaymentHistoryDto
+        {
+            Kind = "BookingRefund",
+            Id = r.RefundId,
+            BookingId = r.BookingId,
+            SubjectName = r.Booking.Subject?.SubjectName ?? "Môn học",
+            TutorName = r.Booking.Tutor?.Tutor?.FullName ?? "Gia sư",
+            Amount = r.Amount,
+            // Chỉ AdminConfirmedAt chứng minh tiền hoàn đã được chuyển.
+            Status = r.AdminConfirmedAt == null ? "Pending" : "Processed",
+            PaymentMethod = "Chuyển khoản",
+            CreatedAt = AsUtc(r.CreatedAt),
+            ProcessedAt = AsUtc(r.AdminConfirmedAt),
+            ScheduledDate = r.Booking.ScheduledDate,
+            StartTime = r.Booking.StartTime,
+            RefundPercent = r.RefundPercent,
+            Reason = r.Reason
+        }))
+        .Concat(sosRefunds.Select(r => new UserPaymentHistoryDto
+        {
+            Kind = "SosRefund",
+            Id = r.RequestId,
+            SubjectName = r.Subject?.SubjectName ?? "Môn học",
+            Amount = r.FeeAmount,
+            Status = r.RefundConfirmedAt == null ? "Pending" : "Processed",
+            PaymentMethod = "Chuyển khoản",
+            CreatedAt = AsUtc(r.CreatedAt),
+            PaidAt = AsUtc(r.PaidAt),
+            ProcessedAt = AsUtc(r.RefundConfirmedAt),
+            RefundPercent = 100m,
+            Reason = r.Status == "Expired" ? "Hết 30 phút không có gia sư nhận" : "Đã hủy yêu cầu SOS"
+        }));
+
+        return history.OrderByDescending(x => x.CreatedAt).ToList();
     }
+
+    // DB lưu UTC nhưng EF đọc lên không kèm Kind; gắn lại để JSON có hậu tố Z.
+    private static DateTime AsUtc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    private static DateTime? AsUtc(DateTime? value) => value.HasValue ? AsUtc(value.Value) : null;
 
     public async Task<UserBankAccountDto?> GetUserBankAccountAsync(int userId, CancellationToken ct = default)
     {

@@ -10,6 +10,7 @@ public partial class TutorPlatformDbContext
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
         ConfigureSosChat(modelBuilder);
+        ConfigurePayouts(modelBuilder);
 
         modelBuilder.Entity<StudyGroupMessage>(entity =>
         {
