@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import {
   Download,
   Eraser,
+  Hand,
   Highlighter,
   ImageOff,
   ImagePlus,
+  Maximize2,
   MoveUpRight,
   Pencil,
   Square,
   Trash2,
   Type,
   Undo2,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import ConfirmModal from "./ui/ConfirmModal";
 import {
@@ -39,35 +43,52 @@ const TOOLS = [
   { id: "rect", label: "Khung chữ nhật", icon: Square },
   { id: "arrow", label: "Mũi tên", icon: MoveUpRight },
   { id: "text", label: "Thêm chữ", icon: Type },
+  { id: "pan", label: "Kéo di chuyển bảng (hoặc giữ Space)", icon: Hand },
 ];
 const FREEHAND = new Set(["pen", "highlight", "eraser"]);
 const MIN_DISTANCE = 0.0015;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 3;
+const ZOOM_STEP = 0.25;
+const VIEWPORT_PAD = 16;
 
 const round = (n) => Math.round(Math.min(1, Math.max(0, n)) * 10000) / 10000;
+const clampZoom = (z) => Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)) * 100) / 100;
 const actionOf = (kind) => (FREEHAND.has(kind) ? "stroke" : kind);
+const isTypingTarget = (el) =>
+  el instanceof HTMLElement &&
+  (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 
 /**
  * Bảng trắng dùng chung của phòng SOS.
  * `onAction(type, payload)` gửi thao tác cho bên kia; thao tác nhận về đi vào qua `ref.receive(type, payload)`.
  */
-export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onAction }) {
+export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onAction, className = "h-[520px]" }) {
   const [tool, setTool] = useState("pen");
   const [color, setColor] = useState(COLORS[0].value);
   const [size, setSize] = useState(SIZES[1]);
+  const [zoom, setZoom] = useState(1);
+  const [spacePan, setSpacePan] = useState(false);
+  const [panning, setPanning] = useState(false);
   const [draft, setDraft] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [message, setMessage] = useState("");
   // Bản tóm tắt để vẽ lại nút bấm; dữ liệu nét vẽ nằm trong boardRef.
   const [summary, setSummary] = useState({ total: 0, mine: 0, bg: false });
 
+  const viewportRef = useRef(null);
+  const stageRef = useRef(null);
   const bgCanvas = useRef(null);
   const inkCanvas = useRef(null);
   const cacheRef = useRef(null);
   const boardRef = useRef(emptyBoard());
   const imageRef = useRef(null);
   const activeRef = useRef(null);
+  const panRef = useRef(null);
   const frameRef = useRef(0);
   const draftRef = useRef(null);
+  const zoomRef = useRef(1);
+  const zoomAnchorRef = useRef(null);
 
   const paintInk = useCallback(() => {
     const ctx = inkCanvas.current?.getContext("2d");
@@ -216,8 +237,112 @@ export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onActio
     frameRef.current = requestAnimationFrame(paintInk);
   };
 
+  const zoomTo = useCallback((nextZoom, clientPoint = null) => {
+    const target = clampZoom(nextZoom);
+    if (target === zoomRef.current) return;
+    const vp = viewportRef.current;
+    const stage = stageRef.current;
+    if (vp && stage) {
+      const vpRect = vp.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const vx = clientPoint ? clientPoint.x - vpRect.left : vpRect.width / 2;
+      const vy = clientPoint ? clientPoint.y - vpRect.top : vpRect.height / 2;
+      if (stageRect.width > 0 && stageRect.height > 0) {
+        zoomAnchorRef.current = {
+          u: (vpRect.left + vx - stageRect.left) / stageRect.width,
+          v: (vpRect.top + vy - stageRect.top) / stageRect.height,
+          vx,
+          vy,
+        };
+      }
+    }
+    setZoom(target);
+  }, []);
+
+  const zoomIn = () => zoomTo(Math.floor((zoomRef.current + 0.05) / ZOOM_STEP + 1) * ZOOM_STEP);
+  const zoomOut = () => zoomTo(Math.ceil((zoomRef.current - 0.05) / ZOOM_STEP - 1) * ZOOM_STEP);
+  const fitToViewport = () => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const availW = Math.max(120, vp.clientWidth - VIEWPORT_PAD * 2);
+    const availH = Math.max(90, vp.clientHeight - VIEWPORT_PAD * 2);
+    zoomAnchorRef.current = null;
+    setZoom(clampZoom(Math.min(availW / BOARD_WIDTH, availH / BOARD_HEIGHT)));
+  };
+
+  useLayoutEffect(() => {
+    zoomRef.current = zoom;
+    const anchor = zoomAnchorRef.current;
+    zoomAnchorRef.current = null;
+    const vp = viewportRef.current;
+    const stage = stageRef.current;
+    if (!anchor || !vp || !stage) return;
+    const vpRect = vp.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    const curX = stageRect.left + anchor.u * stageRect.width;
+    const curY = stageRect.top + anchor.v * stageRect.height;
+    vp.scrollLeft += curX - (vpRect.left + anchor.vx);
+    vp.scrollTop += curY - (vpRect.top + anchor.vy);
+  }, [zoom]);
+
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return undefined;
+    const onWheel = (event) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomTo(zoomRef.current * factor, { x: event.clientX, y: event.clientY });
+    };
+    vp.addEventListener("wheel", onWheel, { passive: false });
+    return () => vp.removeEventListener("wheel", onWheel);
+  }, [zoomTo]);
+
+  const hoveringViewportRef = useRef(false);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.code !== "Space" || event.repeat || !hoveringViewportRef.current) return;
+      if (isTypingTarget(event.target) || event.target?.tagName === "BUTTON" || event.target?.tagName === "A") return;
+      event.preventDefault();
+      setSpacePan(true);
+    };
+    const onKeyUp = (event) => {
+      if (event.code === "Space") setSpacePan(false);
+    };
+    const onBlur = () => setSpacePan(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  const startPan = (event) => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      left: vp.scrollLeft,
+      top: vp.scrollTop,
+    };
+    setPanning(true);
+  };
+
   const onPointerDown = (event) => {
-    if (disabled || !event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary) return;
+    if (event.button === 1 || (event.button === 0 && (tool === "pan" || spacePan))) {
+      startPan(event);
+      return;
+    }
+    if (disabled || event.button !== 0) return;
     if (tool === "text") {
       // Giữ focus cho ô nhập sắp hiện ra.
       event.preventDefault();
@@ -237,6 +362,15 @@ export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onActio
   };
 
   const onPointerMove = (event) => {
+    const pan = panRef.current;
+    if (pan && pan.pointerId === event.pointerId) {
+      const vp = viewportRef.current;
+      if (vp) {
+        vp.scrollLeft = pan.left - (event.clientX - pan.x);
+        vp.scrollTop = pan.top - (event.clientY - pan.y);
+      }
+      return;
+    }
     const active = activeRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const [x, y] = pointOf(event);
@@ -258,6 +392,12 @@ export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onActio
   };
 
   const onPointerEnd = (event) => {
+    const pan = panRef.current;
+    if (pan && pan.pointerId === event.pointerId) {
+      panRef.current = null;
+      setPanning(false);
+      return;
+    }
     const active = activeRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
     activeRef.current = null;
@@ -331,9 +471,24 @@ export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onActio
     }`;
   const divider = <span className="mx-1 h-6 w-px bg-slate-200" aria-hidden="true" />;
 
+  const panActive = tool === "pan" || spacePan;
+  const canvasInteractionClass = panning
+    ? "touch-none cursor-grabbing"
+    : panActive
+      ? "touch-none cursor-grab"
+      : disabled
+        ? "cursor-not-allowed"
+        : `touch-none ${tool === "text" ? "cursor-text" : "cursor-crosshair"}`;
+  const stageWidth = Math.round(BOARD_WIDTH * zoom);
+  const stageHeight = Math.round(BOARD_HEIGHT * zoom);
+  const zoomPercent = Math.round(zoom * 100);
+
   return (
-    <section aria-label="Bảng trắng SOS" className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-lg">
-      <div className="flex flex-wrap items-center gap-1 border-b border-slate-100 p-2">
+    <section
+      aria-label="Bảng trắng SOS"
+      className={`flex flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-lg ${className}`}
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-slate-100 p-2">
         {TOOLS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -341,7 +496,7 @@ export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onActio
             title={label}
             aria-label={label}
             aria-pressed={tool === id}
-            disabled={disabled}
+            disabled={disabled && id !== "pan"}
             onClick={() => setTool(id)}
             className={buttonClass(tool === id)}
           >
@@ -410,6 +565,47 @@ export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onActio
         >
           <Download size={18} />
         </button>
+        {divider}
+        <div className="inline-flex items-center gap-0.5" role="group" aria-label="Thu phóng bảng trắng">
+          <button
+            type="button"
+            title="Thu nhỏ (Ctrl + cuộn xuống)"
+            aria-label="Thu nhỏ"
+            disabled={zoom <= MIN_ZOOM}
+            onClick={zoomOut}
+            className={buttonClass(false)}
+          >
+            <ZoomOut size={18} />
+          </button>
+          <button
+            type="button"
+            title="Đặt lại 100%"
+            aria-label={`Mức thu phóng ${zoomPercent}%, bấm để đặt lại 100%`}
+            onClick={() => zoomTo(1)}
+            className="h-9 min-w-[3.25rem] rounded-lg px-1.5 text-xs font-semibold tabular-nums text-slate-700 transition-colors hover:bg-slate-100"
+          >
+            {zoomPercent}%
+          </button>
+          <button
+            type="button"
+            title="Phóng to (Ctrl + cuộn lên)"
+            aria-label="Phóng to"
+            disabled={zoom >= MAX_ZOOM}
+            onClick={zoomIn}
+            className={buttonClass(false)}
+          >
+            <ZoomIn size={18} />
+          </button>
+          <button
+            type="button"
+            title="Vừa khung nhìn"
+            aria-label="Vừa khung nhìn"
+            onClick={fitToViewport}
+            className={buttonClass(false)}
+          >
+            <Maximize2 size={16} />
+          </button>
+        </div>
         {imageUrl && (
           <button
             type="button"
@@ -423,52 +619,73 @@ export default function SosWhiteboard({ ref, userId, imageUrl, disabled, onActio
         )}
       </div>
 
-      {message && <p role="status" className="px-3 py-2 text-xs text-amber-800 bg-amber-50">{message}</p>}
+      {message && <p role="status" className="shrink-0 bg-amber-50 px-3 py-2 text-xs text-amber-800">{message}</p>}
 
-      <div className="relative w-full" style={{ aspectRatio: `${BOARD_WIDTH} / ${BOARD_HEIGHT}`, containerType: "inline-size" }}>
-        <canvas ref={bgCanvas} width={BOARD_WIDTH} height={BOARD_HEIGHT} className="absolute inset-0 h-full w-full" />
-        <canvas
-          ref={inkCanvas}
-          width={BOARD_WIDTH}
-          height={BOARD_HEIGHT}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerEnd}
-          onPointerCancel={onPointerEnd}
-          className={`absolute inset-0 h-full w-full ${
-            disabled ? "cursor-not-allowed" : `touch-none ${tool === "text" ? "cursor-text" : "cursor-crosshair"}`
-          }`}
-        />
-        {draft && !disabled && (
-          <input
-            autoFocus
-            aria-label="Nội dung chữ trên bảng"
-            value={draft.text}
-            maxLength={200}
-            onChange={(e) => {
-              draftRef.current = { ...draftRef.current, text: e.target.value };
-              setDraft(draftRef.current);
-            }}
-            onBlur={commitDraft}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) commitDraft();
-              if (e.key === "Escape") {
-                draftRef.current = null;
-                setDraft(null);
-              }
-            }}
-            className="absolute min-w-24 border border-dashed border-brand-500 bg-white/80 px-0.5 font-semibold leading-tight outline-none"
-            style={{
-              left: `${draft.x * 100}%`,
-              top: `${draft.y * 100}%`,
-              maxWidth: `${(1 - draft.x) * 100}%`,
-              color,
-              fontSize: `${(fontSizeOf(size) / BOARD_WIDTH) * 100}cqw`,
-            }}
-          />
-        )}
+      <div className="relative flex-1 min-h-0">
+        <div
+          ref={viewportRef}
+          onPointerEnter={() => {
+            hoveringViewportRef.current = true;
+          }}
+          onPointerLeave={() => {
+            hoveringViewportRef.current = false;
+          }}
+          className="wb-scroll h-full w-full overflow-auto bg-slate-100/80"
+        >
+          <div className="grid h-max w-max min-h-full min-w-full place-items-center p-4">
+            <div
+              ref={stageRef}
+              className="relative shrink-0 bg-white shadow-sm ring-1 ring-slate-200"
+              style={{
+                width: `${stageWidth}px`,
+                height: `${stageHeight}px`,
+                containerType: "inline-size",
+              }}
+            >
+              <canvas ref={bgCanvas} width={BOARD_WIDTH} height={BOARD_HEIGHT} className="absolute inset-0 h-full w-full" />
+              <canvas
+                ref={inkCanvas}
+                width={BOARD_WIDTH}
+                height={BOARD_HEIGHT}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerEnd}
+                onPointerCancel={onPointerEnd}
+                className={`absolute inset-0 h-full w-full ${canvasInteractionClass}`}
+              />
+              {draft && !disabled && (
+                <input
+                  autoFocus
+                  aria-label="Nội dung chữ trên bảng"
+                  value={draft.text}
+                  maxLength={200}
+                  onChange={(e) => {
+                    draftRef.current = { ...draftRef.current, text: e.target.value };
+                    setDraft(draftRef.current);
+                  }}
+                  onBlur={commitDraft}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) commitDraft();
+                    if (e.key === "Escape") {
+                      draftRef.current = null;
+                      setDraft(null);
+                    }
+                  }}
+                  className="absolute min-w-24 border border-dashed border-brand-500 bg-white/80 px-0.5 font-semibold leading-tight outline-none"
+                  style={{
+                    left: `${draft.x * 100}%`,
+                    top: `${draft.y * 100}%`,
+                    maxWidth: `${(1 - draft.x) * 100}%`,
+                    color,
+                    fontSize: `${(fontSizeOf(size) / BOARD_WIDTH) * 100}cqw`,
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        </div>
         {disabled && (
-          <p className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-900/75 px-3 py-1 text-xs font-medium text-white">
+          <p className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-900/75 px-3 py-1 text-xs font-medium text-white">
             Phiên đã kết thúc, bảng đã khóa
           </p>
         )}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { CheckCircle2, Mic, MicOff, PhoneCall, PhoneOff, Siren, Volume2 } from "lucide-react";
+import { ArrowRight, Calendar, CheckCircle2, Mic, MicOff, PhoneCall, PhoneOff, Siren, Sparkles, Volume2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { ChatComposer, ChatMessageBody } from "../components/ChatMedia";
 import { getUser, isLoggedIn } from "../auth";
@@ -39,15 +39,21 @@ const LAYOUT_KEY = "sosLayout";
 const MIN_INFO = 220;
 const MIN_CHAT = 260;
 const MIN_BOARD = 420;
+const MIN_BOARD_HEIGHT = 360;
 const MIN_CHAT_HEIGHT = 360;
 
 function readLayout() {
   try {
     const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {};
     const size = (v) => (Number.isFinite(v) ? v : null);
-    return { info: size(saved.info), chat: size(saved.chat), chatHeight: size(saved.chatHeight) };
+    return {
+      info: size(saved.info),
+      chat: size(saved.chat),
+      boardHeight: size(saved.boardHeight),
+      chatHeight: size(saved.chatHeight),
+    };
   } catch {
-    return { info: null, chat: null, chatHeight: null };
+    return { info: null, chat: null, boardHeight: null, chatHeight: null };
   }
 }
 
@@ -102,6 +108,7 @@ export default function SosSession() {
   const [layout, setLayout] = useState(readLayout);
   const infoPaneRef = useRef(null);
   const boardPaneRef = useRef(null);
+  const boardBoxRef = useRef(null);
   const chatPaneRef = useRef(null);
 
   const autoEndedRef = useRef(false);
@@ -639,6 +646,8 @@ export default function SosSession() {
   const column = (value, min) => `minmax(${min}px, ${value == null ? "24%" : `${value}px`})`;
   const layoutStyle = {
     "--sos-cols": `${column(layout.info, MIN_INFO)} 16px minmax(${MIN_BOARD}px, 1fr) 16px ${column(layout.chat, MIN_CHAT)}`,
+    "--sos-board-height": layout.boardHeight == null ? "calc(100dvh - 8rem)" : `${layout.boardHeight}px`,
+    "--sos-board-height-sm": layout.boardHeight == null ? "calc(100dvh - 10rem)" : `${layout.boardHeight}px`,
     "--sos-chat-height": layout.chatHeight == null ? "calc(100dvh - 8rem)" : `${layout.chatHeight}px`,
   };
 
@@ -893,9 +902,44 @@ export default function SosSession() {
     </button>
   </div>
 )}
-          <Link to="/sos" className="block text-center text-sm text-brand-600">
+          <Link to="/sos" className="block text-center text-sm text-brand-600 hover:text-brand-700 font-medium">
             Về SOS
           </Link>
+
+          {ended && myId === session?.studentId && session?.tutorId && (
+            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-brand-900 via-brand-800 to-brand-700 p-4 text-white shadow-md">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-brand-400/20 blur-xl"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-8 -left-6 h-24 w-24 rounded-full bg-amber-300/15 blur-xl"
+              />
+              <div className="relative space-y-2.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-brand-100 backdrop-blur-xs">
+                  <Sparkles size={12} className="text-amber-300" />
+                  Gợi ý dành cho bạn
+                </span>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold leading-snug">
+                    Bạn yêu thích gia sư {session.tutorName || "này"}?
+                  </p>
+                  <p className="text-xs leading-relaxed text-brand-100/90">
+                    Đặt lịch học ngay để đồng hành lâu dài và bứt phá điểm số cùng gia sư này nhé!
+                  </p>
+                </div>
+                <Link
+                  to={`/tutors/${session.tutorId}`}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-white px-3 text-sm font-bold text-brand-900 shadow-sm transition-colors hover:bg-brand-50"
+                >
+                  <Calendar size={15} className="text-brand-600" />
+                  Đặt lịch ngay
+                  <ArrowRight size={15} />
+                </Link>
+              </div>
+            </div>
+          )}
         </aside>
 
         <PaneResizer
@@ -910,12 +954,25 @@ export default function SosSession() {
 
         {/* Luôn giữ bảng trong DOM để không mất nét vẽ khi đổi tab. */}
         <div ref={boardPaneRef} className={`${tab === "board" ? "" : "hidden"} lg:block min-w-0`}>
-          <SosWhiteboard
-            ref={boardRef}
-            userId={myId}
-            imageUrl={fileHref(session?.imageUrl, API_ORIGIN)}
-            disabled={ended || !session}
-            onAction={sendBoardAction}
+          <div ref={boardBoxRef}>
+            <SosWhiteboard
+              ref={boardRef}
+              userId={myId}
+              imageUrl={fileHref(session?.imageUrl, API_ORIGIN)}
+              disabled={ended || !session}
+              onAction={sendBoardAction}
+              className="h-(--sos-board-height-sm) min-h-[360px] lg:h-(--sos-board-height)"
+            />
+          </div>
+          <PaneResizer
+            label="Đổi chiều cao bảng trắng"
+            className="flex"
+            horizontal
+            getSize={() => boardBoxRef.current.offsetHeight}
+            min={MIN_BOARD_HEIGHT}
+            getMax={() => 1400}
+            onResize={(v) => resize("boardHeight", v)}
+            onReset={() => resize("boardHeight", null)}
           />
         </div>
 
