@@ -575,7 +575,7 @@ export default function BankAccountManager({ onAccountSaved } = {}) {
             )}
 
             <p className="text-[11px] text-slate-400 mt-3 leading-relaxed">
-              Admin sẽ quét trực tiếp mã QR này khi duyệt giải ngân tiền thù lao cho bạn.
+              Tiền được chuyển về đúng số tài khoản này. Admin chỉ quét mã QR khi phải chuyển khoản tay.
             </p>
           </div>
         </div>

@@ -79,7 +79,7 @@ export default function Login() {
             </h1>
             <p className="text-white/75 leading-relaxed mb-8 max-w-sm">
               Hàng nghìn gia sư đã qua kiểm duyệt, lộ trình minh bạch và an
-              toàn — tiền được giữ ký quỹ đến khi buổi học hoàn tất.
+              toàn — tiền được giữ ký quỹ đến khi dạy xong trọn kỳ học.
             </p>
 
             <ul className="space-y-3 border-t border-white/15 pt-6 text-sm text-white/85">

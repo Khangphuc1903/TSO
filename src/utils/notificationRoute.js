@@ -27,6 +27,8 @@ export function getNotificationMeta(n) {
   if (
     type === "MonthlyPaymentReminder" ||
     type === "TutorPayout" ||
+    type.startsWith("Withdrawal") ||
+    type.startsWith("EscrowCycle") ||
     type === "RefundConfirmed" ||
     type === "SosRefundConfirmed" ||
     type === "BookingApprovedForPayment" ||
@@ -165,7 +167,10 @@ export function getNotificationTarget(n, userRole = "") {
     return isAdmin ? "/admin" : "/learning-reports";
   }
 
-  // 3. Thanh toán / Hoàn tiền / Giải ngân
+  // 3. Thanh toán / Hoàn tiền / Rút ví / Ký quỹ theo kỳ tháng
+  if (type.startsWith("Withdrawal") || type.startsWith("EscrowCycle")) {
+    return isAdmin ? "/admin?tab=payouts" : "/wallet";
+  }
   if (type === "MonthlyPaymentReminder") {
     return "/student/dashboard";
   }

@@ -27,6 +27,11 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- EnsurePayoutSchemaAsync chạy chính các file này lúc khởi động. -->
+    <EmbeddedResource Include="Database\*.sql" LogicalName="Database/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ProjectExtensions><VisualStudio><UserProperties appsettings_1json__JsonSchema="" /></VisualStudio></ProjectExtensions>
 
 </Project>

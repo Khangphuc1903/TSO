@@ -179,7 +179,7 @@ export default function BookingLessonCard({
             {paid && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
                 <ShieldCheck size={13} />
-                {booking.status === "Completed" ? "Đã thanh toán · Đã giải ngân" : "Đã thanh toán · Ký quỹ an toàn"}
+                {booking.status === "Completed" ? "Đã thanh toán" : "Đã thanh toán · Ký quỹ an toàn"}
               </span>
             )}
             {unpaid && (

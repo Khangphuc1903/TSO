@@ -50,6 +50,16 @@ Trước đây, khi bạn chạy trên máy gốc thì tạo được QR, nhưng
 > * Bản Standard/Developer: `Server=localhost;Database=TutorPlatformDB;Trusted_Connection=True;TrustServerCertificate=True;`
 > * Bản Express: `Server=localhost\\SQLEXPRESS;Database=TutorPlatformDB;Trusted_Connection=True;TrustServerCertificate=True;`
 
+#### Database đã có từ trước: cập nhật cho ký quỹ theo tháng và rút tiền tự động
+Mỗi lần khởi động, backend tự thêm bảng, cột và cấu hình còn thiếu nên thường không phải làm gì. Nếu cửa sổ backend báo *"Không tự cập nhật được bảng, cột..."* thì chạy tay file tương ứng:
+
+| Database | File | Cách chạy |
+| :--- | :--- | :--- |
+| SQL Server trên máy | `TutorPlatform/Database/2_mssql_local_payout_migration.sql` | Mở bằng SSMS, chọn database `TutorPlatformDB`, nhấn **Execute (F5)** |
+| Supabase (bản deploy) | `TutorPlatform/Database/1_supabase_postgres_payout_migration.sql` | Supabase > **SQL Editor** > dán toàn bộ file > **Run** |
+
+Chạy lại nhiều lần không lỗi và không mất dữ liệu cũ.
+
 ---
 
 ### BƯỚC 2: Khởi chạy Backend (.NET 8.0)
@@ -85,8 +95,9 @@ Chạy trên máy dev **không cần nhập khóa nào**:
 * **JWT**: backend tự sinh một khóa riêng cho máy ở lần chạy đầu, lưu ngoài thư mục dự án.
 * **Email**: không gửi thật. Nội dung email, gồm mã OTP, in ra cửa sổ đang chạy backend.
 * **PayOS**: không tạo được mã QR, trang thanh toán sẽ báo rõ. Hãy thử thanh toán trên bản đã deploy.
+* **Rút tiền của gia sư**: chạy giả lập (`SandboxDelay`). Khoảng 5 giây sau, lệnh rút báo thành công nhưng không có tiền nào được chuyển.
 
-Bản deploy trên Azure cần các biến môi trường: `Jwt__Key` (tối thiểu 32 ký tự), `PayOS__ClientId`, `PayOS__ApiKey`, `PayOS__ChecksumKey`, `Smtp__Password`. Thiếu `Jwt__Key` thì backend không khởi động.
+Bản deploy trên Azure cần các biến môi trường: `Jwt__Key` (tối thiểu 32 ký tự), `PayOS__ClientId`, `PayOS__ApiKey`, `PayOS__ChecksumKey`, `Smtp__Password`. Thiếu `Jwt__Key` thì backend không khởi động. Muốn hệ thống tự chuyển tiền rút ví thì thêm bộ khóa `PayOSPayout__...`, xem mục 5.
 
 Muốn thử PayOS hoặc email thật trên máy mình (không bắt buộc):
 ```powershell
@@ -120,3 +131,28 @@ Mật khẩu mặc định cho **TẤT CẢ** các tài khoản dưới đây l�
    * Hệ thống tự động gọi API PayOS, sinh mã VietQR chuẩn Napas247 hiển thị ngay giữa màn hình.
    * Đầy đủ thông tin: Ngân hàng Quân Đội (MB) / Ngân hàng Phương Đông (OCB), Số tài khoản ảo, Số tiền (300.000 ₫), Nội dung chuyển khoản chuẩn.
    * Dùng điện thoại quét mã QR bằng App Ngân hàng bất kỳ để kiểm tra thông tin tự động điền.
+
+---
+
+## 5. KÝ QUỸ HỌC PHÍ THEO THÁNG & RÚT TIỀN TỰ ĐỘNG
+
+### Quy tắc
+* **Học phí** được giữ ký quỹ theo kỳ 1 tháng của từng học viên và môn học. Khi mọi buổi trong kỳ đã dạy xong, 80% học phí của cả kỳ vào ví khả dụng cùng lúc.
+* Học viên hủy buổi hoặc nghỉ phép không ảnh hưởng tới gia sư. Gia sư tự hủy buổi giữa kỳ thì cả kỳ bị **đóng băng** cho tới khi Admin đối soát ở tab **Chi trả** > **Kỳ tháng bị đóng băng**.
+* **Ca SOS** vào ví ngay khi phiên kết thúc.
+* **Rút tiền**: tối thiểu 100.000 ₫, tối đa 2 lần/ngày. Tổng rút trong ngày tới 3.000.000 ₫ thì hệ thống tự chuyển, vượt mức đó thì Admin duyệt xong hệ thống mới chuyển. Admin chỉnh các con số này ở tab **Cấu hình**.
+* Lệnh rút chỉ báo thành công khi payOS xác nhận tiền đã vào tài khoản gia sư.
+
+### Bật chuyển tiền thật trên bản deploy
+1. Tại `my.payos.vn`, [bật dịch vụ Kênh chi](https://payos.vn/dang-ky-dich-vu-chi-ho/), [nạp tiền vào ví nguồn chi](https://payos.vn/docs/huong-dan-su-dung/kenh-chi/nap-so-du-vi) rồi [tạo kênh chuyển tiền](https://payos.vn/docs/huong-dan-su-dung/kenh-chi/tao-kenh-chuyen-tien).
+2. Trong kênh chuyển tiền vừa tạo, mục **Quản lý IP cho kênh**, thêm mọi địa chỉ IP đi ra của App Service. Xem danh sách tại Azure Portal > App Service > **Properties** > *Outbound IP addresses* và *Additional Outbound IP addresses*.
+3. Thêm biến môi trường trên Azure: `PayOSPayout__ClientId`, `PayOSPayout__ApiKey`, `PayOSPayout__ChecksumKey`. Đây là khóa của **kênh chuyển tiền**, khác bộ khóa `PayOS__...` của kênh thu học phí.
+4. Vào Admin > **Chi trả**, kiểm tra thẻ **Số dư Quỹ Chi hộ PayOS** hiện đúng số dư, rồi rút thử 100.000 ₫ trước khi mở cho gia sư dùng.
+
+Chưa có bộ khóa này thì backend vẫn chạy bình thường: mọi lệnh rút chờ Admin chuyển khoản tay và tải ảnh minh chứng.
+
+### Gọi payOS thật từ máy dev (không bắt buộc)
+Đặt `PayOSPayout:Provider` là `PayOSPayout` cùng 3 khóa ở trên bằng `dotnet user-secrets` (cách làm như mục 3).
+
+> [!WARNING]
+> Khi đó mỗi lệnh rút trên máy bạn là **tiền thật được chuyển đi**. Xong việc hãy xóa khóa để quay về chế độ giả lập: `dotnet user-secrets remove "PayOSPayout:Provider" --project TutorPlatform`.

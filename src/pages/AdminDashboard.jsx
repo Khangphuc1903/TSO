@@ -31,11 +31,16 @@ import {
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { getUser, isLoggedIn } from "../auth";
 import { adminApi } from "../api/admin";
+import { listenAppHub } from "../api/hub";
 import { VIETNAMESE_BANKS } from "../components/BankAccountManager";
+import FrozenCycleList from "../components/FrozenCycleList";
+import PayoutFundCard from "../components/PayoutFundCard";
+import WithdrawalProgressStepper from "../components/WithdrawalProgressStepper";
 import Pagination, { paginateItems } from "../components/ui/Pagination";
 import { getSubjects } from "../api/tutorSearch";
 import { API_ORIGIN } from "../api/axiosClient";
 import { formatDateTimeVN, formatDateVN } from "../utils/format";
+import { WITHDRAWAL_EVENT, WITHDRAWAL_STATUS, upsertWithdrawal } from "../utils/withdrawal";
 
 const TABS = [
   { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
@@ -71,6 +76,10 @@ const SETTING_LABELS = {
   TEST_RETRY_WAIT_DAYS: "Số ngày chờ thi lại sau khi trượt bài test",
   SosFeeAmount: "Phí SOS cứu viện 15 phút (VNĐ)",
   SosDurationMinutes: "Thời lượng phiên SOS (phút)",
+  MinimumWithdrawalAmount: "Số tiền rút ví tối thiểu (VNĐ)",
+  MaximumWithdrawalsPerDay: "Số lần rút ví tối đa mỗi ngày của một gia sư",
+  AutoDisbursementEnabled: "Tự động chuyển tiền rút ví qua payOS (true hoặc false)",
+  AutoDisbursementDailyLimit: "Tổng tiền rút mỗi ngày của một gia sư được tự động chuyển (VNĐ), vượt mức này phải chờ duyệt",
 };
 
 function vnd(value) {
@@ -205,6 +214,8 @@ export default function AdminDashboard() {
   const [settings, setSettings] = useState([]);
   const [payouts, setPayouts] = useState({ tutorPayouts: [], bookingRefunds: [], sosRefunds: [], legacyMode: false });
   const [withdrawals, setWithdrawals] = useState([]);
+  const [payoutFund, setPayoutFund] = useState(null);
+  const [frozenCycles, setFrozenCycles] = useState([]);
   const [payoutSubTab, setPayoutSubTab] = useState("withdrawals");
   const [proofUrls, setProofUrls] = useState({});
   const [uploadingProofKey, setUploadingProofKey] = useState("");
@@ -217,6 +228,14 @@ export default function AdminDashboard() {
       navigate("/login");
     }
   }, [isAdmin, navigate]);
+
+  // payOS có thể trả lời chậm nên số dư quỹ được tải riêng, không giữ cả trang chờ.
+  const loadPayoutFund = () => adminApi.payoutBalance().then(setPayoutFund).catch(() => setPayoutFund(null));
+
+  const refreshWithdrawals = () => {
+    loadPayoutFund();
+    return adminApi.withdrawals().then(setWithdrawals).catch(() => {});
+  };
 
   const loadTab = async () => {
     setError("");
@@ -240,11 +259,14 @@ export default function AdminDashboard() {
     if (tab === "settings") setSettings(await adminApi.settings());
     if (tab === "revenue") setRevenue(await adminApi.revenue());
     if (tab === "payouts") {
-      const [data, withdrawalList] = await Promise.all([
+      loadPayoutFund();
+      const [data, withdrawalList, frozenList] = await Promise.all([
         adminApi.payouts(),
         adminApi.withdrawals().catch(() => []),
+        adminApi.frozenCycles(),
       ]);
       setWithdrawals(Array.isArray(withdrawalList) ? withdrawalList : []);
+      setFrozenCycles(Array.isArray(frozenList) ? frozenList : []);
       if (Array.isArray(data)) {
         const legacyTutors = data
           .filter((row) => !["Cancelled", "Rejected"].includes(row.bookingStatus) && Number(row.tutorShare) > 0)
@@ -284,6 +306,16 @@ export default function AdminDashboard() {
     setInfo("");
     loadTab().catch((e) => setError(e.response?.data?.message || "Không tải được dữ liệu admin."));
   }, [tab, idFilter, qType, reviewStatus, reviewRating, reviewTutor, reviewOnlyReported, isAdmin]);
+
+  // Admin duyệt lệnh nào thì nhận tiến trình chuyển tiền của lệnh đó.
+  useEffect(() => {
+    if (!isAdmin || tab !== "payouts") return undefined;
+    const onProgress = (w) => {
+      setWithdrawals((prev) => upsertWithdrawal(prev, w));
+      if (w.status !== "Disbursing") loadPayoutFund();
+    };
+    return listenAppHub(WITHDRAWAL_EVENT, onProgress, refreshWithdrawals);
+  }, [tab, isAdmin]);
 
   useEffect(() => {
     if (reviewsList.length > 0) {
@@ -361,7 +393,7 @@ export default function AdminDashboard() {
       {
         label: "Đang ký quỹ (Escrow 80%)",
         value: `${Number(metrics.escrowHeldAmount || 0).toLocaleString("vi-VN")} ₫`,
-        detail: "Tạm giữ chờ hoàn thành buổi học",
+        detail: "Tạm giữ tới khi dạy xong trọn kỳ 1 tháng",
         tone: "border-amber-200 bg-amber-50/40 text-amber-700",
       },
       {
@@ -1773,12 +1805,28 @@ export default function AdminDashboard() {
             );
           };
 
+          const waitingWithdrawals = withdrawals.filter((w) => w.status === "Pending");
+
+          const approveAuto = async (withdrawalId) => {
+            await run(() => adminApi.approveAutoWithdrawal(withdrawalId));
+            // payOS từ chối thì lệnh rút cũng đổi trạng thái và lý do lỗi, nên luôn tải lại.
+            await refreshWithdrawals();
+          };
+
           const subTabs = [
             {
               id: "withdrawals",
               label: "0. Yêu cầu rút tiền từ Ví gia sư",
               total: withdrawals.length,
-              pending: withdrawals.filter((w) => w.status === "Pending").length,
+              pending: waitingWithdrawals.length,
+              pendingLabel: "chờ duyệt",
+            },
+            {
+              id: "frozenCycles",
+              label: "Kỳ tháng bị đóng băng",
+              total: frozenCycles.length,
+              pending: frozenCycles.length,
+              pendingLabel: "chờ đối soát",
             },
             {
               id: "tutor",
@@ -1827,7 +1875,7 @@ export default function AdminDashboard() {
                     </span>
                     {st.pending > 0 && (
                       <span className="rounded-full bg-amber-400 text-slate-900 px-2 py-0.5 text-[11px] font-bold">
-                        {st.pending} chờ chuyển
+                        {st.pending} {st.pendingLabel || "chờ chuyển"}
                       </span>
                     )}
                   </button>
@@ -1836,8 +1884,12 @@ export default function AdminDashboard() {
 
               {payoutSubTab === "withdrawals" && (
                 <div className="space-y-3">
+                  <PayoutFundCard
+                    fund={payoutFund}
+                    waitingAmount={waitingWithdrawals.reduce((sum, w) => sum + Number(w.amount || 0), 0)}
+                  />
                   <p className="text-sm text-slate-500">
-                    Các yêu cầu rút tiền do gia sư gửi từ số dư khả dụng trong Ví (80% học phí các buổi đã hoàn thành). Quét QR hoặc chuyển khoản rồi upload ảnh minh chứng để duyệt.
+                    Lệnh rút trong hạn mức ngày được payOS tự chuyển. Lệnh vượt hạn mức hoặc chuyển lỗi dừng ở đây: bấm duyệt để payOS chuyển, hoặc tự chuyển khoản rồi tải ảnh minh chứng. Mỗi lệnh chỉ chọn một cách để không trả tiền hai lần.
                   </p>
                   {withdrawals.length === 0 ? (
                     <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">
@@ -1847,18 +1899,20 @@ export default function AdminDashboard() {
                     <>
                       {paginateItems(withdrawals, getTabPage("payoutWithdrawals"), 6).items.map((w) => {
                         const itemKey = `withdraw-${w.withdrawalId}`;
-                        const qrSrc = recipientQr({
+                        const isPending = w.status === "Pending";
+                        const status = WITHDRAWAL_STATUS[w.status] || WITHDRAWAL_STATUS.Pending;
+                        const qrSrc = isPending && recipientQr({
                           bankCode: w.bankCode,
                           accountNumber: w.accountNumber,
                           accountName: w.accountHolderName,
                           qrCodeUrl: w.qrCodeUrl,
                           amount: w.amount,
-                          addInfo: `TSG RUT ${w.withdrawalId}`,
+                          label: `TSG RUT ${w.withdrawalId}`,
                         });
                         return (
                           <article key={itemKey} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-                            <div className="grid lg:grid-cols-[200px_1fr] gap-5 items-start">
-                              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                            <div className={`grid gap-5 items-start ${isPending ? "lg:grid-cols-[200px_1fr]" : ""}`}>
+                              {isPending && <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
                                 {qrSrc ? (
                                   <img
                                     src={qrSrc}
@@ -1870,8 +1924,8 @@ export default function AdminDashboard() {
                                     Không có QR
                                   </div>
                                 )}
-                                <p className="text-[11px] text-slate-600 mt-2">Quét chuyển khoản</p>
-                              </div>
+                                <p className="text-[11px] text-slate-600 mt-2">Quét chuyển khoản tay</p>
+                              </div>}
                               <div>
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div>
@@ -1882,14 +1936,8 @@ export default function AdminDashboard() {
                                       {w.tutorEmail} · Tạo lúc {formatDateTimeVN(w.createdAt)}
                                     </p>
                                   </div>
-                                  <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                                    w.status === "Approved"
-                                      ? "bg-emerald-50 text-emerald-700"
-                                      : w.status === "Rejected"
-                                        ? "bg-red-50 text-red-700"
-                                        : "bg-amber-50 text-amber-700"
-                                  }`}>
-                                    {w.status === "Approved" ? "Đã duyệt chuyển" : w.status === "Rejected" ? "Đã từ chối" : "Chờ duyệt"}
+                                  <span className={`px-2.5 py-1 rounded-full border text-xs font-semibold ${status.tone}`}>
+                                    {status.label}
                                   </span>
                                 </div>
                                 <div className="mt-3 grid sm:grid-cols-2 gap-3 text-sm bg-slate-50 rounded-xl p-3">
@@ -1904,12 +1952,35 @@ export default function AdminDashboard() {
                                     <p className="font-semibold text-slate-900">
                                       {w.bankCode} — {w.accountNumber}
                                     </p>
-                                    <p className="text-xs text-slate-600">{w.accountHolderName}</p>
+                                    <p className="text-xs text-slate-600">{w.verifiedAccountName || w.accountHolderName}</p>
+                                    {w.bankReferenceId && (
+                                      <p className="text-xs text-slate-600">
+                                        Mã Napas: <span className="font-mono">{w.bankReferenceId}</span>
+                                      </p>
+                                    )}
                                   </div>
                                 </div>
                                 {w.note && <p className="mt-2 text-xs text-slate-600 italic">Ghi chú: {w.note}</p>}
+                                {w.disbursementError && (
+                                  <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                                    Lần chuyển gần nhất: {w.disbursementError}
+                                  </p>
+                                )}
 
-                                {w.status !== "Rejected" && renderProofBlock({
+                                {w.status === "Disbursing" && <div className="mt-3"><WithdrawalProgressStepper withdrawal={w} /></div>}
+
+                                {isPending && payoutFund?.ready && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => approveAuto(w.withdrawalId)}
+                                    className="mt-3 h-10 rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                                  >
+                                    Phê duyệt &amp; Tự động chuyển PayOS
+                                  </button>
+                                )}
+
+                                {(isPending || w.status === "Approved") && renderProofBlock({
                                   itemKey,
                                   confirmedAt: w.status === "Approved" ? (w.processedAt || w.createdAt) : null,
                                   confirmedProofUrl: w.proofUrl,
@@ -1976,10 +2047,23 @@ export default function AdminDashboard() {
                 </div>
               )}
 
+              {payoutSubTab === "frozenCycles" && (
+                <div className="space-y-3">
+                  <p className="text-sm text-slate-500">
+                    Gia sư tự hủy buổi giữa kỳ thì học phí cả kỳ bị giữ lại, kể cả các buổi đã dạy. Chỉ mở khóa khi đã xác minh gia sư hủy vì lý do bất khả kháng. Sau khi mở, tiền vào ví nếu kỳ không còn buổi nào chưa dạy.
+                  </p>
+                  <FrozenCycleList
+                    cycles={frozenCycles}
+                    busy={busy}
+                    onRelease={(bookingId, reason) => run(() => adminApi.releaseFrozenCycle(bookingId, reason))}
+                  />
+                </div>
+              )}
+
               {payoutSubTab === "tutor" && (
                 <div className="space-y-3">
                   <p className="text-sm text-slate-500">
-                    Danh sách để đối chiếu. Phần 80% của gia sư tự vào ví khi buổi học hoàn thành; chỉ chuyển tiền tại tab <strong>0. Yêu cầu rút tiền từ Ví gia sư</strong> để không trả hai lần.
+                    Danh sách để đối chiếu. Phần 80% của gia sư tự vào ví khi dạy xong trọn kỳ 1 tháng, ca SOS vào ví ngay khi kết thúc. Chỉ chuyển tiền tại tab <strong>0. Yêu cầu rút tiền từ Ví gia sư</strong> để không trả hai lần.
                   </p>
                   {tutorList.length === 0 ? (
                     <div className="bg-white rounded-2xl border p-6 text-sm text-slate-500">Chưa có khoản thu nhập nào.</div>

@@ -53,6 +53,18 @@ public partial class Booking
 
     public string? GoogleEventId { get; set; }
 
+    /// <summary>Chung cho mọi buổi của một đợt đặt lịch. Null ở dữ liệu cũ và buổi đặt lẻ.</summary>
+    public string? SeriesId { get; set; }
+
+    /// <summary>Kỳ học phí 1 tháng thứ mấy trong đợt (0 = tháng đầu).</summary>
+    public int BillingCycleIndex { get; set; }
+
+    /// <summary>Gia sư tự ý hủy buổi này, học phí cả kỳ bị giữ lại chờ Admin đối soát.</summary>
+    public bool EscrowDisputeFrozen { get; set; }
+
+    /// <summary>Admin đã đối soát buổi gia sư hủy và cho giải ngân kỳ.</summary>
+    public bool EscrowAdminReleased { get; set; }
+
     public virtual LessonReport? LessonReport { get; set; }
 
     public virtual ICollection<BookingReschedule> BookingReschedules { get; set; } = new List<BookingReschedule>();

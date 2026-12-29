@@ -33,7 +33,8 @@ public class NotificationService
             UserId = userId,
             Type = type,
             Title = title,
-            Content = content,
+            // Cột Content chứa tối đa 500 ký tự; lý do hủy hoặc lỗi ngân hàng kèm theo có thể dài hơn.
+            Content = content is { Length: > 500 } ? content[..500] : content,
             RelatedEntityType = relatedType,
             RelatedEntityId = relatedId,
             IsRead = false,

@@ -29,6 +29,12 @@ export const adminApi = {
   withdrawals: () => axiosClient.get("/admin/withdrawals").then((r) => r.data),
   approveWithdrawal: (withdrawalId, proofUrl) =>
     axiosClient.post(`/admin/withdrawals/${withdrawalId}/approve`, { proofUrl }).then((r) => r.data),
+  approveAutoWithdrawal: (withdrawalId) =>
+    axiosClient.post(`/admin/withdrawals/${withdrawalId}/approve-auto`).then((r) => r.data),
+  payoutBalance: () => axiosClient.get("/admin/payouts/balance").then((r) => r.data),
+  frozenCycles: () => axiosClient.get("/admin/payouts/cycles/frozen").then((r) => r.data),
+  releaseFrozenCycle: (bookingId, reason) =>
+    axiosClient.post("/admin/payouts/cycles/release-frozen", { bookingId, reason }).then((r) => r.data),
   rejectWithdrawal: (withdrawalId, reason) =>
     axiosClient.post(`/admin/withdrawals/${withdrawalId}/reject`, { reason }).then((r) => r.data),
   revenue: () => axiosClient.get("/admin/revenue").then((r) => r.data),

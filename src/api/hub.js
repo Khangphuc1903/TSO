@@ -11,6 +11,24 @@ export function createAppHub() {
     .build();
 }
 
+/**
+ * Nghe một sự kiện realtime cho tới khi gọi hàm trả về.
+ * onConnected chạy mỗi lần nối được (kể cả nối lại) để trang tải lại phần đã bỏ lỡ.
+ */
+export function listenAppHub(eventName, handler, onConnected) {
+  let cancelled = false;
+  const hub = createAppHub();
+  hub.on(eventName, handler);
+  hub.onreconnected(() => onConnected?.());
+  const stopRetry = startHubWithRetry(hub, () => cancelled, onConnected);
+  return () => {
+    cancelled = true;
+    stopRetry();
+    hub.off(eventName, handler);
+    hub.stop().catch(() => {});
+  };
+}
+
 export function startHubWithRetry(hub, isCancelled, onConnected) {
   let retryTimer = null;
   let attempt = 0;
