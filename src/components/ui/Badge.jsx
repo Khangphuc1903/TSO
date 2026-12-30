@@ -3,6 +3,9 @@ const TONES = {
   success: "bg-verified-50 text-verified-700 border-verified-100",
   warning: "bg-amber-50 text-amber-700 border-amber-100",
   danger: "bg-red-50 text-red-700 border-red-100",
+  info: "bg-sky-50 text-sky-700 border-sky-100",
+  violet: "bg-violet-50 text-violet-700 border-violet-100",
+  navy: "bg-brand-900 text-white border-transparent",
   neutral: "bg-slate-100 text-slate-600 border-slate-200",
   solid: "bg-brand-600 text-white border-transparent",
 };
